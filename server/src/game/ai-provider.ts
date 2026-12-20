@@ -30,12 +30,15 @@
  * 期望返回 `{ text }`（token 字段有则记、无则空）。若对接的是自家代理，按这个形状转一手即可。
  */
 import { conversationRecallOf } from './dialogue-recall.ts';
+import { ProxyAgent } from 'undici';
 import {
   AI_ENABLED,
+  AI_PROXY,
   /* ★ T-087：关闭思考的**字段名与取值**来自配置（不把某家厂商的参数名写死进源码） */
   AI_REASONING_OFF,
   AI_REASONING_LOW_MODELS
 } from '../shared/config.ts';
+import { slotOfKind, slotModelOf } from './ai-slots.ts';
 /*
  * ★ **T-099：AI 的 endpoint / key / model 可以在页面上改** —— 因此**不许**在模块级
  * 把 env 值固化成常量（那会让"改完不重启"变成空话，而且会静默地用旧端点发请求）。
@@ -79,6 +82,10 @@ function modelFor(req: AiRequest, s: AiSettings): string {
   if(req.purpose==='npc_life_plan')return NPC_SIMULATION_QA_METER_BINDING.model;
   if (req.kind === 'npc_chat_adjudication') return NPC_CHAT_ADJUDICATION_MODEL;
   if (req.kind === 'npc_life_ai_arc') return NPC_LIFE_AI_MODEL;
+  /* 独立项目：单次调用级备用模型覆盖 / 三槽位（未配置槽位时回落原 Router）。 */
+  if (req.modelOverride && req.modelOverride.trim() !== '') return req.modelOverride.trim();
+  const slotModel = slotModelOf(slotOfKind(req.kind));
+  if (slotModel.trim() !== '') return slotModel.trim();
   /*
    * `reasoning === 'off'` 排除 AI_MODELS_THINKING；主池具名的 LOW_MODELS 可按授权用最低思考。
    * 严格无思考的补判/LW另在准入处拒绝这些型号，不把low当作off。
@@ -88,6 +95,21 @@ function modelFor(req: AiRequest, s: AiSettings): string {
   return pickModel(
     req.budget.profile, stickyKeyOf(req), s, Date.now(), req.budget.reasoning !== 'off'
   ).model;
+}
+
+/* ================= 独立项目：可选 HTTP 代理 ================= */
+const proxyAgents = new Map<string, ProxyAgent>();
+type FetchInitWithDispatcher = RequestInit & { dispatcher?: unknown };
+function withProxy(init: FetchInitWithDispatcher): RequestInit {
+  const url = AI_PROXY.trim();
+  if (url === '') return init;
+  let agent = proxyAgents.get(url);
+  if (!agent) {
+    agent = new ProxyAgent(url);
+    proxyAgents.set(url, agent);
+  }
+  /* undici 包与 @types/node 自带 undici-types 的 Dispatcher 类型版本略有差异；运行时同形。 */
+  return { ...init, dispatcher: agent } as unknown as RequestInit;
 }
 
 /**
@@ -145,7 +167,26 @@ function isChatWire(endpoint: string): boolean {
 }
 
 /** 输出必须是纯 JSON 的 kind（经各自 Validator 兑现，见 ai-gateway.ts 文件头） */
-const STRUCTURED_KINDS: ReadonlySet<string> = new Set(['cognition', 'quest_proposal', 'social_scene', 'playtest_agent', 'npc_life_ai_arc']);
+const STRUCTURED_KINDS: ReadonlySet<string> = new Set(['cognition', 'quest_proposal', 'social_scene', 'playtest_agent', 'npc_life_ai_arc', 'free_encounter_proposal']);
+
+/** 独立项目：自由奇遇提案的严格 JSON 契约（Validator 在 game/free-encounter.ts）。 */
+const SYSTEM_FREE_ENCOUNTER =
+  '你是仙侠文字 MUD 的随机奇遇提案器。只根据用户提供的裁剪快照提出一次“尚未发生”的奇遇提案，不执行结果、不修改数值。'
+  + '只输出一个 JSON 对象本身，不得包含解释、Markdown 或代码块标记。严格形状：'
+  + '{"title":"短标题","narrative":"100~180字左右的白描，中文，不写数字，不写鸡汤口号","category":"env_hazard|ruin|npc_meet|opportunity|loot|ambush",'
+  + '"involved_npc_ids":["快照中在场的存活NPC id，可空数组"],"involved_location_id":"必须等于当前 loc",'
+  + '"choices":[2到4个] }；每个 choice 为 {'
+  + '"id":"A|B|C|D","label":"按钮短句","intent_tag":"observe|gather|talk|avoid|risk|rest|trade",'
+  + '"risk_level":"low|medium|high","cost_hint":"代价或风险提示短句，不含阿拉伯数字",'
+  + '"check_req":null或{"attr":"insight|resolve|sense|luck|constitution|soul_strength","dc":整数5到25},'
+  + '"outcome":{"type":"cult_gain|stones_gain|mp_cost|hp_damage|item_roll|rumor_add|retreat","magnitude":"small|medium|large"} }。'
+  + '硬约束：只能引用快照里出现过的地点与在场存活 NPC id；不得出现其他姓名、物品名、属性名或新地点；'
+  + '不得承诺获得未注册物品；不得提“系统/玩家/奖励/概率/必定成功”；不要在输出中写任何阿拉伯数字（dc 字段的数字除外）。';
+
+const SYSTEM_FREE_ENCOUNTER_RESULT =
+  '你是仙侠文字 MUD 的结果演绎器。用户给出的【已结算事实】由程序先落库，是唯一事实来源。'
+  + '请把它写成 1~2 句简洁中文叙述（不超过 80 字），只更换措辞与景物，不增删事实。'
+  + '不得新增任何数字、人物、地点、物品、属性、奖励或承诺；不得改变境界、气血、物品归属；只说已结算的内容。只输出叙述正文。';
 
 const SYSTEM_TEXT =
   '你是仙侠文字 MUD 的叙述层。把用户给出的规则文本润色成简短的中文叙述：'
@@ -419,6 +460,8 @@ function systemFor(kind: string): string {
   if (kind === 'social_scene') return SYSTEM_SCENE;
   if (kind === 'npc_fortune_tale') return SYSTEM_FORTUNE;
   if (kind === 'memory_summary') return SYSTEM_SUMMARY;
+  if (kind === 'free_encounter_proposal') return SYSTEM_FREE_ENCOUNTER;
+  if (kind === 'free_encounter_result') return SYSTEM_FREE_ENCOUNTER_RESULT;
   return STRUCTURED_KINDS.has(kind) ? SYSTEM_JSON : SYSTEM_TEXT;
 }
 
@@ -670,7 +713,7 @@ export function createExternalProvider(): AiProvider {
 
     try {
       onDispatch?.(model);
-      const res = await fetch(s.endpoint, {
+      const res = await fetch(s.endpoint, withProxy({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -678,7 +721,7 @@ export function createExternalProvider(): AiProvider {
         },
         body,
         signal: ac.signal
-      });
+      }));
       if (!res.ok) {
         if (req.kind === 'npc_chat_adjudication') {
           let errorBody: unknown;
@@ -777,7 +820,7 @@ export function setupAi(): AiSetup {
          这里不传 `reasoningOff`（`wireBodyOf` 也没有该参数）⇒ 允许取思考池，与请求体一致。 */
       const model = pickModel('light', stickyKeyOfView(kind, view), s, Date.now(), true).model;
       /* D-084：与主路径同一套 wire 适配 —— 两条路径形状必须一致 */
-      const res = await fetch(s.endpoint, {
+      const res = await fetch(s.endpoint, withProxy({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -794,7 +837,7 @@ export function setupAi(): AiSetup {
               loc: view && 'loc' in view ? view.loc ?? null : null
             }),
         signal: ac.signal
-      });
+      }));
       if (!res.ok) return null;
       const j = (await res.json()) as Record<string, unknown>;
       const text = textOf(j);

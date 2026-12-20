@@ -34,7 +34,18 @@ export function parseItemStacks(raw: unknown): ItemStack[] {
   for (const it of raw) {
     if (!it || typeof it !== 'object' || typeof it.name !== 'string' || !it.name.trim()
       || !Number.isSafeInteger(it.n) || it.n < 0) continue;
-    if (it.quest === undefined) { out.push({ name: it.name, n: it.n }); continue; }
+    if (it.quest === undefined) {
+      const stack: ItemStack = { name: it.name, n: it.n };
+      const rawStack = it as unknown as { instanceId?: unknown; chronicle?: unknown };
+      if (typeof rawStack.instanceId === 'string' && rawStack.instanceId.trim() !== '') stack.instanceId = rawStack.instanceId;
+      if (Array.isArray(rawStack.chronicle)) {
+        stack.chronicle = rawStack.chronicle.filter((x): x is { tick: number; reason: string; from?: string; loc?: string } =>
+          !!x && typeof x === 'object' && Number.isSafeInteger((x as { tick?: unknown }).tick)
+          && typeof (x as { reason?: unknown }).reason === 'string');
+      }
+      out.push(stack);
+      continue;
+    }
     const q = it.quest;
     if (!q || typeof q !== 'object' || typeof q.questId !== 'string' || !q.questId.trim()
       || !['delivery', 'fetch'].includes(q.role)) continue;

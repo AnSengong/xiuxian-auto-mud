@@ -195,7 +195,9 @@ export const REQUIRED_TABLES: readonly string[] = [
   'auction_npc_bid_decisions', 'auction_npc_mint', 'auction_npc_sunk',
   'auction_fairs','auction_fair_lots','auction_fair_consignments','auction_fair_proxies','auction_fair_sunk',
   'auction_fair_receipts','auction_fair_attendance','auction_fair_ledger','auction_fair_calls',
-  'event_delivery'
+  'event_delivery',
+  /* 独立项目新增：奖励与待领、自由奇遇 */
+  'reward_receipts', 'pending_rewards', 'free_encounters'
 ];
 
 function assertRequiredTables(): void {
@@ -299,6 +301,11 @@ const REQUIRED_COLUMNS: Array<[string, string, string]> = [
   ['ai_usage', 'input_tokens', 'ALTER TABLE ai_usage ADD COLUMN input_tokens INTEGER'],
   ['ai_usage', 'output_tokens', 'ALTER TABLE ai_usage ADD COLUMN output_tokens INTEGER'],
   ['ai_usage', 'retry', 'ALTER TABLE ai_usage ADD COLUMN retry INTEGER'],
+  ['ai_usage', 'rid', 'ALTER TABLE ai_usage ADD COLUMN rid TEXT'],
+  ['ai_usage', 'trace_id', 'ALTER TABLE ai_usage ADD COLUMN trace_id TEXT'],
+  ['ai_usage', 'slot', 'ALTER TABLE ai_usage ADD COLUMN slot TEXT'],
+  ['ai_usage', 'snapshot_hash', 'ALTER TABLE ai_usage ADD COLUMN snapshot_hash TEXT'],
+  ['ai_usage', 'fallback', 'ALTER TABLE ai_usage ADD COLUMN fallback INTEGER NOT NULL DEFAULT 0'],
   /*
    * M5-A（T-040）：事件润色的展示列。
    * 可空：NULL = 尚未润色（读侧取规则原文）。同样必须**两处同时登记**（D-012）。

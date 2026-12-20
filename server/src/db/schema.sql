@@ -235,7 +235,13 @@ CREATE TABLE IF NOT EXISTS ai_usage (
   queue_ms      INTEGER,
   input_tokens  INTEGER,
   output_tokens INTEGER,
-  retry         INTEGER
+  retry         INTEGER,
+  -- 独立项目：调用追踪观测（可空，旧档为 NULL）
+  rid           TEXT,
+  trace_id      TEXT,
+  slot          TEXT,
+  snapshot_hash TEXT,
+  fallback      INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_ai_usage_kind ON ai_usage(kind);
 
@@ -1029,3 +1035,40 @@ CREATE TABLE IF NOT EXISTS event_delivery (
  kind TEXT NOT NULL CHECK(kind IN ('world','scene','region','sect','nearby','internal')),
  locations TEXT NOT NULL CHECK(json_valid(locations)), member_sect TEXT
 );
+
+-- ============ 独立项目：奖励幂等收据 / 待领战利品 ============
+CREATE TABLE IF NOT EXISTS reward_receipts (
+  idempotency_key TEXT PRIMARY KEY,
+  player_id       TEXT NOT NULL,
+  created_at      INTEGER NOT NULL,
+  result_json     TEXT NOT NULL CHECK(json_valid(result_json))
+);
+CREATE TABLE IF NOT EXISTS pending_rewards (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  player_id       TEXT NOT NULL,
+  kind            TEXT NOT NULL CHECK(kind IN ('item')),
+  item_name       TEXT NOT NULL,
+  quantity        INTEGER NOT NULL CHECK(quantity > 0),
+  reason          TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  instance_id     TEXT,
+  chronicle_json  TEXT,
+  status          TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','claimed','discarded')),
+  created_tick    INTEGER NOT NULL,
+  resolved_tick   INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_pending_rewards_player ON pending_rewards(player_id, status, id);
+CREATE INDEX IF NOT EXISTS idx_pending_rewards_player ON pending_rewards(player_id, status, id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_rewards_idem ON pending_rewards(idempotency_key, item_name);
+
+-- ============ 独立项目：大模型主力随机奇遇（受限提案，待玩家拍板） ============
+CREATE TABLE IF NOT EXISTS free_encounters (
+  player_id     TEXT PRIMARY KEY,
+  body          TEXT NOT NULL CHECK(json_valid(body)),
+  created_tick  INTEGER NOT NULL,
+  status        TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','resolved','discarded')),
+  result_json   TEXT,
+  resolved_tick INTEGER
+);
+
+

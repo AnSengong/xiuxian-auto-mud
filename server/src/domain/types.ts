@@ -1115,6 +1115,10 @@ export interface ItemStack {
   name: string;
   n: number;
   quest?: { questId: string; role: 'delivery' | 'fetch' };
+  /** 独立项目：唯一关键道具实例 id（普通可堆叠物品省略）。 */
+  instanceId?: string;
+  /** 独立项目：关键道具来源履历（tick + reason + 可选原主/地点）。 */
+  chronicle?: Array<{ tick: number; reason: string; from?: string; loc?: string }>;
 }
 
 /* ============================================================================

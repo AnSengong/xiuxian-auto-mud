@@ -1,0 +1,127 @@
+/**
+ * 独立项目扩展路由：待领奖励、自由奇遇、AI 状态/配置（不含任何密钥明文）。
+ */
+import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { currentPlayer } from './auth.ts';
+import { getDb } from '../db/driver.ts';
+import { loadPlayerById } from '../db/repositories/player-repo.ts';
+import { buildSnapshot } from '../game/runtime.ts';
+import {
+  requestFreeProposal, getPendingFreeEncounter, resolveFreeEncounter, discardFreeEncounter
+} from '../game/free-encounter.ts';
+import { listPendingRewards, claimPendingReward, discardPendingReward } from '../game/reward-service.ts';
+import { aiSettingsView, saveAiSettings } from '../game/ai-settings.ts';
+import {
+  AI_PROXY, AI_FALLBACK_MODEL, AI_SLOT_FAST_MODEL, AI_SLOT_NARRATIVE_MODEL, AI_SLOT_JUDGE_MODEL,
+  AI_ENABLED, AI_MODEL
+} from '../shared/config.ts';
+import { AI_PERSONAL_DAY_LIMIT, AI_SHARED_DAY_LIMIT } from '../game/ai-budget.ts';
+import { slotOfKind, slotModelOf } from '../game/ai-slots.ts';
+
+function requirePlayer(req: FastifyRequest, reply: FastifyReply) {
+  const p = currentPlayer(req);
+  if (!p) { reply.code(401); return null; }
+  return p;
+}
+
+function snapshotOf(playerId: string) {
+  const fresh = loadPlayerById(playerId);
+  return fresh ? buildSnapshot(fresh) : null;
+}
+
+export function registerExtensions(app: FastifyInstance): void {
+  /* ---------------- 待领奖励 ---------------- */
+  app.get('/pending-rewards', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return { ok: true, items: listPendingRewards(p.id) };
+  });
+  app.post('/pending-rewards/claim', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const id = Number((req.body as { id?: unknown } | undefined)?.id);
+    if (!Number.isInteger(id) || id <= 0) { reply.code(400); return { ok: false, error: 'bad_id' }; }
+    const r = claimPendingReward(p.id, id);
+    return { ...r, ...(r.ok ? { snapshot: snapshotOf(p.id), items: listPendingRewards(p.id) } : {}) };
+  });
+  app.post('/pending-rewards/discard', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const id = Number((req.body as { id?: unknown } | undefined)?.id);
+    if (!Number.isInteger(id) || id <= 0) { reply.code(400); return { ok: false, error: 'bad_id' }; }
+    const r = discardPendingReward(p.id, id);
+    return { ...r, ...(r.ok ? { items: listPendingRewards(p.id) } : {}) };
+  });
+
+  /* ---------------- 自由奇遇（受限提案） ---------------- */
+  app.get('/free-encounter', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const pending = getPendingFreeEncounter(p.id);
+    return { ok: true, pending };
+  });
+  app.post('/free-encounter/roll', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const r = await requestFreeProposal(p.id);
+    return { ...r, ...(r.ok ? { pending: getPendingFreeEncounter(p.id) } : {}) };
+  });
+  app.post('/free-encounter/resolve', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const body = (req.body ?? {}) as { choiceId?: unknown };
+    const choiceId = typeof body.choiceId === 'string' ? body.choiceId : '';
+    if (!choiceId) { reply.code(400); return { ok: false, error: 'bad_choice' }; }
+    const r = await resolveFreeEncounter(p.id, choiceId);
+    return { ...r, ...(r.ok ? { snapshot: snapshotOf(p.id), pendingRewards: listPendingRewards(p.id) } : {}) };
+  });
+  app.post('/free-encounter/discard', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return { ok: discardFreeEncounter(p.id) };
+  });
+
+  /* ---------------- AI 模型/三槽位/预算 只读状态 ---------------- */
+  app.get('/ai/status', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const row = getDb().prepare(
+      `SELECT COUNT(*) AS calls, COALESCE(SUM(input_tokens),0) AS input_tokens, COALESCE(SUM(output_tokens),0) AS output_tokens,
+              SUM(CASE WHEN fallback = 1 THEN 1 ELSE 0 END) AS fallback_calls
+         FROM ai_usage WHERE at >= ?`
+    ).get(start.getTime()) as Record<string, unknown> | undefined;
+    return {
+      ok: true,
+      enabled: AI_ENABLED,
+      currentModel: AI_MODEL,
+      settings: aiSettingsView(),
+      slots: {
+        fast: { configured: AI_SLOT_FAST_MODEL !== '', model: slotModelOf('fast') || AI_MODEL },
+        narrative: { configured: AI_SLOT_NARRATIVE_MODEL !== '', model: slotModelOf('narrative') || AI_MODEL },
+        judge: { configured: AI_SLOT_JUDGE_MODEL !== '', model: slotModelOf('judge') || AI_MODEL }
+      },
+      fallbackModel: AI_FALLBACK_MODEL || null,
+      proxyEnabled: AI_PROXY.trim() !== '',
+      usageToday: {
+        calls: Number(row?.calls ?? 0),
+        inputTokens: Number(row?.input_tokens ?? 0),
+        outputTokens: Number(row?.output_tokens ?? 0),
+        fallbackCalls: Number(row?.fallback_calls ?? 0)
+      },
+      budgets: { personalDayLimit: AI_PERSONAL_DAY_LIMIT, sharedDayLimit: AI_SHARED_DAY_LIMIT }
+    };
+  });
+
+  /* 只允许既有 ai-settings 白名单键，Key 只写不读（掩码视图）。 */
+  app.post('/ai/config', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const body = (req.body ?? {}) as unknown;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) { reply.code(400); return { ok: false, error: 'bad_body' }; }
+    const r = saveAiSettings(body as Record<string, unknown>);
+    if (!r.ok) { reply.code(400); return r; }
+    return { ok: true, applied: r.applied, cleared: r.cleared, settings: aiSettingsView() };
+  });
+
+  /* 供 UI 展示槽位默认映射（诊断用，不暴露密钥） */
+  app.get('/ai/slots', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return { ok: true, slots: { note: '判定提案/分类走 judge，叙事走 narrative，其余走 fast', map: {
+      free_encounter_proposal: slotOfKind('free_encounter_proposal'),
+      free_encounter_result: slotOfKind('free_encounter_result'),
+      event_polish: slotOfKind('event_polish')
+    } } };
+  });
+}

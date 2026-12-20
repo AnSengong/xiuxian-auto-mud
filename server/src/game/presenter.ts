@@ -354,6 +354,18 @@ function numbersIn(s: string): Set<string> {
   return out;
 }
 
+/** 独立项目：中文数字 + 量词/资源语境（防“摸出三块灵石”类中文数字幻觉）。 */
+function chineseNumbersIn(s: string): Set<string> {
+  const out = new Set<string>();
+  const re = /[零一二两三四五六七八九十百千万亿]+(?=\s*(?:块|枚|颗|粒|瓶|株|份|品|层|重|成|个|次|名|件|把|柄|张|封|只|头|条|段|步|日|年|岁|灵石|修为|功德|贡献|灵草|丹药?|法宝|银两|铜钱))/g;
+  const m = s.match(re);
+  if (m) for (const x of m) out.add(x);
+  return out;
+}
+
+/** 独立项目：无依据强状态动词（声称获得/斩杀/突破等，但规则事实里没有对应动作）。 */
+const STRONG_CLAIM_RE = /(获得|得到|拾取|捡到|摸出|收下|斩杀|击杀|杀死|诛杀|陨落|身死|突破|破境|晋升|升到|拜入|入宗|结为道侣|白给|赠送|赠予)/g;
+
 /**
  * 润色文本是否**安全**（可以写回展示）。
  *
@@ -371,15 +383,28 @@ function numbersIn(s: string): Set<string> {
  *
  * @returns 可写回的文本；不安全则返回 null（调用方保留规则原文）。
  */
-export function guardPolishedText(ruleText: string, polished: string): string | null {
+export function guardPolishedText(ruleText: string, polished: string, facts?: string): string | null {
   const p = (polished ?? '').trim();
   if (!p) return null;
   /* 长度突变也不接受：润色不该把一句话变成一段文（那多半是模型跑偏了） */
   if (p.length > Math.max(80, ruleText.length * 3)) return null;
 
-  const allowed = numbersIn(ruleText);
+  const factText = (facts ?? ruleText);
+  const allowed = numbersIn(factText);
   for (const n of numbersIn(p)) {
     if (!allowed.has(n)) return null;
+  }
+  /* 独立项目闸门 D：中文数字（带量词/资源语境）不得出现事实里没有的新数值 */
+  const allowedCn = chineseNumbersIn(factText);
+  for (const n of chineseNumbersIn(p)) {
+    if (!allowedCn.has(n)) return null;
+  }
+  /* 百分比同样属于数值承诺 */
+  if (/[%％]/.test(p) && !/[%％]/.test(factText)) return null;
+  /* 独立项目闸门 D：强状态动词必须有已结算事实依据（回退到规则原文） */
+  for (const m of p.matchAll(STRONG_CLAIM_RE)) {
+    const verb = m[1]!;
+    if (!factText.includes(verb)) return null;
   }
   return p;
 }

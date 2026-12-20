@@ -33,7 +33,10 @@ import { scrubDeep, scrubInvisible } from '../shared/text-scrub.ts';
  * - **超时不重试**，网络类错误最多重试 `AI_MAX_RETRIES` 次。
  * - **usage 写入失败绝不影响调用结果**（try/catch 包住 sink）。
  */
-import { AI_ENABLED, AI_MAX_RETRIES, AI_TIMEOUT_MS } from '../shared/config.ts';
+import { AI_ENABLED, AI_FALLBACK_MODEL, AI_MAX_RETRIES, AI_TIMEOUT_MS } from '../shared/config.ts';
+import { createHash } from 'node:crypto';
+import { currentRid } from './request-context.ts';
+import { slotOfKind, isStructuredKind } from './ai-slots.ts';
 import { kindOfView, type AgentView } from '../domain/ai-view.ts';
 import type { LwResult, LwReservation } from '../domain/living-world/contracts.ts';
 import { LivingWorldBudgetError } from './ai-budget.ts';
@@ -94,7 +97,10 @@ export const AI_KINDS = [
   'auction_bid_decision', // D-323: choose one index from rule-owned legal bid options; never returns money.
   'npc_chat_adjudication', // D-NPC-LIFE-09: reviewed closed question selection; rule reply only.
   'npc_life_ai_arc', // D-NPC-LIFE-AI-01: background life-arc draft; rule validator decides, never numbers/items/rewards.
-  'playtest_agent' // T-139: isolated browser player tooling, never NPC autonomy.
+  'playtest_agent', // T-139: isolated browser player tooling, never NPC autonomy.
+  /* 独立项目新增：受限 JSON 随机奇遇提案 + 规则结算后的结果演绎 */
+  'free_encounter_proposal',
+  'free_encounter_result'
 ] as const;
 export type AiKind = (typeof AI_KINDS)[number];
 
@@ -128,7 +134,9 @@ export const AI_KIND_LABELS: Readonly<Record<AiKind, string>> = Object.freeze({
   auction_bid_decision: '坊市 NPC 竞价选择',
   npc_chat_adjudication: 'NPC 问话闭集补判',
   npc_life_ai_arc: 'NPC 生活自动续写',
-  playtest_agent: '隔离试玩玩家'
+  playtest_agent: '隔离试玩玩家',
+  free_encounter_proposal: '随机奇遇提案（受限 JSON）',
+  free_encounter_result: '奇遇结果演绎（事实续写）'
 });
 
 /**
@@ -175,7 +183,11 @@ export const AI_FALLBACKS: Readonly<Record<AiKind, string>> = Object.freeze({
     + '`social-scene-runner#materializeSocialScene` 的规则脚本。',
   npc_fortune_tale:
     '规则台词 req.ruleReply：`fortune-tale-runner#createFortuneTaleRunner` 在抛错 / !ok / '
-    + '`fortune-tale-context#sanitizeFortuneTale` 不过时以 rule 口径 emit。'
+    + '`fortune-tale-context#sanitizeFortuneTale` 不过时以 rule 口径 emit。',
+  free_encounter_proposal:
+    '不生成提案：`free-encounter#tryCreateFreeEncounter` 在关闭/超时/预算耗尽/校验不过时直接回退原有 21 条固定奇遇池（explore 规则路径）。',
+  free_encounter_result:
+    '保留规则事实原文：`free-encounter#resolveFreeEncounter` 在 !ok/审核不过时返回已落库的 `rule_text`，绝不改变结算。'
 });
 
 /**
@@ -226,6 +238,10 @@ export type AiProfile = 'heavy' | 'light';
 export interface AiRequest {
   /** D-NPC-SIM-P7-24, independently authorized life-plan protocol using the existing shared reservation. */
   purpose?:'npc_life_plan';
+  /** 独立项目：单次调用级备用模型（主模型失败/JSON 无效时由 Gateway 自动切换）。 */
+  modelOverride?: string;
+  /** 独立项目：是否已使用备用模型（仅观测，不进业务结算）。 */
+  fallbackUsed?: boolean;
   /** Server-only optional owner attribution; never forwarded in a model prompt. */
   planningAttribution?: import('../domain/living-world/contracts.ts').LwPlanningAttribution;
   /** Trace metadata, never included in a model payload. */
@@ -278,6 +294,8 @@ export interface AiResult {
   provider: string;
   model: string;
   latencyMs: number;
+  /** 独立项目：本次成功结果是否由备用模型产出（仅观测，不参与结算）。 */
+  fallbackUsed?: boolean;
   /** 排队等待。External-only 阶段恒 undefined；Local Worker 未来才有意义 */
   queueMs?: number;
   inputTokens?: number;
@@ -352,6 +370,16 @@ export interface AiUsageRecord {
   playerId?: string;
   /** Closed accounting metadata, persisted in existing ai_usage.note. */
   note?: string;
+  /** 独立项目观测字段：请求 id / 路由槽位 / 快照哈希 / 备用模型标记。 */
+  rid?: string;
+  traceId?: string;
+  slot?: string;
+  snapshotHash?: string;
+  fallback?: boolean;
+}
+/** 独立项目：trace 编号（请求内用 rid，独立调用生成新 id）。 */
+export function traceIdOf(rid: string | undefined): string {
+  return rid ?? createHash('sha1').update(String(Date.now()) + ':' + Math.random()).digest('hex').slice(0, 16);
 }
 
 let budgetDeps: AiBudgetDeps | null = null;
@@ -689,6 +717,11 @@ function usageFrom(
     ok: r.ok,
     latencyMs: r.latencyMs,
     chars,
+    rid: currentRid(),
+    traceId: traceIdOf(currentRid()),
+    slot: slotOfKind(req.kind),
+    snapshotHash: createHash('sha256').update(JSON.stringify({ kind: req.kind, view: req.view })).digest('hex').slice(0, 16),
+    fallback: req.fallbackUsed === true || r.fallbackUsed === true,
     ...(req.talkTurnId?{note:JSON.stringify({talkTurnId:req.talkTurnId})}:{})
   };
   if (r.queueMs !== undefined) rec.queueMs = r.queueMs;
@@ -844,45 +877,65 @@ export async function callProvider(req: AiRequest, p: AiProvider): Promise<AiRes
     if (!adjudicationRequests.has(req)) return { ok: false, provider: 'none', model: '', latencyMs: 0, error: 'adjudication_admission_required' };
     adjudicationRequests.delete(req);
   }
-  const attempts = 1 + (req.budget.maxRetries === 0 ? 0 : Math.max(0, AI_MAX_RETRIES));
-  let last: AiResult = {
-    ok: false,
-    provider: p.id,
-    model: p.model,
-    latencyMs: 0,
-    error: 'error'
+  const fallback = AI_FALLBACK_MODEL.trim();
+  const runModel = async (override: string | undefined, maxAttempts: number, fallbackUsed: boolean): Promise<AiResult> => {
+    const attemptReq: AiRequest = override ? { ...req, modelOverride: override, ...(fallbackUsed ? { fallbackUsed: true } : {}) } : req;
+    const attempts = maxAttempts;
+    let last: AiResult = {
+      ok: false,
+      provider: p.id,
+      model: p.model,
+      latencyMs: 0,
+      error: 'error',
+      ...(fallbackUsed ? { fallbackUsed: true } : {})
+    };
+
+    for (let i = 0; i < attempts; i++) {
+      const t0 = Date.now();
+      // Metadata belongs to this attempt, never to a shared Provider or a later settings read.
+      let attemptModel = p.model;
+      const invoke = () => p.call(attemptReq, model => { attemptModel = model; });
+      try {
+        // Life-arc drafts are background work too: never take the foreground chat slot.
+        const background = attemptReq.budget.maxOutputTokens === 500 || attemptReq.kind === 'npc_life_ai_arc'
+          || attemptReq.kind === 'cognition' || attemptReq.kind === 'npc_dialogue' || attemptReq.kind === 'event_polish'
+          || attemptReq.kind === 'free_encounter_proposal' || attemptReq.kind === 'free_encounter_result';
+        let physical = withRemoteProviderSlot(background, invoke, attemptReq.kind === 'npc_life_ai_arc');
+        // A settled burst may release its slots on the next turn.
+        // Recheck capacity once without retrying a physical call or queuing work.
+        if (!physical) {
+          await new Promise<void>(resolve => setImmediate(resolve));
+          physical = withRemoteProviderSlot(background, invoke, attemptReq.kind === 'npc_life_ai_arc');
+        }
+        if (!physical) return { ok: false, provider: 'none', model: '', latencyMs: 0, error: 'gateway_busy' };
+        const res = await withTimeout(physical, attemptReq.budget.timeoutMs || AI_TIMEOUT_MS);
+        // Closed structured decisions require the raw keys/text for strict validation, never display them.
+        if (attemptReq.kind === 'npc_chat_adjudication') return res;
+        /* C2-73：出口统一剥不可见字符，下游所有文本守卫看到的都是干净文本 */
+        const cleaned = res.ok ? { ...res, ...(res.text !== undefined ? { text: scrubInvisible(res.text) } : {}), ...(res.json !== undefined ? { json: scrubDeep(res.json) } : {}) } : res;
+        if (cleaned.ok && isStructuredKind(attemptReq.kind) && (cleaned.json === undefined || cleaned.json === null)) {
+          /* 结构化 kind 返回了非 JSON 文本：视为失败，立即交给外层 fallback 或调用方走确定性回退。 */
+          last = { ...cleaned, ok: false, error: 'invalid_json', ...(fallbackUsed ? { fallbackUsed: true } : {}) };
+          break;
+        }
+        if (cleaned.ok || cleaned.error === 'gateway_busy') return cleaned;
+        last = cleaned;
+      } catch (e) {
+        const err = classifyError(e instanceof Error ? e : new Error(String(e)));
+        last = { ok: false, provider: p.id, model: attemptModel, latencyMs: Date.now() - t0, error: err, ...(fallbackUsed ? { fallbackUsed: true } : {}) };
+        /* ★ 超时不重试（D-046 决策七）：同一模型再试只会增加延迟；但仍允许外层切备用模型一次。 */
+        if (err === 'timeout') break;
+      }
+    }
+    return last;
   };
 
-  for (let i = 0; i < attempts; i++) {
-    const t0 = Date.now();
-    // Metadata belongs to this attempt, never to a shared Provider or a later settings read.
-    let attemptModel = p.model;
-    const invoke = () => p.call(req, model => { attemptModel = model; });
-    try {
-      // Life-arc drafts are background work too: never take the foreground chat slot.
-      const background = req.budget.maxOutputTokens === 500 || req.kind === 'npc_life_ai_arc'
-        || req.kind === 'cognition' || req.kind === 'npc_dialogue' || req.kind === 'event_polish';
-      let physical = withRemoteProviderSlot(background, invoke, req.kind === 'npc_life_ai_arc');
-      // A settled burst may release its slots on the next turn.
-      // Recheck capacity once without retrying a physical call or queuing work.
-      if (!physical) {
-        await new Promise<void>(resolve => setImmediate(resolve));
-        physical = withRemoteProviderSlot(background, invoke, req.kind === 'npc_life_ai_arc');
-      }
-      if (!physical) return { ok: false, provider: 'none', model: '', latencyMs: 0, error: 'gateway_busy' };
-      const res = await withTimeout(physical, req.budget.timeoutMs || AI_TIMEOUT_MS);
-      // Closed structured decisions require the raw keys/text for strict validation, never display them.
-      if (req.kind === 'npc_chat_adjudication') return res;
-      /* C2-73：出口统一剥不可见字符，下游所有文本守卫看到的都是干净文本 */
-      return res.ok ? { ...res, ...(res.text !== undefined ? { text: scrubInvisible(res.text) } : {}), ...(res.json !== undefined ? { json: scrubDeep(res.json) } : {}) } : res;
-    } catch (e) {
-      const err = classifyError(e instanceof Error ? e : new Error(String(e)));
-      last = { ok: false, provider: p.id, model: attemptModel, latencyMs: Date.now() - t0, error: err };
-      /* ★ 超时不重试（D-046 决策七）：再试一次只会让延迟翻倍，而延迟是玩家能感觉到的东西 */
-      if (err === 'timeout') break;
-    }
-  }
-  return last;
+  const attempts = 1 + (req.budget.maxRetries === 0 ? 0 : Math.max(0, AI_MAX_RETRIES));
+  const primary = await runModel(req.modelOverride, attempts, false);
+  if (primary.ok || fallback === '' || req.modelOverride !== undefined) return primary;
+  /* 独立项目：单次调用级故障切换（超时/5xx/网络/JSON 校验失败）只切一次备用模型。 */
+  const fb = await runModel(fallback, 1, true);
+  return fb.ok ? { ...fb, fallbackUsed: true } : { ...fb, error: fb.error ?? primary.error, fallbackUsed: true };
 }
 
 /**

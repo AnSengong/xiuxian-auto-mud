@@ -499,10 +499,24 @@ export interface LifeAiArcView {
   readonly npcId: string;
 }
 
+/** 自由随机奇遇提案：只给裁剪后的世界事实快照文本，不含完整世界/玩家内部字段。 */
+export interface FreeEncounterView {
+  readonly kind: 'free_encounter_proposal';
+  readonly ruleText: string;
+  readonly loc: string;
+}
+
+/** 奇遇结果演绎：规则层已结算的事实文本是唯一依据。 */
+export interface FreeEncounterResultView {
+  readonly kind: 'free_encounter_result';
+  readonly ruleText: string;
+  readonly loc: string;
+}
+
 export type AgentView =
   | LifeAiArcView | MentorGuidanceView | DialogueView | NarrativeView | CognitionView | ReplyView | AmbientChatView | QuestProposalView
   | SocialSceneView | FortuneTaleView | MemorySummaryView | SectFacilityVoiceView | SectDeedRetellVoiceView | SectTaskVoiceView | SectProactiveVoiceView | PlaytestAgentView | SectRumorReasonView | AuctionVoiceView
-  | AuctionBidDecisionView | ChatAdjudicationView;
+  | AuctionBidDecisionView | ChatAdjudicationView | FreeEncounterView | FreeEncounterResultView;
 
 /**
  * 还没有视图的 kind。它们的请求**造不出上下文**（拿不到符合契约的 view）。

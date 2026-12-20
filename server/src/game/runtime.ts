@@ -1616,6 +1616,11 @@ export function bootstrap(): { offlineReset: number; worldResumed: boolean; ai: 
       ...(r.outputTokens !== undefined ? { outputTokens: r.outputTokens } : {}),
       ...(r.npcId !== undefined ? { npcId: r.npcId } : {}),
       ...(r.playerId !== undefined ? { playerId: r.playerId } : {}),
+      ...(r.rid !== undefined ? { rid: r.rid } : {}),
+      ...(r.traceId !== undefined ? { traceId: r.traceId } : {}),
+      ...(r.slot !== undefined ? { slot: r.slot } : {}),
+      ...(r.snapshotHash !== undefined ? { snapshotHash: r.snapshotHash } : {}),
+      ...(r.fallback !== undefined ? { fallback: r.fallback } : {}),
       ...(r.note !== undefined ? { note: r.note } : {})
     });
   });

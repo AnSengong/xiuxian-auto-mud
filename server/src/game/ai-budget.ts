@@ -20,7 +20,10 @@ export const AI_CALL_LIMITS = Object.freeze({
   auction_bid_decision: 500,
   /* D-NPC-LIFE-AI-01 D7: shared background life-arc drafts per real day. */
   npc_life_ai_arc: 30,
-  playtest_agent: 300 // T-139: per isolated run owner; game limits remain independent.
+  playtest_agent: 300, // T-139: per isolated run owner; game limits remain independent.
+  /* 独立项目新增：随机奇遇提案 + 结果演绎（共享每日总限额另由 AI_PERSONAL/SHARED_DAY_LIMIT 控制） */
+  free_encounter_proposal: 60,
+  free_encounter_result: 60
 });
 /** Preserve the original closed planning table; the separately reviewed quota has its own policy. */
 export type AiBudgetKind = keyof typeof AI_CALL_LIMITS | 'npc_chat_adjudication';

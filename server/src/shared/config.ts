@@ -584,6 +584,8 @@ export const WORLD_IDLE_FREEZE_GRACE_MS: number =
  */
 export const IDLE_KICK_MS: number =
   process.env.IDLE_KICK_ENABLED === '1' ? nonNegativeIntEnv('IDLE_KICK_MS', 30 * 60 * 1000) : 0;
+/** 独立项目：背包格容量（按不同堆叠计；满格时奖励转入待领收据）。 */
+export const BAG_CAPACITY: number = Math.max(1, nonNegativeIntEnv('BAG_CAPACITY', 200));
 
 /** LW-1 requires both switches and a reviewed roster. Defaults grant no autonomy. */
 export const LIVING_WORLD_ENABLED = process.env.LIVING_WORLD_ENABLED === '1';

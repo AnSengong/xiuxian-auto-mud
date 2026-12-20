@@ -41,20 +41,27 @@ export interface AiUsageInput {
   inputTokens?: number;
   outputTokens?: number;
   retry?: number;
+  rid?: string;
+  traceId?: string;
+  slot?: string;
+  snapshotHash?: string;
+  fallback?: boolean;
 }
 
 export function recordAiUsage(u: AiUsageInput): void {
   getDb().prepare(
     `INSERT INTO ai_usage
        (at, kind, source, player_id, npc_id, chars, ok, latency, note,
-        provider, model, queue_ms, input_tokens, output_tokens, retry)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+        provider, model, queue_ms, input_tokens, output_tokens, retry,
+        rid, trace_id, slot, snapshot_hash, fallback)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
   ).run(
     Date.now(), u.kind, u.source,
     u.playerId ?? null, u.npcId ?? null,
     u.chars, u.ok ? 1 : 0, u.latencyMs ?? 0, u.note ?? null,
     u.provider ?? null, u.model ?? null, u.queueMs ?? null,
-    u.inputTokens ?? null, u.outputTokens ?? null, u.retry ?? null
+    u.inputTokens ?? null, u.outputTokens ?? null, u.retry ?? null,
+    u.rid ?? null, u.traceId ?? null, u.slot ?? null, u.snapshotHash ?? null, u.fallback ? 1 : 0
   );
 }
 /** Attach display-validation outcome to the existing Gateway call, without inventing another AI call. */
