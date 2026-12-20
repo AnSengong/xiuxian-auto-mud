@@ -1,23 +1,17 @@
 {
-  "name": "@daowu/alpha-web",
-  "version": "0.2.93",
+  "name": "@xiuxian-auto-mud/web",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "《天道无常 H5 Alpha》前端：Vue3 + Vite + Pinia",
+  "description": "仙途自衍单页前端（Vite + TypeScript；旧 Vue 组件保留在 components 作参考）",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --port 5174",
     "build": "vite build",
-    "preview": "vite preview",
-    "check": "vue-tsc --noEmit"
-  },
-  "dependencies": {
-    "pinia": "^2.2.0",
-    "vue": "^3.5.0"
+    "preview": "vite preview --port 5174",
+    "check": "tsc --noEmit"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "^5.1.0",
     "typescript": "^5.6.0",
-    "vite": "^5.4.0",
-    "vue-tsc": "^2.1.0"
+    "vite": "^5.4.0"
   }
 }

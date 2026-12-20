@@ -1,0 +1,88 @@
+# 仙途自衍 · 托管决策 + 活世界 NPC + 多模型防幻觉文字修仙
+
+独立项目，从 `D:\weixin-mud` 只读抽取规则内核并新增托管调度、五维性情、三维模型路由、防幻觉闸门与单页 HTML 界面。源目录始终只读；本工程自带独立 Git、独立端口（后端 **3100** / 前端开发 **5174**）与全新 SQLite `data/xiuxian.db`。
+
+## 一键启动（Windows）
+
+1. 确保 Node.js ≥ 22.6（当前实测 v22.12.0）与 npm。
+2. 双击 `start.bat`，或在 PowerShell 执行：
+   ```powershell
+   cd D:\xiuxian-auto-mud
+   .\start.ps1
+   ```
+3. 浏览器打开 **http://localhost:3100** 即可游玩。
+   - 默认 `AI_ENABLED=0`：纯规则零 Token，可自动托管、探索、触发固定 21 条奇遇池。
+   - 首次运行会自动从 `.env.example` 生成 `.env`、创建 `data/`、安装依赖并构建 `web/dist`。
+
+前 端 热 更 新 开 发：另开终端 `cd web; npm run dev` 访问 `http://localhost:5174`（`/api` 自动代理到 3100）。
+
+## 接入大模型（多模型可插拔）
+
+编辑项目根 `.env`（不要提交真实密钥，`.env` 已被忽略）：
+
+### A. 国产 Chat Completions 直连（例如 DeepSeek）
+
+```dotenv
+AI_ENABLED=1
+AI_ENDPOINT=https://api.deepseek.com/v1/chat/completions
+AI_API_KEY=你的Key
+AI_MODEL=deepseek-chat
+AI_SLOT_FAST_MODEL=deepseek-chat
+AI_SLOT_NARRATIVE_MODEL=deepseek-chat
+AI_SLOT_JUDGE_MODEL=deepseek-chat
+AI_FALLBACK_MODEL=deepseek-chat
+# 国产直连：AI_PROXY 留空
+```
+
+### B. 海外模型（如 Gemini）走本地代理
+
+```dotenv
+AI_ENABLED=1
+AI_ENDPOINT=https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
+AI_API_KEY=你的Key
+AI_MODEL=gemini-2.5-flash
+AI_PROXY=http://127.0.0.1:7890
+AI_FALLBACK_MODEL=gemini-2.5-lite
+```
+
+- 三槽位：`AI_SLOT_FAST_MODEL`（高速日志/摘要）、`AI_SLOT_NARRATIVE_MODEL`（关键奇遇/斗法/交涉叙事）、`AI_SLOT_JUDGE_MODEL`（受限 JSON 提案/裁判）；未填自动回落到 `AI_MODEL`。
+- 单次故障切换：主模型超时 / 5xx / 非 JSON 时自动用 `AI_FALLBACK_MODEL` 再试一次（保留原超时不重试纪律，只切一次备用）。
+- 预算：`AI_PERSONAL_DAY_LIMIT`（默认 144）、`AI_SHARED_DAY_LIMIT`（默认 3336），本地单人调试可调大。
+- 页面「模型与预算」弹窗可临时改 endpoint / API Key / 默认模型（Key 只写不读，永不回显），环境变量控制的槽位与代理状态只读展示。
+
+## 核心机制
+
+- **权威状态**：SQLite + 事务（`server/src/db`）；世界时钟（默认 1 刻=2.5 分钟）、玩家动作不推进全服时辰；NPC 移动/日程/LOD/认知传播沿用旧内核。
+- **托管**：`server/src/game/host-runner.ts`，按五维性情与策略自动 move/explore/rest/cultivate，所有动作只经 `runAction`；遇奇遇/战斗/待领/委托/异常立即暂停。
+- **随机奇遇**：`free-encounter.ts` 让 LLM 只出严格 JSON 提案（2–4 选项、效果/幅度枚举、可选检定），Validator 过白名单后挂起；玩家拍板后先规则检定与落库，再让模型演绎结果；失败/关闭/非法回退 21 条固定奇遇池。
+- **防幻觉**：事实只读注入、信息迷雾（Fate.sense + 境界差）、ID 白名单、软属性限幅、`guardPolishedText` 拦截新增 ASCII/中文数字与无依据强动词、NPC 存活/在场门禁与认知隔离、JSON 校验失败回退+Token 预算与 `rid/trace_id/slot/snapshot_hash/fallback` 记账。
+- **待领奖励**：`reward-service.ts` 幂等发奖；背包容量满时进入 `pending_rewards` 待领收据，可在左侧/决策坞确认拿走或放弃；唯一道具支持 `instanceId` 与 `chronicle[]` 来源履历。
+
+## 开发与目录
+
+```
+D:\xiuxian-auto-mud
+├─ server/             Fastify + node:sqlite 服务端（阶段 1 抽取 + 阶段 2/3 扩展）
+│  └─ src/
+│     ├─ game/         runtime / host-runner / free-encounter / reward-service / ai-*.ts
+│     ├─ domain/       纯规则内核（抽取优先复用，未重写战斗与记忆公式）
+│     ├─ db/           schema.sql / driver.ts / repositories
+│     ├─ routes/       game / auth / health / extensions / host
+│     └─ shared/       config.ts（PORT/DB/AI 全配置）
+├─ web/                Vite + TypeScript 单页（14 个旧 Vue 组件保留在 src/components 作参考）
+├─ scripts/            verify-all.ts 自动验收脚本
+├─ docs/               extraction-manifest.md / architecture-and-anti-hallucination.md
+├─ .env.example
+├─ start.ps1 / start.bat
+└─ data/               SQLite 运行时目录（git 忽略）
+```
+
+## 验证命令
+
+```powershell
+cd D:\xiuxian-auto-mud\server; npx tsc --noEmit
+cd D:\xiuxian-auto-mud\web;   npx tsc --noEmit; npm run build
+cd D:\xiuxian-auto-mud; node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-all.ts
+```
+
+`scripts/verify-all.ts` 使用独立临时数据库，不会污染正式 `data/xiuxian.db`；详见 `docs/architecture-and-anti-hallucination.md` 与阶段 5 验收摘要。

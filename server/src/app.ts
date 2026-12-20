@@ -65,7 +65,7 @@ export function buildApp(): FastifyInstance {
   installCore(app);
   void app.register(async (api) => { installCore(api); }, { prefix: '/api' });
 
-  /* 单页 HTML（阶段 4 构建 web/dist/index.html 后直接由后端托管） */
+  /* 单页 HTML 与 Vite 构建产物（同源单端口 3100） */
   app.get('/', async (_req, reply) => {
     if (!fs.existsSync(WEB_INDEX)) {
       reply.type('text/html; charset=utf-8');
@@ -74,6 +74,18 @@ export function buildApp(): FastifyInstance {
     reply.type('text/html; charset=utf-8');
     return fs.readFileSync(WEB_INDEX, 'utf8');
   });
+  app.get('/assets/:file', async (req, reply) => {
+    const file = (req.params as { file?: string }).file ?? '';
+    if (!/^[A-Za-z0-9._-]+$/.test(file)) { reply.code(400); return { ok: false, error: 'bad_asset' }; }
+    const full = path.join(PROJECT_ROOT, 'web', 'dist', 'assets', file);
+    if (!fs.existsSync(full)) { reply.code(404); return { ok: false, error: 'not_found' }; }
+    if (file.endsWith('.css')) reply.type('text/css; charset=utf-8');
+    else if (file.endsWith('.js')) reply.type('text/javascript; charset=utf-8');
+    else if (file.endsWith('.svg')) reply.type('image/svg+xml');
+    else reply.type('application/octet-stream');
+    return fs.readFileSync(full);
+  });
+  app.get('/favicon.ico', async (_req, reply) => { reply.code(204); return null; });
 
   /* 404 兜底：给出明确结构，避免前端拿到 HTML */
   app.setNotFoundHandler(async (req, reply) => {

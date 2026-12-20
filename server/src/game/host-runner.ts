@@ -9,6 +9,7 @@ import { getPendingFreeEncounter, requestFreeProposal, discardFreeEncounter } fr
 import { listPendingRewards } from './reward-service.ts';
 import { isAiEnabled } from './ai-gateway.ts';
 import { playerWeights } from '../domain/personality.ts';
+import { deriveStats } from '../domain/derive.ts';
 import { LOCATIONS } from '../domain/world-data.ts';
 import type { Action, ActionType, ExitDir, Player } from '../domain/types.ts';
 
@@ -340,7 +341,11 @@ export function hostStatus(playerId: string) {
     pendingRewards,
     offers,
     battle,
-    weights: playerWeights(p)
+    weights: playerWeights(p),
+    fate: p.flags.fate ?? null,
+    statuses: p.flags.statuses ?? [],
+    dormant: p.flags.dormant ?? null,
+    derived: deriveStats(p, world().tick)
   };
 }
 

@@ -1,20 +1,17 @@
 import { defineConfig } from 'vite';
-import vue from '@vitejs/plugin-vue';
 
 /**
- * 开发期把 /api 代理到后端 8787，避免前端写死后端地址、也免去 CORS 折腾。
- * 生产由后端同源托管 dist，不需要代理。
+ * 开发期：前端 5174，/api 代理到 3100（不做 rewrite，服务端同时挂 /api）。
+ * 生产/本地单端口：vite build 到 dist，由 Fastify 在 3100 同源托管。
  */
 export default defineConfig({
-  plugins: [vue()],
   server: {
-    host: true,      // 监听 0.0.0.0，方便手机同局域网打开
-    port: 5173,
+    host: true,
+    port: 5174,
     proxy: {
       '/api': {
-        target: 'http://127.0.0.1:8787',
-        changeOrigin: true,
-        rewrite: (p) => p.replace(/^\/api/, '')
+        target: 'http://127.0.0.1:3100',
+        changeOrigin: true
       }
     }
   },
