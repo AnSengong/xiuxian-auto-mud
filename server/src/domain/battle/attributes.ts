@@ -17,6 +17,7 @@ import { affinityOfRoot } from './elements.ts';
 import { battleContent } from './content.ts';
 import { advancedEffectsOf } from '../cultivation/stage-effects.ts';
 import { goldenWeakMulOf } from '../cultivation/golden-weak.ts';
+import { statusModsOf } from '../status.ts';
 import type { Unit } from './types.ts';
 
 /** 法抗 = 法力 × 这个系数（候选，C2-96 定稿） */
@@ -30,7 +31,8 @@ export function magicOf(p: Player): number {
   const base = effects?.magicBase ?? MAGIC_BY_REALM[Math.min(p.realm, MAGIC_BY_REALM.length - 1)] ?? 0;
   const rootMp = ROOTS.find((r) => r.key === p.root)?.mp ?? 1;
   const bodyMp = BODIES.find((b) => b.key === p.body)?.mp ?? 0;
-  return Math.max(0, Math.round(base * rootMp) + Math.sign(bodyMp));
+  const magicPct = statusModsOf(p).magicPct ?? 0;
+  return Math.max(0, Math.round((Math.round(base * rootMp) + Math.sign(bodyMp)) * (1 + magicPct)));
 }
 
 export function resOf(p: Player): number {
@@ -39,7 +41,7 @@ export function resOf(p: Player): number {
     const nm = p.equip?.[slot];
     if (nm) r += ITEMS[nm]?.res ?? 0;
   }
-  return r;
+  return Math.max(0, r + (statusModsOf(p).resFlat ?? 0));
 }
 
 /** 已佩法宝（没有 / 不是法宝 ⇒ undefined） */

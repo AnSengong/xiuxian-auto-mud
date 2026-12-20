@@ -349,6 +349,8 @@ const REQUIRED_COLUMNS: Array<[string, string, string]> = [
    * （`npc-ties.famOf`）。同样与 `schema.sql` **两处同时登记**（D-012）。
    */
   ['world_npcs', 'ties', 'ALTER TABLE world_npcs ADD COLUMN ties TEXT'],
+  ['world_npcs', 'life_status', 'ALTER TABLE world_npcs ADD COLUMN life_status TEXT'],
+  ['world_npcs', 'weights_json', 'ALTER TABLE world_npcs ADD COLUMN weights_json TEXT'],
   /*
    * ACCT（T-159）：邮箱账号两列。
    * 可空、无 DEFAULT：NULL = 游客账号（存量行全是这个语义，补列不重写）；

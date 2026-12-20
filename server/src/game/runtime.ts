@@ -1,4 +1,6 @@
 import {parseFortuneAction} from '../domain/hidden-fortune.ts';
+import { isNpcAliveAt } from '../domain/personality.ts';
+import { pruneStatuses } from '../domain/status.ts';
 import {executePgxIncident} from './post-golden-extensions/world.ts';
 import {parsePgxExtensionRequest} from '../domain/post-golden-extension-action.ts';
 import {executePgxExtension,extendPgxView,pgxExtensionBusy,maintainPgxCompetitions,maintainM5,activeM5Team} from './post-golden-extensions/index.ts';
@@ -2757,7 +2759,7 @@ function buildSnapshotProjection(p: Player,worldIncidents:ReturnType<typeof worl
     .filter((def) => hiddenAsleep(WORLD, p, def.id) && !chapter2CastRefusal(WORLD, p, def.id))
     .map((def) => { const d = doorOf(WORLD, def.id, (id) => displayNameOf(WORLD, p, id)); return d ? { npcId: def.id, ...d } : null; })
     .filter((d): d is { npcId: string; line: string; label: string } => d !== null);
-  const npcs = npcDefsAt(WORLD, p.loc).filter((def) => !hiddenAsleep(WORLD, p, def.id) && !chapter2CastRefusal(WORLD, p, def.id)).map((def) => { const quirk = pastOf(WORLD, def.id)?.quirk; const appearanceLabel = strangerLabelOf(WORLD, def.id); return {
+  const npcs = npcDefsAt(WORLD, p.loc).filter((def) => isNpcAliveAt(WORLD, def.id, p.loc) && !hiddenAsleep(WORLD, p, def.id) && !chapter2CastRefusal(WORLD, p, def.id)).map((def) => { const quirk = pastOf(WORLD, def.id)?.quirk; const appearanceLabel = strangerLabelOf(WORLD, def.id); return {
     /* ★ T-198：没打过交道的人 ⇒ 外貌称呼（「赤膊的铁匠」）；说过话 ⇒ 名字 */
     id: def.id, name: displayNameOf(WORLD, p, def.id), tier: def.tier as number, desc: def.desc,
     /* ★ UX-B7c：同行同门与你相熟时的一句实际加成（服务端拼好，前端只摆） */
@@ -3127,6 +3129,7 @@ function syncPartyState(): void {
 }
 
 export function runAction(p: Player, action: Action): ActionOutcome {
+  if (p.flags.statuses?.length) pruneStatuses(p, WORLD.tick);
   observeLifeDialogueAction({player:p,world:WORLD,now:Date.now()},action);
   return withPgxVisibility(p,()=>{
     const out=runActionWithPgxContext(p,action);

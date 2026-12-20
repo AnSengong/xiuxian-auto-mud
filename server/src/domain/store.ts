@@ -11,6 +11,7 @@ import { playerStageName } from './cultivation/player-stage.ts';
  * 铁律：只有 Action Gateway 允许调用这里的写操作；UI 绝不直接改状态。
  */
 import { equippedEnhancementOf } from './enhancement-bonus.ts';
+import { statusModsOf } from './status.ts';
 import type { Player, WorldState, ItemStack, PlayerFlags } from './types.ts';
 import { EQUIP_SLOTS } from './types.ts';
 import {
@@ -379,7 +380,8 @@ export function atkOf(p: Player): number {
     if (def?.atk) a += def.atk;
     if (slot === 'weapon') a += equippedEnhancementOf(p, slot);
   }
-  return a;
+  const atkPct = statusModsOf(p).atkPct ?? 0;
+  return Math.max(0, Math.round(a * (1 + atkPct)));
 }
 
 /* ================= 修为增长（唯一入口） =================

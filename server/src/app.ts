@@ -13,6 +13,7 @@ import { registerHealth } from './routes/health.ts';
 import { registerAuth } from './routes/auth.ts';
 import { registerGame } from './routes/game.ts';
 import { registerExtensions } from './routes/extensions.ts';
+import { registerHost } from './routes/host.ts';
 import { CORS_ORIGINS, IS_PROD } from './shared/config.ts';
 import { warmNpcIntent, npcIntentSemantic } from './game/npc-cn-intent/index.ts';
 import { genReqId, registerAuditHooks } from './game/audit-log.ts';
@@ -59,6 +60,7 @@ export function buildApp(): FastifyInstance {
     registerAuth(target);
     registerGame(target);
     registerExtensions(target);
+    registerHost(target);
   };
   installCore(app);
   void app.register(async (api) => { installCore(api); }, { prefix: '/api' });

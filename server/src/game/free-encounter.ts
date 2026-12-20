@@ -141,7 +141,7 @@ function aliveNpcsAt(p: Player): Array<{ id: string; name: string }> {
   const w = world();
   const out: Array<{ id: string; name: string }> = [];
   for (const [id, st] of Object.entries(w.npc)) {
-    if (st.loc !== p.loc || st.departed === true) continue;
+    if (st.loc !== p.loc || st.departed === true || st.lifeStatus === 'dead' || st.lifeStatus === 'missing') continue;
     const def = npcDefOf(w, id);
     out.push({ id, name: def?.name ?? id });
   }

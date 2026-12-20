@@ -66,6 +66,7 @@
 import type { EventSemantic, GameEvent, NpcTier, TickState } from './types.ts';
 import { BACKGROUND_EVENTS, claimBackground } from './background-events.ts';
 import { socialActorReserved } from './living-world/social-reservation.ts';
+import { isNpcAliveAt } from './personality.ts';
 import { dailyReservations } from './npc-daily-rules.ts';
 import { npcDefOf } from './npc-registry.ts';
 /* ★ T-193：NPC 作息（睡下不做本职） */
@@ -272,6 +273,7 @@ export function tickNpcAction(
   const seq = evolutionSeqOf(w);
 
   for (const id of Object.keys(w.npc)) {
+    if (!isNpcAliveAt(w, id)) continue;
     if(socialActorReserved(w,id)||dailyReservations(w).has(id))continue;
     /* ★ LOD 快路径：没到期就不解析定义、不进行为表（架构 §14.3） */
     if (!actionDue(w, id)) {
@@ -352,6 +354,7 @@ export function tickWorldEvents(
   const tick = w.tick;
 
   for (const id of Object.keys(w.npc)) {
+    if (!isNpcAliveAt(w, id)) continue;
     /* 定义一律经注册表解析（T-071）：静态表之外的人也要做得了事、记得住关系 */
     const def = npcDefOf(w, id);
     const st = w.npc[id];

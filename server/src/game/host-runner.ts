@@ -1,0 +1,350 @@
+/**
+ * 前台托管调度器（独立项目新增）。
+ * 不塞进 world-clock：独立模块按玩家策略推进；所有状态变更只通过现有 runAction 提交，
+ * 不直接篡改 Player / WorldState。重大节点（奇遇/战斗/待领/委托/异常）立即暂停。
+ */
+import { loadPlayerById } from '../db/repositories/player-repo.ts';
+import { runAction, buildSnapshot, world } from './runtime.ts';
+import { getPendingFreeEncounter, requestFreeProposal, discardFreeEncounter } from './free-encounter.ts';
+import { listPendingRewards } from './reward-service.ts';
+import { isAiEnabled } from './ai-gateway.ts';
+import { playerWeights } from '../domain/personality.ts';
+import { LOCATIONS } from '../domain/world-data.ts';
+import type { Action, ActionType, ExitDir, Player } from '../domain/types.ts';
+
+export type HostStrategy = 'travel' | 'explore' | 'cultivate';
+export type HostVerbosity = 'verbose' | 'brief' | 'terse';
+
+export interface HostConfig {
+  strategy: HostStrategy;
+  verbosity: HostVerbosity;
+  path: string[];
+  intervalMs: number;
+  aiEncounterChance: number;
+}
+export interface HostLog {
+  id: number;
+  tick: number;
+  kind: 'fact' | 'break' | 'summary';
+  text: string;
+  eventIds?: number[];
+  action?: string;
+  ai?: boolean;
+}
+export interface HostState {
+  config: HostConfig;
+  running: boolean;
+  paused: boolean;
+  pauseReason?: string;
+  routeIndex: number;
+  steps: number;
+  consecutiveErrors: number;
+  lastError?: string;
+  logs: HostLog[];
+  timer?: ReturnType<typeof setInterval>;
+  logSeq: number;
+}
+export interface HostStepResult {
+  ok: boolean;
+  action?: string;
+  paused: boolean;
+  pauseReason?: string;
+  error?: string;
+  snapshot?: ReturnType<typeof buildSnapshot>;
+  logs: HostLog[];
+}
+
+const STATES = new Map<string, HostState>();
+const DEFAULT_CONFIG: HostConfig = {
+  strategy: 'travel',
+  verbosity: 'brief',
+  path: ['zhenzhong', 'guandao', 'shanlin'],
+  intervalMs: 1500,
+  aiEncounterChance: 0.2
+};
+
+function cloneConfig(c: HostConfig): HostConfig {
+  return { ...c, path: [...c.path] };
+}
+function ensureState(playerId: string): HostState {
+  let st = STATES.get(playerId);
+  if (!st) {
+    st = { config: cloneConfig(DEFAULT_CONFIG), running: false, paused: false, routeIndex: 0, steps: 0, consecutiveErrors: 0, logs: [], logSeq: 0 };
+    STATES.set(playerId, st);
+  }
+  return st;
+}
+function pushLog(st: HostState, kind: HostLog['kind'], text: string, extra: Partial<HostLog> = {}): HostLog {
+  const entry: HostLog = { id: ++st.logSeq, tick: currentTick(), kind, text, ...extra };
+  st.logs.push(entry);
+  if (st.logs.length > 200) st.logs.splice(0, st.logs.length - 200);
+  return entry;
+}
+function currentTick(): number {
+  return world().tick;
+}
+
+function firstStepFrom(from: string, to: string): ExitDir | null {
+  if (from === to) return null;
+  const locs = LOCATIONS;
+  if (!locs[from] || !locs[to]) return null;
+  const seen = new Set<string>([from]);
+  const queue: Array<{ loc: string; first: ExitDir }> = [];
+  for (const [dir, dest] of Object.entries(locs[from]!.exits) as Array<[ExitDir, string | undefined]>) {
+    if (!dest || !locs[dest] || seen.has(dest)) continue;
+    if (dest === to) return dir;
+    seen.add(dest);
+    queue.push({ loc: dest, first: dir });
+  }
+  while (queue.length) {
+    const cur = queue.shift()!;
+    for (const [dir, dest] of Object.entries(locs[cur.loc]!.exits) as Array<[ExitDir, string | undefined]>) {
+      if (!dest || !locs[dest] || seen.has(dest)) continue;
+      if (dest === to) return cur.first;
+      seen.add(dest);
+      queue.push({ loc: dest, first: cur.first });
+      void dir;
+    }
+  }
+  return null;
+}
+
+export function detectBreakpoint(p: Player): string | null {
+  if (getPendingFreeEncounter(p.id)) return 'free_encounter';
+  if (p.flags.encounter) return 'encounter';
+  if (p.flags.battle) return 'battle';
+  if (p.flags.offer || p.flags.pendingCompanionOffer) return 'npc_offer';
+  if (p.flags.questLog?.some(q => q.acceptedTick === undefined && q.settledTick === undefined && q.expiredTick === undefined && q.closedTick === undefined)) return 'quest_offer';
+  if (listPendingRewards(p.id).length > 0) return 'pending_reward';
+  return null;
+}
+
+function actionOf(p: Player, st: HostState): Action {
+  const w = playerWeights(p);
+  const hpRatio = p.hpMax > 0 ? p.hp / p.hpMax : 0;
+  /* 性情：越谨慎越早停下调息；越贪婪在安全镇内越倾向于细搜。 */
+  const restThreshold = 0.22 + w.caution / 1000;
+  if (hpRatio <= restThreshold) return { type: 'rest' as ActionType };
+  if (st.config.strategy === 'cultivate') return { type: 'cultivate' as ActionType };
+  if (st.config.strategy === 'explore') {
+    const tag = LOCATIONS[p.loc]?.tag;
+    if (w.greed >= 70 && tag === '镇') return { type: 'search' as ActionType };
+    return { type: 'explore' as ActionType };
+  }
+  const route = st.config.path.length ? st.config.path : ['zhenzhong', 'guandao', 'shanlin'];
+  const target = route[st.routeIndex % route.length]!;
+  if (p.loc === target) {
+    const tag = LOCATIONS[p.loc]?.tag;
+    if (w.greed >= 70 && w.caution < 60 && tag === '镇') return { type: 'search' as ActionType };
+    return { type: 'explore' as ActionType };
+  }
+  const dir = firstStepFrom(p.loc, target);
+  if (dir) return { type: 'move' as ActionType, dir };
+  st.routeIndex++;
+  return { type: 'explore' as ActionType };
+}
+
+function displayTextFor(outcome: { events: Array<{ text?: string }>; error?: string }, verbosity: HostVerbosity): string {
+  const raw = outcome.events.map(e => e.text ?? '').filter(Boolean).join(' ');
+  const text = raw || (outcome.error ? `操作未成：${outcome.error}` : '（无新事件）');
+  if (verbosity === 'verbose') return text;
+  if (verbosity === 'brief') return text.length > 80 ? text.slice(0, 80) + '…' : text;
+  return text.length > 24 ? text.slice(0, 24) + '…' : text;
+}
+
+function pause(st: HostState, reason: string): void {
+  st.paused = true;
+  st.running = false;
+  st.pauseReason = reason;
+  if (st.timer) { clearInterval(st.timer); st.timer = undefined; }
+  pushLog(st, 'break', `托管暂停：${reason}`);
+}
+
+function clearTimer(st: HostState): void {
+  if (st.timer) { clearInterval(st.timer); st.timer = undefined; }
+}
+
+export async function hostStep(playerId: string): Promise<HostStepResult> {
+  const st = ensureState(playerId);
+  const p = loadPlayerById(playerId);
+  if (!p) return { ok: false, paused: true, pauseReason: 'player_not_found', error: 'player_not_found', logs: st.logs };
+  /* 已有待决节点：直接停住，不由托管代玩家做决定。 */
+  const bp = detectBreakpoint(p);
+  if (bp) {
+    if (!st.paused || st.pauseReason !== bp) pause(st, bp);
+    return { ok: true, paused: true, pauseReason: bp, logs: st.logs, snapshot: buildSnapshot(p) };
+  }
+  st.paused = false; st.pauseReason = undefined;
+
+  /* 命中随机奇遇槽位：只在这里调用大模型提案；失败立即回退固定 21 条奇遇池（继续走原 explore）。 */
+  if (st.config.strategy !== 'explore' || true) {
+    if (isAiEnabled() && (st.config.strategy === 'travel' || st.config.strategy === 'explore') && Math.random() < st.config.aiEncounterChance) {
+      const roll = await requestFreeProposal(playerId);
+      const freshAfter = loadPlayerById(playerId);
+      if (roll.ok && freshAfter) {
+        st.steps++;
+        pushLog(st, 'fact', `奇遇提案「${roll.proposal?.title ?? ''}」等待拍板`, { ai: true });
+        pause(st, 'free_encounter');
+        return { ok: true, paused: true, pauseReason: 'free_encounter', logs: st.logs, snapshot: buildSnapshot(freshAfter) };
+      }
+      /* fallback: fixed_pool，继续正常规则动作 */
+    }
+  }
+
+  const action = actionOf(p, st);
+  let outcome;
+  try {
+    outcome = runAction(p, action);
+  } catch (e) {
+    st.consecutiveErrors++;
+    st.lastError = e instanceof Error ? e.message.slice(0, 120) : 'host_error';
+    pushLog(st, 'summary', `托管异常（${st.consecutiveErrors}）：${st.lastError}`);
+    if (st.consecutiveErrors >= 3) {
+      pause(st, 'circuit_breaker');
+      return { ok: false, paused: true, pauseReason: 'circuit_breaker', error: st.lastError, logs: st.logs };
+    }
+    return { ok: false, paused: false, error: st.lastError, logs: st.logs };
+  }
+  st.steps++;
+  st.consecutiveErrors = outcome.ok ? 0 : st.consecutiveErrors + 1;
+  if (!outcome.ok) st.lastError = outcome.error;
+  pushLog(st, 'fact', displayTextFor(outcome, st.config.verbosity), {
+    action: action.type,
+    ...(outcome.eventIds?.length ? { eventIds: outcome.eventIds } : {})
+  });
+
+  /* 到达目标后，下次选择探索；探索完成后推进目标点。 */
+  const fresh = loadPlayerById(playerId);
+  if (fresh && (st.config.strategy === 'travel')) {
+    const route = st.config.path.length ? st.config.path : ['zhenzhong', 'guandao', 'shanlin'];
+    const target = route[st.routeIndex % route.length];
+    if (fresh.loc === target && (action.type === 'explore' || action.type === 'search')) st.routeIndex = (st.routeIndex + 1) % route.length;
+  }
+  if (st.consecutiveErrors >= 5) {
+    pause(st, 'circuit_breaker');
+    return { ok: false, paused: true, pauseReason: 'circuit_breaker', error: st.lastError, logs: st.logs, ...(fresh ? { snapshot: buildSnapshot(fresh) } : {}) };
+  }
+  if (fresh) {
+    const after = detectBreakpoint(fresh);
+    if (after) {
+      pause(st, after);
+      return { ok: true, paused: true, pauseReason: after, action: action.type, logs: st.logs, snapshot: buildSnapshot(fresh) };
+    }
+  }
+  return { ok: outcome.ok, paused: false, ...(outcome.ok ? {} : { error: outcome.error }), action: action.type, logs: st.logs, ...(fresh ? { snapshot: buildSnapshot(fresh) } : {}) };
+}
+
+export function hostStart(playerId: string, patch?: Record<string, unknown>): { ok: boolean; status?: ReturnType<typeof hostStatus>; error?: string } {
+  const st = ensureState(playerId);
+  if (patch) {
+    const cfg = hostConfigPatch(st.config, patch);
+    if (typeof cfg === 'string') return { ok: false, error: cfg };
+    st.config = cfg;
+  }
+  const p = loadPlayerById(playerId);
+  if (!p) return { ok: false, error: 'player_not_found' };
+  const bp = detectBreakpoint(p);
+  if (bp) {
+    pause(st, bp);
+    return { ok: true, status: hostStatus(playerId) };
+  }
+  st.paused = false; st.pauseReason = undefined; st.running = true; st.consecutiveErrors = 0;
+  clearTimer(st);
+  st.timer = setInterval(() => { if (st.running) void hostStep(playerId); }, st.config.intervalMs);
+  st.timer.unref?.();
+  pushLog(st, 'summary', `托管开始（策略=${st.config.strategy}，详略=${st.config.verbosity}）`);
+  return { ok: true, status: hostStatus(playerId) };
+}
+
+export function hostPause(playerId: string): { ok: boolean; status: ReturnType<typeof hostStatus> } {
+  const st = ensureState(playerId);
+  clearTimer(st);
+  st.running = false; st.paused = true; st.pauseReason = st.pauseReason ?? 'manual';
+  pushLog(st, 'summary', '托管已暂停');
+  return { ok: true, status: hostStatus(playerId) };
+}
+
+export function hostDiscardFree(playerId: string): boolean {
+  const st = ensureState(playerId);
+  const ok = discardFreeEncounter(playerId);
+  if (ok && st.paused && st.pauseReason === 'free_encounter') { st.paused = false; st.pauseReason = undefined; }
+  return ok;
+}
+
+function hostConfigPatch(cur: HostConfig, patch: Record<string, unknown>): HostConfig | string {
+  const next = cloneConfig(cur);
+  if (patch.strategy !== undefined) {
+    if (!['travel', 'explore', 'cultivate'].includes(String(patch.strategy))) return 'bad_strategy';
+    next.strategy = String(patch.strategy) as HostStrategy;
+  }
+  if (patch.verbosity !== undefined) {
+    if (!['verbose', 'brief', 'terse'].includes(String(patch.verbosity))) return 'bad_verbosity';
+    next.verbosity = String(patch.verbosity) as HostVerbosity;
+  }
+  if (patch.path !== undefined) {
+    if (!Array.isArray(patch.path) || patch.path.length === 0 || patch.path.length > 20
+      || !patch.path.every(x => typeof x === 'string' && x in LOCATIONS)) return 'bad_path';
+    next.path = [...new Set(patch.path as string[])];
+  }
+  if (patch.intervalMs !== undefined) {
+    const n = Number(patch.intervalMs);
+    if (!Number.isFinite(n) || n < 200 || n > 10000) return 'bad_interval';
+    next.intervalMs = Math.round(n);
+  }
+  if (patch.aiEncounterChance !== undefined) {
+    const n = Number(patch.aiEncounterChance);
+    if (!Number.isFinite(n) || n < 0 || n > 1) return 'bad_ai_chance';
+    next.aiEncounterChance = n;
+  }
+  return next;
+}
+
+export function hostConfigure(playerId: string, patch: Record<string, unknown>): { ok: boolean; error?: string; status?: ReturnType<typeof hostStatus> } {
+  const st = ensureState(playerId);
+  const cfg = hostConfigPatch(st.config, patch);
+  if (typeof cfg === 'string') return { ok: false, error: cfg };
+  st.config = cfg;
+  if (st.running) {
+    clearTimer(st);
+    st.timer = setInterval(() => { if (st.running) void hostStep(playerId); }, st.config.intervalMs);
+    st.timer.unref?.();
+  }
+  return { ok: true, status: hostStatus(playerId) };
+}
+
+export function hostStatus(playerId: string) {
+  const st = ensureState(playerId);
+  const p = loadPlayerById(playerId);
+  if (!p) return { ok: false, error: 'player_not_found' };
+  const pendingFree = getPendingFreeEncounter(playerId);
+  const pendingRewards = listPendingRewards(playerId);
+  const offers = {
+    offer: p.flags.offer ?? null,
+    companionOffer: p.flags.pendingCompanionOffer ?? null,
+    questOffers: (p.flags.questLog ?? []).filter(q => q.acceptedTick === undefined && q.settledTick === undefined && q.expiredTick === undefined && q.closedTick === undefined).map(q => ({ id: q.id, premise: q.premise, issuerNpcId: q.issuerNpcId, expiresAt: q.expiresAt }))
+  };
+  const battle = p.flags.battle ?? null;
+  return {
+    ok: true,
+    status: st.running ? 'running' : st.paused ? 'paused' : 'idle',
+    running: st.running,
+    paused: st.paused,
+    pauseReason: st.pauseReason ?? null,
+    config: cloneConfig(st.config),
+    steps: st.steps,
+    routeIndex: st.routeIndex,
+    lastError: st.lastError ?? null,
+    logs: st.logs.slice(-50),
+    snapshot: buildSnapshot(p),
+    pendingFree: pendingFree ? { title: pendingFree.proposal.title, narrative: pendingFree.proposal.narrative, choices: pendingFree.proposal.choices, createdTick: pendingFree.createdTick } : null,
+    pendingRewards,
+    offers,
+    battle,
+    weights: playerWeights(p)
+  };
+}
+
+export function hostResetForTests(): void {
+  for (const st of STATES.values()) clearTimer(st);
+  STATES.clear();
+}

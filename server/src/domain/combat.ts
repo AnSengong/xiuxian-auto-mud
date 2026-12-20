@@ -26,6 +26,7 @@
  *   单动作多步的形态下，"谁先手"是一个常量，写进引擎反而会误导读者。
  */
 import { equippedEnhancementOf } from './enhancement-bonus.ts';
+import { statusModsOf } from './status.ts';
 import type { Player } from './types.ts';
 import { atkOf } from './store.ts';
 import { ITEMS } from './world-data.ts';
@@ -346,7 +347,8 @@ export function isWounded(p: Player): boolean {
  * 所以本次只改这一个函数，战斗循环一行没动。
  */
 export function defenseOf(p: Player): number {
-  return wornArmorDef(p, p.equip?.armor ? ITEMS[p.equip.armor] : undefined) + equippedEnhancementOf(p, 'armor') + accessoryDefOf(p.equip?.accessory);
+  const base = wornArmorDef(p, p.equip?.armor ? ITEMS[p.equip.armor] : undefined) + equippedEnhancementOf(p, 'armor') + accessoryDefOf(p.equip?.accessory);
+  return Math.max(0, base + (statusModsOf(p).defFlat ?? 0));
 }
 
 /**

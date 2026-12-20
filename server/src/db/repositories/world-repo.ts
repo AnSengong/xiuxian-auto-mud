@@ -167,6 +167,7 @@ import { parseSceneColumn, serializeScenes } from '../../domain/social-scene.ts'
 import { parseNpcLife, serializeNpcLife } from '../../domain/npc-life.ts';
 /* ★ T-187：交情的**唯一序列化口径**在 domain/npc-ties.ts（同 relation / memory / knowledge 的纪律） */
 import { parseTiesColumn, serializeTies } from '../../domain/npc-ties.ts';
+import { parseWeights } from '../../domain/personality.ts';
 /* ★ T-188：告示的唯一序列化口径在 domain/notice.ts（同 socialScenes / questOpportunities 的纪律） */
 import { parseNoticeColumn, serializeNotices } from '../../domain/notice.ts';
 /* ★ T-191：机缘自述账（world_meta 的 fortune_tales 键） */
@@ -436,7 +437,8 @@ export function loadWorld(): WorldState | null {
   const rows = getDb()
     .prepare(
       'SELECT id, loc, mood, last, moved, patience, departed, relation, memory,'
-      + ' tier, persistence, realm, activity, knowledge, ties, current_occupation, current_goals, sect_peer_need, current_faction, random_npc_binding FROM world_npcs'
+      + ' tier, persistence, realm, activity, knowledge, ties, current_occupation, current_goals, sect_peer_need, current_faction, random_npc_binding,'
+      + ' life_status, weights_json FROM world_npcs'
     )
     .all() as Array<Record<string, unknown>>;
   const savedNpcIds = new Set(rows.map(r => String(r['id'] ?? '')));
@@ -547,6 +549,15 @@ export function loadWorld(): WorldState | null {
     st.moved = Number(r['moved'] ?? st.moved) || 0;
     if (r['patience'] !== null && r['patience'] !== undefined) st.patience = Number(r['patience']);
     if (Number(r['departed'] ?? 0) === 1) st.departed = true;
+    if (r['life_status'] === 'active' || r['life_status'] === 'departed' || r['life_status'] === 'dead' || r['life_status'] === 'missing') {
+      st.lifeStatus = r['life_status'] as NonNullable<typeof st.lifeStatus>;
+    }
+    if (typeof r['weights_json'] === 'string' && r['weights_json'] !== '') {
+      try {
+        const parsedWeights = parseWeights(JSON.parse(r['weights_json']));
+        if (parsedWeights) st.weights = parsedWeights;
+      } catch { /* bad weights fall back to deterministic default; never block load */ }
+    }
 
     /*
      * M4（T-024）：关系与记忆。
@@ -1024,16 +1035,17 @@ export function saveWorld(w: WorldState): void {
 
   const upsertNpc = db.prepare(
     `INSERT INTO world_npcs (id, loc, mood, last, moved, patience, departed, relation, memory,
-                             tier, persistence, realm, activity, knowledge, ties, current_occupation, current_goals, sect_peer_need, current_faction, random_npc_binding)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-     ON CONFLICT(id) DO UPDATE SET
-       loc = excluded.loc, mood = excluded.mood, last = excluded.last, moved = excluded.moved,
-       patience = excluded.patience, departed = excluded.departed,
-       relation = excluded.relation, memory = excluded.memory,
-       tier = excluded.tier, persistence = excluded.persistence,
-       realm = excluded.realm, activity = excluded.activity,
-       knowledge = excluded.knowledge, ties = excluded.ties,
-       current_occupation=excluded.current_occupation, current_goals=excluded.current_goals, sect_peer_need=excluded.sect_peer_need, current_faction=excluded.current_faction, random_npc_binding=excluded.random_npc_binding`
+                             tier, persistence, realm, activity, knowledge, ties, current_occupation, current_goals, sect_peer_need, current_faction, random_npc_binding, life_status, weights_json)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(id) DO UPDATE SET
+      loc = excluded.loc, mood = excluded.mood, last = excluded.last, moved = excluded.moved,
+      patience = excluded.patience, departed = excluded.departed,
+      relation = excluded.relation, memory = excluded.memory,
+      tier = excluded.tier, persistence = excluded.persistence,
+      realm = excluded.realm, activity = excluded.activity,
+      knowledge = excluded.knowledge, ties = excluded.ties,
+      current_occupation=excluded.current_occupation, current_goals=excluded.current_goals, sect_peer_need=excluded.sect_peer_need, current_faction=excluded.current_faction, random_npc_binding=excluded.random_npc_binding,
+      life_status=excluded.life_status, weights_json=excluded.weights_json`
   );
   const npcLoopStart = timed ? performance.now() : 0;
   let serializeMs = 0;
@@ -1076,7 +1088,9 @@ export function saveWorld(w: WorldState): void {
       cols.ties, st.currentOccupation??null, st.currentGoals===undefined?null:JSON.stringify(parseCurrentGoals(st.currentGoals)??[]),
       st.sectPeerNeed===undefined?null:JSON.stringify(parseSectPeerNeed(st.sectPeerNeed)??null),
       validRuntimeIdentityText(st.currentFaction)?st.currentFaction:null,
-      st.randomNpcBinding===undefined?null:JSON.stringify(parseRandomNpcBinding(st.randomNpcBinding)??null)
+      st.randomNpcBinding===undefined?null:JSON.stringify(parseRandomNpcBinding(st.randomNpcBinding)??null),
+      st.lifeStatus ?? null,
+      st.weights === undefined ? null : JSON.stringify(parseWeights(st.weights))
     );
     bump('upsertNpcCount');
   }
@@ -1309,17 +1323,18 @@ export function saveWorldDelta(w: WorldState): void {
   if (change.npcs.size) {
     const upsertNpc = db.prepare(
       `INSERT INTO world_npcs (id, loc, mood, last, moved, patience, departed, relation, memory,
-                               tier, persistence, realm, activity, knowledge, ties, current_occupation, current_goals, sect_peer_need, current_faction, random_npc_binding)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-       ON CONFLICT(id) DO UPDATE SET
-         loc = excluded.loc, mood = excluded.mood, last = excluded.last, moved = excluded.moved,
-         patience = excluded.patience, departed = excluded.departed,
-         relation = excluded.relation, memory = excluded.memory,
-         tier = excluded.tier, persistence = excluded.persistence,
-         realm = excluded.realm, activity = excluded.activity,
-         knowledge = excluded.knowledge, ties = excluded.ties,
-         current_occupation=excluded.current_occupation, current_goals=excluded.current_goals, sect_peer_need=excluded.sect_peer_need, current_faction=excluded.current_faction, random_npc_binding=excluded.random_npc_binding`
-    );
+                               tier, persistence, realm, activity, knowledge, ties, current_occupation, current_goals, sect_peer_need, current_faction, random_npc_binding, life_status, weights_json)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET
+          loc = excluded.loc, mood = excluded.mood, last = excluded.last, moved = excluded.moved,
+          patience = excluded.patience, departed = excluded.departed,
+          relation = excluded.relation, memory = excluded.memory,
+          tier = excluded.tier, persistence = excluded.persistence,
+          realm = excluded.realm, activity = excluded.activity,
+          knowledge = excluded.knowledge, ties = excluded.ties,
+          current_occupation=excluded.current_occupation, current_goals=excluded.current_goals, sect_peer_need=excluded.sect_peer_need, current_faction=excluded.current_faction, random_npc_binding=excluded.random_npc_binding,
+          life_status=excluded.life_status, weights_json=excluded.weights_json`
+      );
     let serializeMs = 0;
     for (const id of change.npcs) {
       const st = w.npc[id];
@@ -1343,7 +1358,9 @@ export function saveWorldDelta(w: WorldState): void {
         cols.ties, st.currentOccupation??null, st.currentGoals===undefined?null:JSON.stringify(parseCurrentGoals(st.currentGoals)??[]),
         st.sectPeerNeed===undefined?null:JSON.stringify(parseSectPeerNeed(st.sectPeerNeed)??null),
       validRuntimeIdentityText(st.currentFaction)?st.currentFaction:null,
-      st.randomNpcBinding===undefined?null:JSON.stringify(parseRandomNpcBinding(st.randomNpcBinding)??null)
+      st.randomNpcBinding===undefined?null:JSON.stringify(parseRandomNpcBinding(st.randomNpcBinding)??null),
+      st.lifeStatus ?? null,
+      st.weights === undefined ? null : JSON.stringify(parseWeights(st.weights))
       );
       bump('upsertNpcCount');
     }

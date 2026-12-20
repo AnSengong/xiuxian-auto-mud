@@ -1,4 +1,6 @@
 import { parseCompanionOffer, parseCompanionContext } from '../../domain/pledge-state.ts';
+import { parsePlayerStatuses } from '../../domain/status.ts';
+import { parseWeights } from '../../domain/personality.ts';
 import { partyIdValid } from '../../domain/actions/party.ts';
 import { VISITOR_ACTIVITY_CONFIGS, VISITOR_BATTLE_KIND } from '../../domain/data/ch3-visitor.ts';
 import { parseVisitorBattle } from '../../domain/visitor-spar.ts';
@@ -235,6 +237,11 @@ function rowToPlayer(row: Record<string, unknown>): Player {
       ...(parsePlayerDemographics(f.demographics) ? { demographics: parsePlayerDemographics(f.demographics)! } : {}),
       /* ★ T-166：命格（影子模式；同上 —— 漏登记 = 重启后读不到）。 */
       ...(fateOf(f.fate) ? { fate: fateOf(f.fate)! } : {}),
+      /* 独立项目：持久状态 / 五维性情权重 / Phase2 休眠占位（读档白名单必须同步登记） */
+      ...(parsePlayerStatuses(f.statuses) ? { statuses: parsePlayerStatuses(f.statuses)! } : {}),
+      ...(parseWeights(f.personalityWeights) ? { personalityWeights: parseWeights(f.personalityWeights)! } : {}),
+      ...(f.dormant !== undefined && f.dormant !== null && typeof f.dormant === 'object' && !Array.isArray(f.dormant)
+        ? { dormant: structuredClone(f.dormant) } : {}),
       ...(typeof f.encounterDay === 'number' && Number.isInteger(f.encounterDay) && f.encounterDay >= 0
         ? { encounterDay: f.encounterDay } : {}),
       /* ★ T-175：奇遇的真实时间间隔（同上 —— 漏登记 = 重启后间隔失效） */

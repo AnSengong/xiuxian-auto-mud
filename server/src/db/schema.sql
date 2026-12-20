@@ -153,7 +153,10 @@ CREATE TABLE IF NOT EXISTS world_npcs (
   -- 与 relation / memory / knowledge 同一条纪律：可空无默认值 ⇒ NULL = 「还没跟谁有过交情」
   -- ⇒ 读成 undefined ⇒ 读侧（domain/npc-ties.famOf）只算静态底子。补列不重写存量行。
   -- ⚠️ 与 driver.ts 的 REQUIRED_COLUMNS 同时登记（D-012），否则只有存量库会崩。
-  ties        TEXT                        -- JSON: {对方npcId: {fam,trust,lastTick}}（上限 8，按最久未动淘汰）
+  ties        TEXT,                       -- JSON: {对方npcId: {fam,trust,lastTick}}（上限 8，按最久未动淘汰）
+  -- 独立项目：显式生命周期与五维性情权重（可空，旧档回落 departed/中性派生）
+  life_status TEXT,
+  weights_json TEXT
 );
 
 -- ============ 事件流（共享，世界的历史） ============

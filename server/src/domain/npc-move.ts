@@ -1,4 +1,5 @@
 import { isEscorted } from './escort.ts';
+import { isNpcAliveAt } from './personality.ts';
 import { partyNpcReserved } from './party/reservation.ts';
 import { socialActorReserved } from './living-world/social-reservation.ts';
 import { townDailyDestination } from './npc-daily-town.ts';
@@ -199,6 +200,7 @@ export function tickNpcMove(
   const dailyHeld = dailyReservations(w);
 
   for (const id of Object.keys(w.npc)) {
+    if (!isNpcAliveAt(w, id)) continue;
     if(isEscorted(w,id) || partyNpcReserved(w,id) || duties.pinned.has(id) || socialActorReserved(w,id))continue;
     if (configuredSectPeer(id)) continue; // Deterministic duty routing runs before LOD/random wandering.
     const dailyTarget = townDailyDestination(w,id,owners);

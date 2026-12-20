@@ -1375,6 +1375,37 @@ export interface MapKnowledge {
   routes?: Record<string, MapRevealCause>;
 }
 
+/** 独立项目：五维性情权重（玩家与 NPC 共用，0~100 整数）。 */
+export interface PersonalityWeights {
+  caution: number;
+  greed: number;
+  aggression: number;
+  loyalty: number;
+  orderliness: number;
+}
+export const PERSONALITY_WEIGHT_KEYS = ['caution', 'greed', 'aggression', 'loyalty', 'orderliness'] as const;
+export type PersonalityWeightKey = (typeof PERSONALITY_WEIGHT_KEYS)[number];
+
+/** 独立项目：持久状态词条（复用 battle StatusMods 的字段形状，但通过类型结构内联避免循环 import）。 */
+export interface PlayerStatusMods {
+  atkPct?: number;
+  magicPct?: number;
+  defFlat?: number;
+  resFlat?: number;
+  eva?: number;
+  flee?: number;
+  dmgTaken?: number;
+}
+export interface PlayerStatus {
+  id: string;
+  name: string;
+  source: string;
+  mods: PlayerStatusMods;
+  expireTick?: number;
+  clearCondition?: string;
+  appliedTick?: number;
+}
+
 export interface PlayerFlags {
   /** Private operational snapshots. Unknown/corrupt versions are retained for recovery, never silently reset. */
   pgxForge?: {version:1;worldId:string};
@@ -1588,6 +1619,22 @@ export interface PlayerFlags {
    * 与 `visited`（实际到访）、门禁（允许进入）分开；默认已知部分**不入库**（读时从配置与任务状态投影）。
    */
   mapKnowledge?: MapKnowledge;
+  /** 独立项目：玩家五维性情权重（托管默认倾向与自动行动过滤；无则视为中性 50）。 */
+  personalityWeights?: PersonalityWeights;
+  /** 独立项目：最小持久状态层（来源/属性修正/到期刻/解除条件）。 */
+  statuses?: PlayerStatus[];
+  /**
+   * Phase 2 休眠扩展占位：只存不复用、不参与任何已实现公式、不喂进 Prompt。
+   * 字段清单：lifespan、pill_toxicity、sanity_erosion、soul_strength、charisma、karma、aura_leak、
+   * crafts（forging/formation/talisman/spirit_farming/beast_taming/appraisal）、speed/crit_rate/armor_pen/stealth。
+   */
+  dormant?: {
+    lifespanUsed?: number; lifespanMax?: number;
+    pillToxicity?: number; sanityErosion?: number;
+    soulStrength?: number; charisma?: number; karma?: number; auraLeak?: number;
+    crafts?: Partial<Record<'forging' | 'formation' | 'talisman' | 'spirit_farming' | 'beast_taming' | 'appraisal', number>>;
+    speed?: number; critRate?: number; armorPen?: number; stealth?: number;
+  };
 }
 
 /**
@@ -2332,6 +2379,10 @@ export interface NpcState {
    * 之前用玩家私有 flag 判重，导致每个玩家各触发一次、世界事件重复写入。
    */
   departed?: boolean;
+  /** 独立项目：显式生命周期（active / departed / dead / missing），死亡或离场 NPC 不再出现在现场。 */
+  lifeStatus?: 'active' | 'departed' | 'dead' | 'missing';
+  /** 独立项目：五维性情权重（无则派生中性值；不改变既有定性人格）。 */
+  weights?: PersonalityWeights;
   /**
    * 仅 tier3 核心 NPC 使用：因果耐心值。
    * 刻意放在世界状态里而非静态数据里 —— 静态数据被运行时改写会让

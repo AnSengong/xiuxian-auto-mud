@@ -1,0 +1,51 @@
+/**
+ * 托管调度器 REST 接口（独立项目）。所有回合仍由 runAction 规则结算。
+ */
+import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { currentPlayer } from './auth.ts';
+import {
+  hostStart, hostPause, hostStep, hostStatus, hostConfigure, hostDiscardFree
+} from '../game/host-runner.ts';
+
+function requirePlayer(req: FastifyRequest, reply: FastifyReply) {
+  const p = currentPlayer(req);
+  if (!p) { reply.code(401); return null; }
+  return p;
+}
+function bodyObj(req: FastifyRequest): Record<string, unknown> {
+  const b = req.body;
+  return b && typeof b === 'object' && !Array.isArray(b) ? b as Record<string, unknown> : {};
+}
+
+export function registerHost(app: FastifyInstance): void {
+  app.get('/host/status', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return hostStatus(p.id);
+  });
+  app.post('/host/start', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const body = bodyObj(req);
+    const r = hostStart(p.id, Object.keys(body).length ? body : undefined);
+    if (!r.ok) reply.code(400);
+    return r;
+  });
+  app.post('/host/pause', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return hostPause(p.id);
+  });
+  app.post('/host/step', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return await hostStep(p.id);
+  });
+  app.patch('/host/config', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const r = hostConfigure(p.id, bodyObj(req));
+    if (!r.ok) reply.code(400);
+    return r;
+  });
+  /* 放弃当前自由奇遇提案（仅丢弃待决卡，不结算、不发奖） */
+  app.post('/host/free-encounter/discard', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return { ok: hostDiscardFree(p.id) };
+  });
+}
