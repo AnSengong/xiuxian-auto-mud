@@ -88,43 +88,52 @@ function plainNameRisk(s: string): boolean {
   return !INVENTED_ITEM_RE.test(s) && !FAKE_ATTR_RE.test(s);
 }
 
-/** 严格校验模型提案；任何未注册 id/属性/效果或形状不合法都返回 null（调用方回退固定池）。 */
-export function validateFreeEncounterProposal(raw: unknown, env: { loc: string; aliveNpcIds: ReadonlySet<string> }): FreeEncounterProposal | null {
-  if (!isRecord(raw)) return null;
-  if (!exactKeys(raw, ['title', 'narrative', 'category', 'involved_npc_ids', 'involved_location_id', 'choices'])) return null;
+export type FreeProposalInspect =
+  | { ok: true; proposal: FreeEncounterProposal }
+  | { ok: false; error: string };
+
+function bad(error: string): FreeProposalInspect { return { ok: false, error }; }
+
+/** 严格校验并给出拒绝原因（不写库、不调用模型）。 */
+export function inspectFreeEncounterProposal(raw: unknown, env: { loc: string; aliveNpcIds: ReadonlySet<string> }): FreeProposalInspect {
+  if (!isRecord(raw)) return bad('not_object');
+  if (!exactKeys(raw, ['title', 'narrative', 'category', 'involved_npc_ids', 'involved_location_id', 'choices'])) return bad('shape_keys');
   const title = raw['title'], narrative = raw['narrative'], cat = raw['category'];
   const npcIds = raw['involved_npc_ids'], loc = raw['involved_location_id'], choicesRaw = raw['choices'];
-  if (typeof title !== 'string' || title.trim().length < 2 || title.length > 40 || !noDigits(title) || !plainNameRisk(title)) return null;
-  if (typeof narrative !== 'string' || narrative.trim().length < 10 || narrative.length > 400 || !noDigits(narrative) || !plainNameRisk(narrative)) return null;
-  if (typeof cat !== 'string' || !(FREE_CATEGORIES as readonly string[]).includes(cat)) return null;
-  if (typeof loc !== 'string' || loc !== env.loc || !(loc in LOCATIONS)) return null;
-  if (!Array.isArray(npcIds) || npcIds.length > 4 || !npcIds.every(x => typeof x === 'string' && env.aliveNpcIds.has(x))) return null;
-  if (new Set(npcIds).size !== npcIds.length) return null;
-  if (!Array.isArray(choicesRaw) || choicesRaw.length < 2 || choicesRaw.length > 4) return null;
+  if (typeof title !== 'string' || title.trim().length < 2 || title.length > 40 || !noDigits(title) || !plainNameRisk(title)) return bad('title_invalid');
+  if (typeof narrative !== 'string' || narrative.trim().length < 10 || narrative.length > 260) return bad('narrative_length');
+  if (!noDigits(narrative)) return bad('narrative_has_digits');
+  if (!plainNameRisk(narrative)) return bad('narrative_invented_item_or_attr');
+  if (typeof cat !== 'string' || !(FREE_CATEGORIES as readonly string[]).includes(cat)) return bad('category_invalid');
+  if (typeof loc !== 'string' || loc !== env.loc || !(loc in LOCATIONS)) return bad('location_not_current');
+  if (!Array.isArray(npcIds) || npcIds.length > 4) return bad('npc_list_invalid');
+  if (!npcIds.every(x => typeof x === 'string' && env.aliveNpcIds.has(x))) return bad('npc_not_present_or_dead');
+  if (new Set(npcIds).size !== npcIds.length) return bad('npc_duplicate');
+  if (!Array.isArray(choicesRaw) || choicesRaw.length < 2 || choicesRaw.length > 4) return bad('choices_count');
   const choices: FreeEncounterChoice[] = [];
   const ids = new Set<string>();
   for (const c of choicesRaw) {
-    if (!isRecord(c)) return null;
-    if (!exactKeys(c, ['id', 'label', 'intent_tag', 'risk_level', 'cost_hint', 'check_req', 'outcome'])) return null;
+    if (!isRecord(c)) return bad('choice_shape');
+    if (!exactKeys(c, ['id', 'label', 'intent_tag', 'risk_level', 'cost_hint', 'check_req', 'outcome'])) return bad('choice_keys');
     const id = c['id'], label = c['label'], intent = c['intent_tag'], risk = c['risk_level'], cost = c['cost_hint'];
     const req = c['check_req'], out = c['outcome'];
-    if (typeof id !== 'string' || !['A', 'B', 'C', 'D'].includes(id) || ids.has(id)) return null;
-    if (typeof label !== 'string' || label.trim().length < 1 || label.length > 30 || !noDigits(label) || !plainNameRisk(label)) return null;
-    if (typeof intent !== 'string' || !(FREE_INTENTS as readonly string[]).includes(intent)) return null;
-    if (typeof risk !== 'string' || !(FREE_RISKS as readonly string[]).includes(risk)) return null;
-    if (typeof cost !== 'string' || cost.length > 40 || cost.trim().length < 1 || !noDigits(cost) || !plainNameRisk(cost)) return null;
+    if (typeof id !== 'string' || !['A', 'B', 'C', 'D'].includes(id) || ids.has(id)) return bad('choice_id');
+    if (typeof label !== 'string' || label.trim().length < 1 || label.length > 30 || !noDigits(label) || !plainNameRisk(label)) return bad('label_invalid');
+    if (typeof intent !== 'string' || !(FREE_INTENTS as readonly string[]).includes(intent)) return bad('intent_invalid');
+    if (typeof risk !== 'string' || !(FREE_RISKS as readonly string[]).includes(risk)) return bad('risk_invalid');
+    if (typeof cost !== 'string' || cost.length > 40 || cost.trim().length < 1 || !noDigits(cost) || !plainNameRisk(cost)) return bad('cost_hint_invalid');
     let checkReq: FreeEncounterChoice['check_req'] = null;
     if (req !== null) {
-      if (!isRecord(req) || !exactKeys(req, ['attr', 'dc'])) return null;
+      if (!isRecord(req) || !exactKeys(req, ['attr', 'dc'])) return bad('check_req_shape');
       const attr = req['attr'], dc = req['dc'];
-      if (typeof attr !== 'string' || !(CHECK_ATTRS as readonly string[]).includes(attr)) return null;
-      if (typeof dc !== 'number' || !Number.isInteger(dc) || dc < 5 || dc > 25) return null;
+      if (typeof attr !== 'string' || !(CHECK_ATTRS as readonly string[]).includes(attr)) return bad('check_attr_invalid');
+      if (typeof dc !== 'number' || !Number.isInteger(dc) || dc < 5 || dc > 25) return bad('check_dc_invalid');
       checkReq = { attr: attr as CheckAttr, dc };
     }
-    if (!isRecord(out) || !exactKeys(out, ['type', 'magnitude'])) return null;
+    if (!isRecord(out) || !exactKeys(out, ['type', 'magnitude'])) return bad('outcome_shape');
     const type = out['type'], mag = out['magnitude'];
-    if (typeof type !== 'string' || !(FREE_OUTCOMES as readonly string[]).includes(type)) return null;
-    if (typeof mag !== 'string' || !(FREE_MAGNITUDES as readonly string[]).includes(mag)) return null;
+    if (typeof type !== 'string' || !(FREE_OUTCOMES as readonly string[]).includes(type)) return bad('outcome_type_invalid');
+    if (typeof mag !== 'string' || !(FREE_MAGNITUDES as readonly string[]).includes(mag)) return bad('magnitude_invalid');
     ids.add(id);
     choices.push({
       id: id as FreeEncounterChoice['id'], label, intent_tag: intent as FreeEncounterChoice['intent_tag'],
@@ -133,9 +142,18 @@ export function validateFreeEncounterProposal(raw: unknown, env: { loc: string; 
     });
   }
   return {
-    title, narrative, category: cat as FreeCategory,
-    involved_npc_ids: [...(npcIds as string[])], involved_location_id: loc, choices
+    ok: true,
+    proposal: {
+      title, narrative, category: cat as FreeCategory,
+      involved_npc_ids: [...(npcIds as string[])], involved_location_id: loc, choices
+    }
   };
+}
+
+/** 严格校验模型提案；任何未注册 id/属性/效果或形状不合法都返回 null（调用方回退固定池）。 */
+export function validateFreeEncounterProposal(raw: unknown, env: { loc: string; aliveNpcIds: ReadonlySet<string> }): FreeEncounterProposal | null {
+  const r = inspectFreeEncounterProposal(raw, env);
+  return r.ok ? r.proposal : null;
 }
 
 function aliveNpcsAt(p: Player): Array<{ id: string; name: string }> {
@@ -194,8 +212,13 @@ export async function requestFreeProposal(playerId: string): Promise<{ ok: boole
     accounting: { playerId: p.id, scope: 'personal' },
     budget: { ...aiBudget('light', 12000, 'off'), maxOutputTokens: 500 }
   });
-  const proposal = takeStructured({ ...r, json: structuredOfResult(r) }, (u) => validateFreeEncounterProposal(u, { loc: p.loc, aliveNpcIds: new Set(npcs.map(n => n.id)) }));
-  if (!proposal) return { ok: false, error: r.error ?? 'invalid_proposal', fallback: 'fixed_pool' };
+  let rejectReason = '';
+  const proposal = takeStructured({ ...r, json: structuredOfResult(r) }, (u) => {
+    const inspected = inspectFreeEncounterProposal(u, { loc: p.loc, aliveNpcIds: new Set(npcs.map(n => n.id)) });
+    if (!inspected.ok) { rejectReason = inspected.error; return null; }
+    return inspected.proposal;
+  });
+  if (!proposal) return { ok: false, error: r.ok ? `schema:${rejectReason || 'validator_reject'}` : (r.error ?? 'invalid_json'), fallback: 'fixed_pool' };
   const tick = world().tick;
   transaction(() => {
     getDb().prepare(`INSERT INTO free_encounters (player_id, body, created_tick, status, result_json, resolved_tick)

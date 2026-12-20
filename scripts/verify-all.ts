@@ -48,6 +48,9 @@ const mock = http.createServer(async (req, res) => {
   if (mockMode === 'timeout') {
     await new Promise(r => setTimeout(r, 1600));
   }
+  if (mockMode === 'slow_valid_proposal') {
+    await new Promise(r => setTimeout(r, 500));
+  }
   let content = '你依言而行，事已了结。';
   if (mockMode === 'bad_json') {
     content = '这不是一个 JSON 对象';
@@ -57,7 +60,7 @@ const mock = http.createServer(async (req, res) => {
       involved_npc_ids: [], involved_location_id: 'jiushi',
       choices: [{ id: 'A', label: '查看', intent_tag: 'observe', risk_level: 'low', cost_hint: '无', check_req: null, outcome: { type: 'cult_gain', magnitude: 'small' } }]
     });
-  } else if (mockMode === 'valid_proposal') {
+  } else if (mockMode === 'valid_proposal' || mockMode === 'slow_valid_proposal') {
     let loc = 'jiushi';
     try {
       const snap = JSON.parse(userText);
@@ -119,6 +122,9 @@ const flying = await import('../server/src/domain/flying-sword.ts');
 const flyingData = await import('../server/src/domain/data/flying-sword.ts');
 const derive = await import('../server/src/domain/derive.ts');
 const statusMod = await import('../server/src/domain/status.ts');
+const aiProxy = await import('../server/src/game/ai-proxy-policy.ts');
+const gateway = await import('../server/src/game/ai-gateway.ts');
+const hostRunner = await import('../server/src/game/host-runner.ts');
 
 runtime.bootstrap();
 const app = buildApp();
@@ -444,6 +450,63 @@ try {
     p.flags.statuses[0].expireTick = runtime.world().tick - 1;
     const pruned = statusMod.pruneStatuses(p, runtime.world().tick);
     assert(pruned === true && (p.flags.statuses ?? []).length === 0, '持久状态：到期由 runAction/状态裁剪清除');
+  }
+
+  /* ============ 8c. 闸门 D 修辞豁免 / 伪造拦截、端点/代理策略、围栏解析与托管互斥 ============ */
+  {
+    const rhetoric = '三息之后，一缕灵气自远处飘来；十丈外万籁俱寂，两道剑光掠过，一炷香工夫渐散；三日后再看，一层薄雾笼山，三成如旧。';
+    const rRhetoric = presenter.guardPolishedTextReason('你站在山道之上，四野清静。', rhetoric);
+    assert(rRhetoric.ok === true, '修辞豁免：三息/一缕/十丈/万籁/两道/一炷香/三日/一层薄雾/三成放行', JSON.stringify(rRhetoric).slice(0, 80));
+
+    const forgedCases = [
+      ['三块灵石', '你摸出三块灵石。', 'new_quantity'],
+      ['一枚疗伤丹', '你得到一枚疗伤丹。', 'new_quantity'],
+      ['一株灵芝草', '你获得了一株灵芝草。', 'new_quantity'],
+      ['一把铁剑', '你拾取一把铁剑。', 'new_quantity'],
+      ['十五点修为', '修为提升十五点。', 'new_quantity'],
+      ['三层境界', '突破炼气三层。', 'new_quantity'],
+      ['三名修士', '你斩杀三名修士。', 'unfounded_claim'],
+      ['三件法宝', '你收下三件法宝。', 'new_quantity']
+    ];
+    for (const [label, text, expect] of forgedCases) {
+      const rr = presenter.guardPolishedTextReason('你站在药铺门前。', text);
+      assert(rr.ok === false && rr.reason === expect, `伪造拦截：${label} -> ${expect}`, JSON.stringify(rr));
+    }
+    const allowedQty = presenter.guardPolishedText('你获得三块灵石。', '你接过三块灵石。');
+    assert(allowedQty !== null, '事实已有数量：润色复用三块灵石放行', String(allowedQty));
+
+    /* 端点规范化防拼重与代理策略 */
+    assert(aiProxy.normalizeChatEndpoint('https://api.deepseek.com/v1/') === 'https://api.deepseek.com/v1/chat/completions', '端点规范化：/v1 自动补 /chat/completions');
+    assert(aiProxy.normalizeChatEndpoint('https://api.deepseek.com/v1/chat/completions/') === 'https://api.deepseek.com/v1/chat/completions', '端点规范化：完整地址不重复拼接');
+    const proxyCfg = { proxy: 'http://127.0.0.1:7890', noProxy: 'localhost,127.0.0.1,api.deepseek.com', proxySlots: 'narrative' };
+    assert(aiProxy.proxyAllowedFor('https://api.deepseek.com/v1/chat/completions', 'fast', { ...proxyCfg, proxySlots: '' }) === false, 'AI_NO_PROXY：国产直连域名跳过代理');
+    assert(aiProxy.proxyAllowedFor('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', 'narrative', proxyCfg) === true, '代理作用域：海外叙事槽走代理');
+    assert(aiProxy.proxyAllowedFor('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', 'fast', proxyCfg) === false, '代理作用域：非指定槽位不走代理');
+    assert(aiProxy.proxyAllowedFor('http://127.0.0.1:9999/v1/chat/completions', 'fast', proxyCfg) === false, 'AI_NO_PROXY：localhost/127.0.0.1 默认跳过');
+
+    /* 结构化围栏安全剥离 */
+    const fenced = '```json\n{"title":"林间异响"}\n```';
+    const parsedFenced = gateway.takeStructured({ ok: true, provider: 'external', model: 'm', latencyMs: 1, text: fenced }, (u) => (u && typeof u === 'object' && (u as { title?: string }).title === '林间异响' ? 'ok' : null));
+    assert(parsedFenced === 'ok', 'JSON 围栏：整体 Markdown 围栏剥离后通过 Validator');
+    const badFenced = gateway.takeStructured({ ok: true, provider: 'external', model: 'm', latencyMs: 1, text: '```json\nnot json\n```' }, () => 'never');
+    assert(badFenced === null, 'JSON 围栏：围栏内非法 JSON 仍被拒');
+
+    /* 托管互斥：慢提案进行中第二次单步返回 waiting，不重复发请求 */
+    const { token: hToken, id: hId } = await guest();
+    await patch('/api/host/config', hToken, { strategy: 'explore', aiEncounterChance: 1 });
+    mockMode = 'slow_valid_proposal';
+    const requestsBefore = mockRequests.length;
+    const p1 = hostRunner.hostStep(hId);
+    await new Promise(r => setTimeout(r, 80));
+    const stMid = hostRunner.hostStatus(hId);
+    const r2 = await hostRunner.hostStep(hId);
+    const r1 = await p1;
+    mockMode = 'normal_result';
+    assert(stMid.inflight === true && stMid.waitingText === 'AI 拟奇遇中…', '托管等待状态：慢 AI 期间透传 AI 拟奇遇中', `waiting=${stMid.waitingText}`);
+    assert(r2.waiting === true, '托管互斥：进行中再次 step 返回 waiting 而不重入');
+    assert(r1.paused === true && r1.pauseReason === 'free_encounter', '托管互斥：首个慢提案完成后正常挂起');
+    assert(mockRequests.length - requestsBefore === 1, '托管互斥：慢 AI 只发一次模型请求', `delta=${mockRequests.length - requestsBefore}`);
+    await post('/api/host/free-encounter/discard', hToken, {});
   }
 
   /* ============ 9. 源目录零污染复核 ============ */

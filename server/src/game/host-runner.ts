@@ -45,6 +45,11 @@ export interface HostState {
   logs: HostLog[];
   timer?: ReturnType<typeof setInterval>;
   logSeq: number;
+  /** 并发互斥：同一时刻只允许一个推进（避免慢 AI 期间定时器/手动单步重入）。 */
+  inflight?: boolean;
+  inflightStartedAt?: number;
+  /** 当前等待语义：ai_proposal / ai_result；供 /host/status 与 UI 展示“AI 推演中…”。 */
+  activity?: string | null;
 }
 export interface HostStepResult {
   ok: boolean;
@@ -52,6 +57,7 @@ export interface HostStepResult {
   paused: boolean;
   pauseReason?: string;
   error?: string;
+  waiting?: boolean;
   snapshot?: ReturnType<typeof buildSnapshot>;
   logs: HostLog[];
 }
@@ -175,8 +181,34 @@ function clearTimer(st: HostState): void {
   if (st.timer) { clearInterval(st.timer); st.timer = undefined; }
 }
 
+export function setHostActivity(playerId: string, label: string | null): void {
+  const st = ensureState(playerId);
+  st.activity = label;
+}
+
 export async function hostStep(playerId: string): Promise<HostStepResult> {
   const st = ensureState(playerId);
+  if (st.inflight) {
+    const p = loadPlayerById(playerId);
+    return {
+      ok: true, paused: st.paused, waiting: true,
+      ...(st.pauseReason ? { pauseReason: st.pauseReason } : {}),
+      logs: st.logs,
+      ...(p ? { snapshot: buildSnapshot(p) } : {})
+    };
+  }
+  st.inflight = true;
+  st.inflightStartedAt = Date.now();
+  try {
+    return await hostStepCore(playerId, st);
+  } finally {
+    st.inflight = false;
+    st.inflightStartedAt = undefined;
+    st.activity = null;
+  }
+}
+
+async function hostStepCore(playerId: string, st: HostState): Promise<HostStepResult> {
   const p = loadPlayerById(playerId);
   if (!p) return { ok: false, paused: true, pauseReason: 'player_not_found', error: 'player_not_found', logs: st.logs };
   /* 已有待决节点：直接停住，不由托管代玩家做决定。 */
@@ -188,18 +220,22 @@ export async function hostStep(playerId: string): Promise<HostStepResult> {
   st.paused = false; st.pauseReason = undefined;
 
   /* 命中随机奇遇槽位：只在这里调用大模型提案；失败立即回退固定 21 条奇遇池（继续走原 explore）。 */
-  if (st.config.strategy !== 'explore' || true) {
-    if (isAiEnabled() && (st.config.strategy === 'travel' || st.config.strategy === 'explore') && Math.random() < st.config.aiEncounterChance) {
-      const roll = await requestFreeProposal(playerId);
-      const freshAfter = loadPlayerById(playerId);
-      if (roll.ok && freshAfter) {
-        st.steps++;
-        pushLog(st, 'fact', `奇遇提案「${roll.proposal?.title ?? ''}」等待拍板`, { ai: true });
-        pause(st, 'free_encounter');
-        return { ok: true, paused: true, pauseReason: 'free_encounter', logs: st.logs, snapshot: buildSnapshot(freshAfter) };
-      }
-      /* fallback: fixed_pool，继续正常规则动作 */
+  if (isAiEnabled() && (st.config.strategy === 'travel' || st.config.strategy === 'explore') && Math.random() < st.config.aiEncounterChance) {
+    st.activity = 'ai_proposal';
+    let roll: Awaited<ReturnType<typeof requestFreeProposal>>;
+    try {
+      roll = await requestFreeProposal(playerId);
+    } finally {
+      st.activity = null;
     }
+    const freshAfter = loadPlayerById(playerId);
+    if (roll.ok && freshAfter) {
+      st.steps++;
+      pushLog(st, 'fact', `奇遇提案「${roll.proposal?.title ?? ''}」等待拍板`, { ai: true });
+      pause(st, 'free_encounter');
+      return { ok: true, paused: true, pauseReason: 'free_encounter', logs: st.logs, snapshot: buildSnapshot(freshAfter) };
+    }
+    /* fallback: fixed_pool，继续正常规则动作 */
   }
 
   const action = actionOf(p, st);
@@ -344,6 +380,11 @@ export function hostStatus(playerId: string) {
     config: cloneConfig(st.config),
     steps: st.steps,
     routeIndex: st.routeIndex,
+    inflight: st.inflight === true,
+    activity: st.activity ?? null,
+    waitingText: st.activity === 'ai_proposal' ? 'AI 拟奇遇中…'
+      : st.activity === 'ai_result' ? 'AI 推演中…'
+        : st.inflight ? '托管推进中…' : null,
     lastError: st.lastError ?? null,
     logs: st.logs.slice(-50),
     snapshot: buildSnapshot(p),

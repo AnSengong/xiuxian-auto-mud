@@ -354,59 +354,92 @@ function numbersIn(s: string): Set<string> {
   return out;
 }
 
-/** 独立项目：中文数字 + 量词/资源语境（防“摸出三块灵石”类中文数字幻觉）。 */
+/**
+ * 独立项目：语境敏感的中文数量词提取。
+ * 硬拦：灵石/修为/气血/灵力/丹药/道具等资源数量、点数、境界层数；
+ * 豁免：时间/距离/氛围/修辞量词（如 三息、一缕、十丈、万籁、两道、一炷香、三日、一层薄雾）。
+ */
+const CN_NUM_SRC = '[零一二两三四五六七八九十百千万亿]+';
+const CN_HARD_RESOURCE_RE = new RegExp(
+  `(${CN_NUM_SRC})\\s*(?:块|枚|颗|粒|瓶|株|份|袋|盒|灵石|修为|功德|贡献|灵草|丹药?|法宝|银两|铜钱|气血|灵力|法力|法抗|攻伐|防御|伤害|寿元|丹毒|心魔|因果|业力|神魂|神识|精力)`,
+  'g'
+);
+const CN_STAT_POINT_RE = new RegExp(
+  `(?:修为|气血|灵力|法力|法抗|攻伐|防御|伤害|寿元|丹毒|心魔|神识|精力|贡献|功德)[^，。；;！？!?\\n]{0,10}?(${CN_NUM_SRC})\\s*点`,
+  'g'
+);
+const CN_LAYER_OR_FRACTION_RE = new RegExp(`(${CN_NUM_SRC})\\s*(层|重|阶|成)`, 'g');
+const CULTIVATION_CUE_RE = /(?:境界|修为|炼气|筑基|金丹|元婴|化神|炼虚|合体|大乘|渡劫|突破|破境|功法|层数|丹|法宝)/;
+const FRACTION_CUE_RE = /(?:伤害|修为|气血|灵力|法力|法抗|攻伐|防御|成功率|效果|威力|折|价|属性|神识|精力)/;
+const CN_GENERIC_ITEM_RE = new RegExp(
+  `(${CN_NUM_SRC})\\s*(个|次|名|件|把|柄|张|封|只|头|条|段|步|日|年|岁)\\s*[\\u4e00-\\u9fff]{0,2}(?:法宝|灵草|丹药?|灵石|灵器|符箓?|阵盘|法器|飞剑|长剑|短刀|剑|刀|枪|护甲|道袍)`,
+  'g'
+);
+
 function chineseNumbersIn(s: string): Set<string> {
   const out = new Set<string>();
-  const re = /[零一二两三四五六七八九十百千万亿]+(?=\s*(?:块|枚|颗|粒|瓶|株|份|品|层|重|成|个|次|名|件|把|柄|张|封|只|头|条|段|步|日|年|岁|灵石|修为|功德|贡献|灵草|丹药?|法宝|银两|铜钱))/g;
-  const m = s.match(re);
-  if (m) for (const x of m) out.add(x);
+  const add = (x: string) => out.add(x.replace(/\s+/g, ''));
+  for (const m of s.matchAll(CN_HARD_RESOURCE_RE)) add(m[0]);
+  for (const m of s.matchAll(CN_STAT_POINT_RE)) add(m[0]!.match(new RegExp(`${CN_NUM_SRC}\\s*点`))?.[0] ?? m[0]);
+  for (const m of s.matchAll(CN_GENERIC_ITEM_RE)) add(m[0]);
+  for (const m of s.matchAll(CN_LAYER_OR_FRACTION_RE)) {
+    const unit = m[2]!;
+    const idx = m.index ?? 0;
+    const context = s.slice(Math.max(0, idx - 10), Math.min(s.length, idx + m[0].length + 10));
+    if (unit === '成') {
+      if (FRACTION_CUE_RE.test(context)) add(m[0]);
+    } else if (CULTIVATION_CUE_RE.test(context)) {
+      add(m[0]);
+    }
+    /* 其它 层/重/阶 无修仙数值语境：视为“一层薄雾/九重云”等修辞，不拦 */
+  }
   return out;
 }
 
 /** 独立项目：无依据强状态动词（声称获得/斩杀/突破等，但规则事实里没有对应动作）。 */
 const STRONG_CLAIM_RE = /(获得|得到|拾取|捡到|摸出|收下|斩杀|击杀|杀死|诛杀|陨落|身死|突破|破境|晋升|升到|拜入|入宗|结为道侣|白给|赠送|赠予)/g;
 
-/**
- * 润色文本是否**安全**（可以写回展示）。
- *
- * 判据只有一条但很硬：**润色后不得出现原文里没有的数字**。
- * 理由见文件头 —— 数字是"事实"里最容易凭空长出来的部分（钱、层数、时刻、数量），
- * 而"AI 文本永不参与数值结算"这条纪律，在展示层也必须成立：
- * 玩家读到"给你 3 块灵石"却什么都没收到，比不润色坏得多。
- *
- * ⚠️ **覆盖边界（如实登记，不假装更宽）**：`numbersIn` 只认 **ASCII 数字**（`\d`）。
- * 中文数词（"第二柄""三块灵石"）**不在覆盖内** —— 把它们纳进来会误伤大量
- * 合法润色（"一剑""一声""一时"都含中文数词），于是几乎每条都会被拒、
- * 静默回退到规则文本，润色就基本不会生效了。
- * 这一条**由测试用钉子断言钉住**（缺口被补上那天会响亮地红），
- * 也登记在 T-041 的 `known_gap`：中文数词类的凭空新增，靠对端 prompt 约束，代码挡不住。
- *
- * @returns 可写回的文本；不安全则返回 null（调用方保留规则原文）。
- */
-export function guardPolishedText(ruleText: string, polished: string, facts?: string): string | null {
-  const p = (polished ?? '').trim();
-  if (!p) return null;
-  /* 长度突变也不接受：润色不该把一句话变成一段文（那多半是模型跑偏了） */
-  if (p.length > Math.max(80, ruleText.length * 3)) return null;
+export type GuardReason =
+  | 'empty' | 'too_long' | 'new_number' | 'new_quantity' | 'new_percent' | 'unfounded_claim';
+export type GuardResult =
+  | { ok: true; text: string }
+  | { ok: false; reason: GuardReason; detail?: string };
 
-  const factText = (facts ?? ruleText);
+/** 带命中原因的闸门 D（供日志/冒烟/测试做误杀分析；业务仍用 guardPolishedText）。 */
+export function guardPolishedTextReason(ruleText: string, polished: string, facts?: string): GuardResult {
+  const p = (polished ?? '').trim();
+  if (!p) return { ok: false, reason: 'empty' };
+  /* 长度突变也不接受：润色不该把一句话变成一段文（那多半是模型跑偏了） */
+  if (p.length > Math.max(80, ruleText.length * 3)) return { ok: false, reason: 'too_long', detail: `len=${p.length}` };
+
+  const factText = facts ?? ruleText;
   const allowed = numbersIn(factText);
   for (const n of numbersIn(p)) {
-    if (!allowed.has(n)) return null;
+    if (!allowed.has(n)) return { ok: false, reason: 'new_number', detail: n };
   }
-  /* 独立项目闸门 D：中文数字（带量词/资源语境）不得出现事实里没有的新数值 */
+  /* 语境敏感中文数量词：资源/点数/境界层数硬拦；常见时间距离氛围修辞豁免 */
   const allowedCn = chineseNumbersIn(factText);
   for (const n of chineseNumbersIn(p)) {
-    if (!allowedCn.has(n)) return null;
+    if (!allowedCn.has(n)) return { ok: false, reason: 'new_quantity', detail: n };
   }
   /* 百分比同样属于数值承诺 */
-  if (/[%％]/.test(p) && !/[%％]/.test(factText)) return null;
-  /* 独立项目闸门 D：强状态动词必须有已结算事实依据（回退到规则原文） */
+  if (/[%％]/.test(p) && !/[%％]/.test(factText)) return { ok: false, reason: 'new_percent' };
+  /* 强状态动词必须有已结算事实依据（回退到规则原文） */
   for (const m of p.matchAll(STRONG_CLAIM_RE)) {
     const verb = m[1]!;
-    if (!factText.includes(verb)) return null;
+    if (!factText.includes(verb)) return { ok: false, reason: 'unfounded_claim', detail: verb };
   }
-  return p;
+  return { ok: true, text: p };
+}
+
+/**
+ * 润色文本是否安全（可以写回展示）。
+ * 判据：润色后不得出现事实里没有的数字（ASCII/中文资源数量/百分比），不得无依据声称强状态动作。
+ * 不安全的返回 null，调用方保留规则原文。
+ */
+export function guardPolishedText(ruleText: string, polished: string, facts?: string): string | null {
+  const r = guardPolishedTextReason(ruleText, polished, facts);
+  return r.ok ? r.text : null;
 }
 
 /** 依赖注入：把"发请求"与"写回"分开，测试里两个都可以是假的 */

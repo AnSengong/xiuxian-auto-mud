@@ -1,18 +1,18 @@
 {
-  "at": "2026-12-20T15:31:04.418Z",
-  "passed": 47,
+  "at": "2026-12-20T15:49:49.116Z",
+  "passed": 69,
   "failed": 0,
-  "total": 47,
+  "total": 69,
   "results": [
     {
       "name": "托管闭环：自动推进 20 回合",
       "ok": true,
-      "detail": "steps=20 actions=move,explore,move,explore,move,explore,move,move,explore,move,explore,move,explore,move,move,explore,move"
+      "detail": "steps=20 actions=move,explore,move,explore,rest,move,explore,move,move,explore,move,explore,move,explore,move"
     },
     {
       "name": "托管闭环：赶路与探索交替",
       "ok": true,
-      "detail": "actions=move,explore"
+      "detail": "actions=move,explore,rest"
     },
     {
       "name": "托管闭环：未触发异常熔断",
@@ -61,17 +61,17 @@
     {
       "name": "幻觉 1：非法提案拒收并回退固定池",
       "ok": true,
-      "detail": "error=invalid_proposal"
+      "detail": "error=schema:title_invalid"
     },
     {
       "name": "幻觉 1：拒收调用已记 ai_usage",
       "ok": true,
-      "detail": "rows 3->4"
+      "detail": "rows 5->6"
     },
     {
       "name": "可观测性：ai_usage 记录槽位/trace/快照哈希",
       "ok": true,
-      "detail": "{\"slot\":\"judge\",\"snapshot_hash\":\"a72305e4fb717128\",\"trace_id\":\"89f8-1v\"}"
+      "detail": "{\"slot\":\"judge\",\"snapshot_hash\":\"a72305e4fb717128\",\"trace_id\":\"c1a3-21\"}"
     },
     {
       "name": "幻觉 2：guardPolishedText 拦截中文数字与强动词",
@@ -107,7 +107,7 @@
     {
       "name": "满包：腾出格后可领取",
       "ok": true,
-      "detail": "{\"ok\":true,\"claimed\":{\"id\":2,\"playerId\":\"4cabc2ad-cb8a-49ae-8d64-5c30e16d279e\",\"kind\":\"item\",\"itemName\":\"鹰羽\",\"quantity\":1,\"reason\":\"满包拒收测试\",\"idempotencyKey\":\"verify-full-1797780655326\",\"status\":\"claimed\",\"createdAtTick\":0}}"
+      "detail": "{\"ok\":true,\"claimed\":{\"id\":2,\"playerId\":\"dac361df-a8d1-4039-82c9-880181756168\",\"kind\":\"item\",\"itemName\":\"鹰羽\",\"quantity\":1,\"reason\":\"满包拒收测试\",\"idempotencyKey\":\"verify-full-1797781779939\",\"status\":\"claimed\",\"createdAtTick\":0}}"
     },
     {
       "name": "满包：领取只入账一次",
@@ -168,7 +168,7 @@
     {
       "name": "故障降级：超时回退且流程不卡死",
       "ok": true,
-      "detail": "elapsedMs=3223"
+      "detail": "elapsedMs=3212"
     },
     {
       "name": "长循环：连续 30 回合移动后 DB 与快照一致",
@@ -209,6 +209,106 @@
       "ok": true
     },
     {
+      "name": "修辞豁免：三息/一缕/十丈/万籁/两道/一炷香/三日/一层薄雾/三成放行",
+      "ok": true,
+      "detail": "{\"ok\":true,\"text\":\"三息之后，一缕灵气自远处飘来；十丈外万籁俱寂，两道剑光掠过，一炷香工夫渐散；三日后再看，一层薄雾笼山，三成如旧。\"}"
+    },
+    {
+      "name": "伪造拦截：三块灵石 -> new_quantity",
+      "ok": true,
+      "detail": "{\"ok\":false,\"reason\":\"new_quantity\",\"detail\":\"三块\"}"
+    },
+    {
+      "name": "伪造拦截：一枚疗伤丹 -> new_quantity",
+      "ok": true,
+      "detail": "{\"ok\":false,\"reason\":\"new_quantity\",\"detail\":\"一枚\"}"
+    },
+    {
+      "name": "伪造拦截：一株灵芝草 -> new_quantity",
+      "ok": true,
+      "detail": "{\"ok\":false,\"reason\":\"new_quantity\",\"detail\":\"一株\"}"
+    },
+    {
+      "name": "伪造拦截：一把铁剑 -> new_quantity",
+      "ok": true,
+      "detail": "{\"ok\":false,\"reason\":\"new_quantity\",\"detail\":\"一把铁剑\"}"
+    },
+    {
+      "name": "伪造拦截：十五点修为 -> new_quantity",
+      "ok": true,
+      "detail": "{\"ok\":false,\"reason\":\"new_quantity\",\"detail\":\"十五点\"}"
+    },
+    {
+      "name": "伪造拦截：三层境界 -> new_quantity",
+      "ok": true,
+      "detail": "{\"ok\":false,\"reason\":\"new_quantity\",\"detail\":\"三层\"}"
+    },
+    {
+      "name": "伪造拦截：三名修士 -> unfounded_claim",
+      "ok": true,
+      "detail": "{\"ok\":false,\"reason\":\"unfounded_claim\",\"detail\":\"斩杀\"}"
+    },
+    {
+      "name": "伪造拦截：三件法宝 -> new_quantity",
+      "ok": true,
+      "detail": "{\"ok\":false,\"reason\":\"new_quantity\",\"detail\":\"三件法宝\"}"
+    },
+    {
+      "name": "事实已有数量：润色复用三块灵石放行",
+      "ok": true,
+      "detail": "你接过三块灵石。"
+    },
+    {
+      "name": "端点规范化：/v1 自动补 /chat/completions",
+      "ok": true
+    },
+    {
+      "name": "端点规范化：完整地址不重复拼接",
+      "ok": true
+    },
+    {
+      "name": "AI_NO_PROXY：国产直连域名跳过代理",
+      "ok": true
+    },
+    {
+      "name": "代理作用域：海外叙事槽走代理",
+      "ok": true
+    },
+    {
+      "name": "代理作用域：非指定槽位不走代理",
+      "ok": true
+    },
+    {
+      "name": "AI_NO_PROXY：localhost/127.0.0.1 默认跳过",
+      "ok": true
+    },
+    {
+      "name": "JSON 围栏：整体 Markdown 围栏剥离后通过 Validator",
+      "ok": true
+    },
+    {
+      "name": "JSON 围栏：围栏内非法 JSON 仍被拒",
+      "ok": true
+    },
+    {
+      "name": "托管等待状态：慢 AI 期间透传 AI 拟奇遇中",
+      "ok": true,
+      "detail": "waiting=AI 拟奇遇中…"
+    },
+    {
+      "name": "托管互斥：进行中再次 step 返回 waiting 而不重入",
+      "ok": true
+    },
+    {
+      "name": "托管互斥：首个慢提案完成后正常挂起",
+      "ok": true
+    },
+    {
+      "name": "托管互斥：慢 AI 只发一次模型请求",
+      "ok": true,
+      "detail": "delta=1"
+    },
+    {
       "name": "源目录：git status 与测试前一致",
       "ok": true,
       "detail": "beforeLen=104698 afterLen=104698"
@@ -221,12 +321,12 @@
     {
       "name": "全部验收项通过",
       "ok": true,
-      "detail": "通过 46 项"
+      "detail": "通过 68 项"
     }
   ],
   "source": {
     "filesBefore": 941,
     "digestBefore": "e5ab0bb84840ff6abd1c7bf762cb6ec09d67290fc351febd863dabc3249bf808",
-    "mockCalls": 20
+    "mockCalls": 24
   }
 }

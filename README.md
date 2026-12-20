@@ -24,6 +24,7 @@
 
 ```dotenv
 AI_ENABLED=1
+# 推荐写完整 /chat/completions；只写 .../v1 也会自动补齐一次
 AI_ENDPOINT=https://api.deepseek.com/v1/chat/completions
 AI_API_KEY=你的Key
 AI_MODEL=deepseek-chat
@@ -31,7 +32,7 @@ AI_SLOT_FAST_MODEL=deepseek-chat
 AI_SLOT_NARRATIVE_MODEL=deepseek-chat
 AI_SLOT_JUDGE_MODEL=deepseek-chat
 AI_FALLBACK_MODEL=deepseek-chat
-# 国产直连：AI_PROXY 留空
+# 国产直连：AI_PROXY 留空；若与代理混用，把 api.deepseek.com 写进 AI_NO_PROXY
 ```
 
 ### B. 海外模型（如 Gemini）走本地代理
@@ -42,13 +43,39 @@ AI_ENDPOINT=https://generativelanguage.googleapis.com/v1beta/openai/chat/complet
 AI_API_KEY=你的Key
 AI_MODEL=gemini-2.5-flash
 AI_PROXY=http://127.0.0.1:7890
+AI_NO_PROXY=localhost,127.0.0.1
 AI_FALLBACK_MODEL=gemini-2.5-lite
 ```
+
+### C. 国产直连与海外代理混配（按槽位分开）
+
+```dotenv
+AI_ENABLED=1
+# 默认槽位：国产直连
+AI_ENDPOINT=https://api.deepseek.com/v1/chat/completions
+AI_API_KEY=国产Key
+AI_MODEL=deepseek-chat
+AI_NO_PROXY=localhost,127.0.0.1,api.deepseek.com
+# 仅叙事槽位走海外端点与海外 Key，且只让叙事槽位走代理
+AI_SLOT_NARRATIVE_ENDPOINT=https://generativelanguage.googleapis.com/v1beta/openai/chat/completions
+AI_SLOT_NARRATIVE_MODEL=gemini-2.5-flash
+AI_SLOT_NARRATIVE_API_KEY=海外Key
+AI_PROXY=http://127.0.0.1:7890
+AI_PROXY_SLOTS=narrative
+```
+
+> `AI_NO_PROXY` 只按目标主机跳过代理；同一请求只会走一个端点（不会对海外端点误走国产直连，也不会让国产直连被全局代理劫持）。按槽位端点/Key 未配时回落 `AI_ENDPOINT`/`AI_API_KEY`。
 
 - 三槽位：`AI_SLOT_FAST_MODEL`（高速日志/摘要）、`AI_SLOT_NARRATIVE_MODEL`（关键奇遇/斗法/交涉叙事）、`AI_SLOT_JUDGE_MODEL`（受限 JSON 提案/裁判）；未填自动回落到 `AI_MODEL`。
 - 单次故障切换：主模型超时 / 5xx / 非 JSON 时自动用 `AI_FALLBACK_MODEL` 再试一次（保留原超时不重试纪律，只切一次备用）。
 - 预算：`AI_PERSONAL_DAY_LIMIT`（默认 144）、`AI_SHARED_DAY_LIMIT`（默认 3336），本地单人调试可调大。
-- 页面「模型与预算」弹窗可临时改 endpoint / API Key / 默认模型（Key 只写不读，永不回显），环境变量控制的槽位与代理状态只读展示。
+- 页面「模型与预算」弹窗可临时改 endpoint / API Key / 默认模型（Key 只写不读，永不回显）；页面提交的 Key 覆盖保存在本机 `data/xiuxian.db` 的 `world_meta.ai:config`，重启后仍保留。环境变量控制的槽位、代理状态只读展示。
+- `AI_ENDPOINT` 填完整 `.../chat/completions`，或只填 `.../v1` / `.../v1beta/openai`（自动补一次，不会拼成 `/chat/completions/chat/completions`）；其它地址按兼容代理 `{model,purpose,rule_text}` 形状发送。
+- 真模型冒烟（默认不发请求，必须显式 `--run` 且 `.env` 中 `AI_ENABLED=1` 与 `AI_API_KEY` 非空）：
+  ```powershell
+  cd D:\xiuxian-auto-mud; node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/live-smoke.ts --run --max-calls 12
+  ```
+  结果脱敏写入 `docs/live-smoke-report.json`（已 `.gitignore`，不含 Key/Authorization）。
 
 ## 核心机制
 
@@ -85,7 +112,9 @@ cd D:\xiuxian-auto-mud\web;   npx tsc --noEmit; npm run build
 cd D:\xiuxian-auto-mud; node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-all.ts
 ```
 
-`scripts/verify-all.ts` 使用独立临时数据库，不会污染正式 `data/xiuxian.db`；本机实测 **47/47 项通过**，JSON 结果见 `docs/verify-report.json`。详细闸门与属性激活表见 `docs/architecture-and-anti-hallucination.md`，抽取边界见 `docs/extraction-manifest.md`。
+`scripts/verify-all.ts` 使用独立临时数据库，不会污染正式 `data/xiuxian.db`；本机实测 **69/69 项通过**，JSON 结果见 `docs/verify-report.json`。详细闸门与属性激活表见 `docs/architecture-and-anti-hallucination.md`，抽取边界见 `docs/extraction-manifest.md`。
+
+> 真模型冒烟脚本 `scripts/live-smoke.ts` 已验证：不传 `--run` 零网络；使用本机 mock 完整试跑 12/12 物理调用硬上限、5 次提案 + 5 次润色 + 1 次短超时故障回退与脱敏（报告不含 Key/Bearer）。真实模型调用需你填好 `.env` 后自行执行。
 
 ## 当前阶段状态
 

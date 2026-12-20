@@ -51,8 +51,20 @@ export const AI_ENABLED: boolean = process.env.AI_ENABLED === '1';
 export const AI_ENDPOINT: string = process.env.AI_ENDPOINT ?? '';
 export const AI_API_KEY: string = process.env.AI_API_KEY ?? '';
 export const AI_MODEL: string = process.env.AI_MODEL ?? 'deepseek-v4-flash-0731';
-/** 新项目：可选显式 HTTP 代理（Gemini 等海外直连需要；国产直连留空）。 */
+/** 新项目：可选显式 HTTP 代理（Gemini 等海外直连需要；国产直连留空或写进 AI_NO_PROXY）。 */
 export const AI_PROXY: string = process.env.AI_PROXY ?? '';
+/** 新项目：跳过代理的主机列表（逗号分隔，默认 localhost,127.0.0.1；支持子域后缀匹配）。 */
+export const AI_NO_PROXY: string = process.env.AI_NO_PROXY ?? 'localhost,127.0.0.1';
+/** 新项目：可选只让指定槽位走代理（fast,narrative,judge；留空=全部走代理）。 */
+export const AI_PROXY_SLOTS: string = process.env.AI_PROXY_SLOTS ?? '';
+/** 新项目：可选按槽位覆盖端点（国产/海外不同 host 共存；留空回落 AI_ENDPOINT）。 */
+export const AI_SLOT_FAST_ENDPOINT: string = process.env.AI_SLOT_FAST_ENDPOINT ?? '';
+export const AI_SLOT_NARRATIVE_ENDPOINT: string = process.env.AI_SLOT_NARRATIVE_ENDPOINT ?? '';
+export const AI_SLOT_JUDGE_ENDPOINT: string = process.env.AI_SLOT_JUDGE_ENDPOINT ?? '';
+/** 新项目：可选按槽位覆盖 Key（跨厂商多 Key 共存；留空回落页面/env 的 apiKey）。 */
+export const AI_SLOT_FAST_API_KEY: string = process.env.AI_SLOT_FAST_API_KEY ?? '';
+export const AI_SLOT_NARRATIVE_API_KEY: string = process.env.AI_SLOT_NARRATIVE_API_KEY ?? '';
+export const AI_SLOT_JUDGE_API_KEY: string = process.env.AI_SLOT_JUDGE_API_KEY ?? '';
 /** 新项目：单次调用级备用模型（主模型超时/5xx/JSON 失败时切换）。 */
 export const AI_FALLBACK_MODEL: string = process.env.AI_FALLBACK_MODEL ?? '';
 /** 新项目：三槽位模型（未配置时回落到 AI_MODEL / 既有档位）。 */

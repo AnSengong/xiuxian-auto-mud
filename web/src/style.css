@@ -35,7 +35,12 @@ button { cursor: pointer; }
 .brand { font-size: 20px; letter-spacing: .12em; color: #e8cf9a; font-weight: 700; white-space: nowrap; }
 .brand small { font-size: 11px; color: #b8ad98; letter-spacing: 0; margin-left: 6px; font-weight: 400; }
 .loc-chip { padding: 3px 10px; border: 1px solid #6f6450; border-radius: 999px; color: #f6ead3; background: #332e26; font-size: 12px; }
-.clock { font-size: 12px; color: #cbbf a8; color: #cbbfa8; }
+.clock { font-size: 12px; color: #cbbfa8; }
+.wait-chip {
+  font-size: 12px; color: #f2e9ff; background: #3d315c; border: 1px solid #74609e;
+  padding: 2px 9px; border-radius: 999px; animation: waitPulse 1.2s ease-in-out infinite;
+}
+@keyframes waitPulse { 0%, 100% { opacity: .75; } 50% { opacity: 1; } }
 .spacer { flex: 1; }
 .top-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .top-controls label { font-size: 11px; color: #b9ad96; display: flex; align-items: center; gap: 4px; }

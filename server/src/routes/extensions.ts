@@ -10,9 +10,11 @@ import {
   requestFreeProposal, getPendingFreeEncounter, resolveFreeEncounter, discardFreeEncounter
 } from '../game/free-encounter.ts';
 import { listPendingRewards, claimPendingReward, discardPendingReward } from '../game/reward-service.ts';
+import { setHostActivity } from '../game/host-runner.ts';
 import { aiSettingsView, saveAiSettings } from '../game/ai-settings.ts';
 import {
-  AI_PROXY, AI_FALLBACK_MODEL, AI_SLOT_FAST_MODEL, AI_SLOT_NARRATIVE_MODEL, AI_SLOT_JUDGE_MODEL,
+  AI_PROXY, AI_NO_PROXY, AI_PROXY_SLOTS, AI_FALLBACK_MODEL, AI_SLOT_FAST_MODEL, AI_SLOT_NARRATIVE_MODEL, AI_SLOT_JUDGE_MODEL,
+  AI_SLOT_FAST_ENDPOINT, AI_SLOT_NARRATIVE_ENDPOINT, AI_SLOT_JUDGE_ENDPOINT,
   AI_ENABLED, AI_MODEL
 } from '../shared/config.ts';
 import { AI_PERSONAL_DAY_LIMIT, AI_SHARED_DAY_LIMIT } from '../game/ai-budget.ts';
@@ -66,7 +68,10 @@ export function registerExtensions(app: FastifyInstance): void {
     const body = (req.body ?? {}) as { choiceId?: unknown };
     const choiceId = typeof body.choiceId === 'string' ? body.choiceId : '';
     if (!choiceId) { reply.code(400); return { ok: false, error: 'bad_choice' }; }
-    const r = await resolveFreeEncounter(p.id, choiceId);
+    setHostActivity(p.id, 'ai_result');
+    let r;
+    try { r = await resolveFreeEncounter(p.id, choiceId); }
+    finally { setHostActivity(p.id, null); }
     return { ...r, ...(r.ok ? { snapshot: snapshotOf(p.id), pendingRewards: listPendingRewards(p.id) } : {}) };
   });
   app.post('/free-encounter/discard', async (req, reply) => {
@@ -89,12 +94,14 @@ export function registerExtensions(app: FastifyInstance): void {
       currentModel: AI_MODEL,
       settings: aiSettingsView(),
       slots: {
-        fast: { configured: AI_SLOT_FAST_MODEL !== '', model: slotModelOf('fast') || AI_MODEL },
-        narrative: { configured: AI_SLOT_NARRATIVE_MODEL !== '', model: slotModelOf('narrative') || AI_MODEL },
-        judge: { configured: AI_SLOT_JUDGE_MODEL !== '', model: slotModelOf('judge') || AI_MODEL }
+        fast: { configured: AI_SLOT_FAST_MODEL !== '', model: slotModelOf('fast') || AI_MODEL, endpointOverride: AI_SLOT_FAST_ENDPOINT.trim() !== '' },
+        narrative: { configured: AI_SLOT_NARRATIVE_MODEL !== '', model: slotModelOf('narrative') || AI_MODEL, endpointOverride: AI_SLOT_NARRATIVE_ENDPOINT.trim() !== '' },
+        judge: { configured: AI_SLOT_JUDGE_MODEL !== '', model: slotModelOf('judge') || AI_MODEL, endpointOverride: AI_SLOT_JUDGE_ENDPOINT.trim() !== '' }
       },
       fallbackModel: AI_FALLBACK_MODEL || null,
       proxyEnabled: AI_PROXY.trim() !== '',
+      proxySlots: AI_PROXY_SLOTS.trim() ? AI_PROXY_SLOTS.split(',').map(s => s.trim()).filter(Boolean) : [],
+      noProxy: AI_NO_PROXY.split(',').map(s => s.trim()).filter(Boolean),
       usageToday: {
         calls: Number(row?.calls ?? 0),
         inputTokens: Number(row?.input_tokens ?? 0),

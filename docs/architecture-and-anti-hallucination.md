@@ -93,9 +93,20 @@ game/reward-service.ts（幂等奖励、背包容量转待领、唯一道具 ins
 - 后端 `app.ts` 同时挂根路径与 `/api` 前缀，并在单端口 3100 托管 `web/dist/index.html` 与 `/assets/*`；dev 模式 Vite 5174 代理 `/api` 到 3100。
 - 启动脚本：`start.ps1`（自动补 `.env`、建 `data/`、安装依赖、构建前端、启动 3100）、`start.bat` 双击入口。
 
+## 7.5 真模型接入前加固（2026-12-20）
+
+- **安全**：`.gitignore` 覆盖 `.env`、`data/`（含 `*.db*`）与 `docs/live-*.json`；页面提交的 Key 写入本机 `data/xiuxian.db` 的 `world_meta.ai:config`（只写不读，重启保留，不入 Git；Key 明文存 SQLite 属既有设计，报告/日志永不打印 Key 或 Authorization）。
+- **端点规范化**：`game/ai-proxy-policy.ts#normalizeChatEndpoint`：完整 `/chat/completions` 不重复拼；只填 `/v1` 或 `/v1beta/openai` 自动补一次 `/chat/completions`，避免 404/错 wire 形状。
+- **代理作用域**：`AI_PROXY` 不再全局无差别；`AI_NO_PROXY`（默认 `localhost,127.0.0.1`，主机名/子域后缀/通配 `*`）按目标主机跳过代理；`AI_PROXY_SLOTS` 可按槽位限制代理（`fast,narrative,judge`）；可选 `AI_SLOT_*_ENDPOINT` / `AI_SLOT_*_API_KEY` 支持国产直连 + 海外代理在不同槽位共存（未配回落 `AI_ENDPOINT/AI_API_KEY`）。
+- **闸门 D 防误杀**：`presenter.ts#guardPolishedTextReason` 语境敏感：资源/点数/境界层数/道具数量/强动词硬拦截；常见修辞量词（三息、一缕、十丈、万籁、两道、一炷香、三日、一层薄雾、三成无资源语境）放行；命中原因进入日志/冒烟报告。
+- **JSON 容错**：Provider 与 Gateway 在解析结构化输出前安全剥离“整段 ```json … ``` 围栏”，解析后仍走严格 Validator；`takeStructured` 也支持从围栏文本恢复解析，失败照常回退。
+- **提示词**：`free_encounter_proposal` 明确 ID/枚举白名单、100–200 字约束、禁止现代心理学术语/鸡汤排比/系统术语、选项代价维度拉开；`free_encounter_result`/`event_polish` 明确禁新增数字与强动作。
+- **托管并发**：`host-runner.ts` 增加 per-player `inflight` 互斥；慢 AI 期间定时器/手动 `step` 不重入、不重复发请求；`/api/host/status` 透传 `inflight/activity/waitingText`（AI 拟奇遇中… / AI 推演中… / 托管推进中…），前端顶栏与按钮状态同步提示。
+- **真模型冒烟**：`scripts/live-smoke.ts` 默认零网络；`--run` 且 AI 开关/Key 就绪才发请求；物理调用硬上限默认 12（可调小）；临时库隔离；5 提案 + 5 润色 + 1 短超时故障回退；报告脱敏写入 `docs/live-smoke-report.json`（Git 忽略）。
+
 ## 8. 自动验收覆盖
 
-`scripts/verify-all.ts`（独立临时 SQLite `data/verify-<pid>.db`，运行后清理；mock OpenAI 兼容 LLM）覆盖 47 项断言，全部通过；详见 `docs/verify-report.json`。覆盖：
+`scripts/verify-all.ts`（独立临时 SQLite `data/verify-<pid>.db`，运行后清理；mock OpenAI 兼容 LLM）覆盖 69 项断言，全部通过；详见 `docs/verify-report.json`。覆盖：
 
 1. 托管闭环 20 回合（move/explore 交替、无异常熔断、强制待决奇遇立即暂停与拍板继续）；
 2. 重复提交幂等（奇遇二次 `already_resolved`、发奖幂等重放、待领二次领取被拒）；
@@ -106,4 +117,5 @@ game/reward-service.ts（幂等奖励、背包容量转待领、唯一道具 ins
 7. 幻觉测试 5：已故 NPC 不出现在现场/门口列表；Validator 拒绝不在场 NPC；高贪婪/高警惕低好感 NPC 拒绝无条件白给；
 8. 幻觉测试 6：JSON 损坏与超时均回退固定池不卡死且记账 fallback=1；30 回合移动后 DB 与快照逐项一致；
 9. 正向受限提案闭环 + judge/narrative 槽位 + 持久状态修正/到期裁剪；
-10. 源目录零污染：`git status` 与 `server/src` 内容哈希前后一致。
+10. 最近加固：修辞量词放行、8 类伪造资源/道具/境界/强动词拦截、端点规范化、`AI_NO_PROXY` 与槽位代理、JSON 围栏解析、托管慢 AI 期间 waiting 透传与单请求互斥；
+11. 源目录零污染：`git status` 与 `server/src` 内容哈希前后一致。

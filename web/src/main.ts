@@ -11,6 +11,7 @@ let logs: LogEntry[] = [];
 const seenLogKeys = new Set<string>();
 let modalOpen = false;
 let busy = false;
+let busyText = '处理中…';
 let toastMsg = '';
 let toastBad = false;
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -90,9 +91,9 @@ async function refresh(): Promise<void> {
 }
 
 /* ================= 交互动作 ================= */
-async function withBusy(fn: () => Promise<void>): Promise<void> {
+async function withBusy(fn: () => Promise<void>, label = '处理中…'): Promise<void> {
   if (busy) return;
-  busy = true; render();
+  busy = true; busyText = label; render();
   try { await fn(); } catch (e) { showToast(e instanceof Error ? e.message : '操作失败', true); }
   busy = false; await refresh();
 }
@@ -114,7 +115,7 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
   'host-step': () => { void withBusy(async () => {
     const r = await api.hostStep(); const d = rec(r.data);
     if (d.paused) showToast('遇到断点：' + str(d.pauseReason, '待决策'), true);
-  }); },
+  }, '托管推进 / AI 拟奇遇中…'); },
   'verbosity': (el) => { void withBusy(async () => { await api.hostConfig({ verbosity: el.dataset.value ?? 'brief' }); }); },
   'open-config': () => { modalOpen = true; render(); },
   'close-modal': () => { modalOpen = false; render(); },
@@ -142,7 +143,7 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     if (!r.ok || !d.ok) { showToast('结算失败：' + (str(d.error) || r.error || 'unknown'), true); return; }
     if (str(d.ruleText)) pushLog('fact', '规则事实', str(d.ruleText), `fr-rule:${Date.now()}:${logs.length}`);
     if (str(d.narration)) pushLog(bool(d.aiUsed) ? 'ai' : 'fact', bool(d.aiUsed) ? 'AI 演绎' : '规则事实', str(d.narration), `fr-narr:${Date.now()}:${logs.length}`);
-  }); },
+  }, 'AI 推演中…'); },
   'free-discard': () => { void withBusy(async () => { await api.freeDiscard(); pushLog('summary', '托管', '已放弃本次奇遇提案。'); }); },
   'claim': (el) => { const id = Number(el.dataset.id); void withBusy(async () => {
     const r = await api.pendingClaim(id); const d = rec(r.data);
@@ -385,12 +386,14 @@ function render(): void {
   const hereLoc = str(here.loc, str(player.loc, '—'));
   const noForbidden = /^sect_|^qingyun/.test(hereLoc);
   const running = hostState === 'running';
+  const waitingLabel = busy ? busyText : str(status.waitingText);
   const verbosityBtn = (v: string, label: string) => `<button class="btn ${str(cfg.verbosity, 'brief') === v ? 'primary' : ''}" data-act="verbosity" data-value="${v}">${label}</button>`;
   app.innerHTML = `
     <header class="topbar">
       <div class="brand">仙途自衍<small>托管 · 活世界 · 防幻觉文字修仙</small></div>
       <span class="loc-chip">${esc(str(here.name, '未知之地'))}${noForbidden ? ' · 禁飞' : ''}</span>
       <span class="clock">第 ${num(world.day)} 日 · ${esc(str(world.clock, num(world.hour) + '时'))}（刻 ${num(world.tick)}）</span>
+      ${waitingLabel ? `<span class="wait-chip">等待：${esc(waitingLabel)}</span>` : ''}
       <div class="spacer"></div>
       <div class="top-controls">
         <label>托管目标

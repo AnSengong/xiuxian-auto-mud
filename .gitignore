@@ -11,3 +11,4 @@ web/dist/
 .DS_Store
 server/boot.out.log
 server/boot.err.log
+docs/live-*.json

@@ -42,9 +42,11 @@
 | `server/src/routes/extensions.ts` | 待领、自由奇遇、AI 状态/配置、槽位诊断接口。 |
 | `server/src/routes/host.ts` | 托管 status/start/pause/step/config/放弃奇遇接口。 |
 | `web/src/main.ts`, `style.css`, `api/client.ts`, `index.html` | 单页三栏界面 + 决策坞 + 模型设置弹窗。 |
-| `scripts/verify-all.ts` | 独立临时 DB + mock LLM 自动验收（47 项通过）。 |
-| `scripts/verify-report.json`→`docs/verify-report.json` | 最近一次验收 JSON 输出。 |
-| `start.ps1`, `start.bat`, `.env.example` | Windows 启动、环境变量样板（无真实 Key）。 |
+| `server/src/game/ai-proxy-policy.ts` | 端点规范化（防 `/v1` 拼重）、`AI_NO_PROXY` 主机跳过与 `AI_PROXY_SLOTS` 槽位代理策略纯函数。 |
+| `scripts/verify-all.ts` | 独立临时 DB + mock LLM 自动验收（69 项通过，含修辞豁免/伪造拦截/代理策略/围栏/托管互斥）。 |
+| `scripts/live-smoke.ts` | 受控真模型冒烟（默认零网络、`--run`、12 物理调用硬熔断、临时库、脱敏报告）。 |
+| `docs/verify-report.json` | 最近一次 `verify-all` 验收 JSON 输出；`docs/live-smoke-report.json` 运行时生成且被 `.gitignore` 忽略。 |
+| `start.ps1`, `start.bat`, `.env.example` | Windows 启动、环境变量样板（无真实 Key；含 `AI_NO_PROXY`/`AI_PROXY_SLOTS`/按槽位端点与 Key 注释）。 |
 
 ## 4. 与旧环境的默认差异
 

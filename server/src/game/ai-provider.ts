@@ -34,11 +34,20 @@ import { ProxyAgent } from 'undici';
 import {
   AI_ENABLED,
   AI_PROXY,
+  AI_NO_PROXY,
+  AI_PROXY_SLOTS,
+  AI_SLOT_FAST_ENDPOINT,
+  AI_SLOT_NARRATIVE_ENDPOINT,
+  AI_SLOT_JUDGE_ENDPOINT,
+  AI_SLOT_FAST_API_KEY,
+  AI_SLOT_NARRATIVE_API_KEY,
+  AI_SLOT_JUDGE_API_KEY,
   /* ★ T-087：关闭思考的**字段名与取值**来自配置（不把某家厂商的参数名写死进源码） */
   AI_REASONING_OFF,
   AI_REASONING_LOW_MODELS
 } from '../shared/config.ts';
 import { slotOfKind, slotModelOf } from './ai-slots.ts';
+import { normalizeChatEndpoint, isChatWireEndpoint, proxyAllowedFor } from './ai-proxy-policy.ts';
 /*
  * ★ **T-099：AI 的 endpoint / key / model 可以在页面上改** —— 因此**不许**在模块级
  * 把 env 值固化成常量（那会让"改完不重启"变成空话，而且会静默地用旧端点发请求）。
@@ -97,12 +106,13 @@ function modelFor(req: AiRequest, s: AiSettings): string {
   ).model;
 }
 
-/* ================= 独立项目：可选 HTTP 代理 ================= */
+/* ================= 独立项目：可选 HTTP 代理（按端点/槽位判定） ================= */
 const proxyAgents = new Map<string, ProxyAgent>();
 type FetchInitWithDispatcher = RequestInit & { dispatcher?: unknown };
-function withProxy(init: FetchInitWithDispatcher): RequestInit {
+function withProxy(init: FetchInitWithDispatcher, endpoint: string, kind: string): RequestInit {
   const url = AI_PROXY.trim();
   if (url === '') return init;
+  if (!proxyAllowedFor(endpoint, slotOfKind(kind), { proxy: url, noProxy: AI_NO_PROXY, proxySlots: AI_PROXY_SLOTS })) return init;
   let agent = proxyAgents.get(url);
   if (!agent) {
     agent = new ProxyAgent(url);
@@ -110,6 +120,20 @@ function withProxy(init: FetchInitWithDispatcher): RequestInit {
   }
   /* undici 包与 @types/node 自带 undici-types 的 Dispatcher 类型版本略有差异；运行时同形。 */
   return { ...init, dispatcher: agent } as unknown as RequestInit;
+}
+
+/** 可选按槽位端点：如 fast=国产直连、narrative/judge=海外代理；未配置回落 AI_ENDPOINT。 */
+function endpointFor(kind: string, s: AiSettings): string {
+  const slot = slotOfKind(kind);
+  const override = slot === 'fast' ? AI_SLOT_FAST_ENDPOINT : slot === 'narrative' ? AI_SLOT_NARRATIVE_ENDPOINT : AI_SLOT_JUDGE_ENDPOINT;
+  return normalizeChatEndpoint(override.trim() !== '' ? override : s.endpoint);
+}
+
+/** 按槽位 Key 覆盖；未配置回落默认 apiKey（页面覆盖只作用于默认 key）。 */
+function apiKeyFor(kind: string, s: AiSettings): string {
+  const slot = slotOfKind(kind);
+  const override = slot === 'fast' ? AI_SLOT_FAST_API_KEY : slot === 'narrative' ? AI_SLOT_NARRATIVE_API_KEY : AI_SLOT_JUDGE_API_KEY;
+  return override.trim() !== '' ? override.trim() : s.apiKey;
 }
 
 /**
@@ -163,7 +187,7 @@ export function bodyOf(req: AiRequest): string {
  * 若固化成模块级常量，改完之后 wire 形状仍按旧端点走（会得到一串 400 而看不出原因）。
  */
 function isChatWire(endpoint: string): boolean {
-  return /\/chat\/completions\/?$/.test(endpoint);
+  return isChatWireEndpoint(endpoint);
 }
 
 /** 输出必须是纯 JSON 的 kind（经各自 Validator 兑现，见 ai-gateway.ts 文件头） */
@@ -173,24 +197,27 @@ const STRUCTURED_KINDS: ReadonlySet<string> = new Set(['cognition', 'quest_propo
 const SYSTEM_FREE_ENCOUNTER =
   '你是仙侠文字 MUD 的随机奇遇提案器。只根据用户提供的裁剪快照提出一次“尚未发生”的奇遇提案，不执行结果、不修改数值。'
   + '只输出一个 JSON 对象本身，不得包含解释、Markdown 或代码块标记。严格形状：'
-  + '{"title":"短标题","narrative":"100~180字左右的白描，中文，不写数字，不写鸡汤口号","category":"env_hazard|ruin|npc_meet|opportunity|loot|ambush",'
-  + '"involved_npc_ids":["快照中在场的存活NPC id，可空数组"],"involved_location_id":"必须等于当前 loc",'
+  + '{"title":"≤40字短标题，不含数字","narrative":"100~200字中文白描，景物与动作，不含数字","category":"env_hazard|ruin|npc_meet|opportunity|loot|ambush",'
+  + '"involved_npc_ids":["只能取快照 present_npcs[].id，可空数组"],"involved_location_id":"必须等于快照 loc",'
   + '"choices":[2到4个] }；每个 choice 为 {'
   + '"id":"A|B|C|D","label":"按钮短句","intent_tag":"observe|gather|talk|avoid|risk|rest|trade",'
   + '"risk_level":"low|medium|high","cost_hint":"代价或风险提示短句，不含阿拉伯数字",'
-  + '"check_req":null或{"attr":"insight|resolve|sense|luck|constitution|soul_strength","dc":整数5到25},'
+  + '"check_req":null或{"attr":"只能取 allowed_attrs 之一","dc":整数5到25},'
   + '"outcome":{"type":"cult_gain|stones_gain|mp_cost|hp_damage|item_roll|rumor_add|retreat","magnitude":"small|medium|large"} }。'
-  + '硬约束：只能引用快照里出现过的地点与在场存活 NPC id；不得出现其他姓名、物品名、属性名或新地点；'
-  + '不得承诺获得未注册物品；不得提“系统/玩家/奖励/概率/必定成功”；不要在输出中写任何阿拉伯数字（dc 字段的数字除外）。';
+  + '文风：白描克制，禁止现代心理学术语（如内耗、创伤、情绪价值、原生家庭、边界感）与鸡汤排比、网络流行语、口号。'
+  + '选项必须 2~4 个且代价维度明显拉开（如一稳一险、耗精力与耗灵力、立刻行动与留下后患），不得只换措辞；每个选项都要有风险与代价。'
+  + '硬约束：只能引用快照中的当前地点、在场存活 NPC id、allowed_attrs 与枚举；不得出现其他姓名、物品名、属性名或新地点；'
+  + '不得承诺获得未注册物品；不得提“系统/玩家/奖励/概率/必定成功/存档/读档/冷却/好感度/面板”；不得输出任何阿拉伯数字或中文数量词（dc 字段的整数除外）；超过 200 字会被程序拒收。';
 
 const SYSTEM_FREE_ENCOUNTER_RESULT =
   '你是仙侠文字 MUD 的结果演绎器。用户给出的【已结算事实】由程序先落库，是唯一事实来源。'
   + '请把它写成 1~2 句简洁中文叙述（不超过 80 字），只更换措辞与景物，不增删事实。'
-  + '不得新增任何数字、人物、地点、物品、属性、奖励或承诺；不得改变境界、气血、物品归属；只说已结算的内容。只输出叙述正文。';
+  + '禁止现代心理学术语、鸡汤排比、网络流行语与系统术语；不得使用原事实没有的获得/拾取/斩杀/陨落/突破等强动作；'
+  + '不得新增任何数字（含中文数量词）、人物、地点、物品、属性、奖励或承诺；不得改变境界、气血、物品归属；只说已结算的内容。只输出叙述正文。';
 
 const SYSTEM_TEXT =
   '你是仙侠文字 MUD 的叙述层。把用户给出的规则文本润色成简短的中文叙述：'
-  + '不新增任何数字，不改变任何事实，不输出解释，只输出润色后的文本本身。';
+  + '不新增任何数字，不改变任何事实，不输出解释，禁止现代心理学术语、鸡汤排比与系统术语，只输出润色后的文本本身。';
 const SYSTEM_JSON =
   '你是仙侠文字 MUD 的决策层。用户给你一个 JSON 任务载荷；'
   + '你只输出一个 JSON 对象本身，不得包含任何解释文字或代码块标记。';
@@ -529,8 +556,9 @@ function textOf(j: Record<string, unknown>): string {
  * 只在“整体就是一组围栏”时剥掉，其余情况原样返回 —— 解析失败仍走 Validator 拒收。
  */
 function unwrapJsonFence(s: string): string {
-  const m = s.match(/^```[A-Za-z]*\s*\n([\s\S]*?)\n\s*```$/);
-  return m ? m[1].trim() : s;
+  const t = s.trim();
+  const m = t.match(/^```[A-Za-z0-9_-]*\s*\r?\n?([\s\S]*?)\r?\n?\s*```$/);
+  return m ? m[1]!.trim() : s;
 }
 
 /** 读 token 字段：有则记，无则空（用户明确允许拿不到就留空） */
@@ -635,36 +663,39 @@ export function auditChatAdjudicationResponse(value: unknown, model: string, lat
 export function createExternalProvider(): AiProvider {
   const chatSnapshot = (req: AiRequest, s: AiSettings) => {
     const model = modelFor(req, s);
+    const endpoint = endpointFor(req.kind, s);
     const body = wireBodyOf(model, req.kind, req.view.ruleText, req.budget.reasoning === 'off', req.budget.maxOutputTokens,req.purpose);
-    const fingerprint = createHash('sha256').update(JSON.stringify([s.endpoint, model, s.apiKey, body])).digest('hex');
-    return { model, body, fingerprint };
+    const fingerprint = createHash('sha256').update(JSON.stringify([endpoint, model, apiKeyFor(req.kind, s), body])).digest('hex');
+    return { model, endpoint, body, fingerprint };
   };
   const wireKey = (req: AiRequest, s = aiSettings()): string => chatSnapshot(req, s).fingerprint;
   const tokenInput = (req: AiRequest): Readonly<LivingWorldTokenInput> | null => {
     const s = aiSettings();
-    if (!isChatWire(s.endpoint) || req.kind !== 'cognition' || req.budget.maxOutputTokens !== 500
+    const ep = endpointFor(req.kind, s);
+    if (!isChatWire(ep) || req.kind !== 'cognition' || req.budget.maxOutputTokens !== 500
       || req.budget.reasoning !== 'off') return null;
     try {
-      const endpoint = new URL(s.endpoint);
+      const endpoint = new URL(ep);
       if (endpoint.username || endpoint.password || endpoint.search || endpoint.hash
         || !['https:', 'http:'].includes(endpoint.protocol)) return null;
       const wire = chatSnapshot(req, s);
       if (AI_REASONING_LOW_MODELS.includes(wire.model)) return null;
-      return Object.freeze({ wire: 'chat_completions' as const, endpoint: s.endpoint,
+      return Object.freeze({ wire: 'chat_completions' as const, endpoint: ep,
         resolvedModel: wire.model, finalBody: wire.body, wireFingerprint: wire.fingerprint });
     } catch { return null; }
   };
   const adjudicationTokenInput = (req: AiRequest): Readonly<LivingWorldTokenInput> | null => {
     const s = aiSettings();
+    const ep = endpointFor(req.kind, s);
     if (req.kind !== 'npc_chat_adjudication' || req.view.kind !== req.kind || req.budget.reasoning !== 'off'
       || req.budget.maxOutputTokens !== 64 || req.budget.maxRetries !== 0
       || !reviewedChatAdjudicationModel(NPC_CHAT_ADJUDICATION_MODEL)
-      || AI_REASONING_LOW_MODELS.includes(NPC_CHAT_ADJUDICATION_MODEL) || !isChatWire(s.endpoint)) return null;
+      || AI_REASONING_LOW_MODELS.includes(NPC_CHAT_ADJUDICATION_MODEL) || !isChatWire(ep)) return null;
     try {
-      const endpoint = new URL(s.endpoint);
+      const endpoint = new URL(ep);
       if (endpoint.username || endpoint.password || endpoint.search || endpoint.hash || !['https:', 'http:'].includes(endpoint.protocol)) return null;
       const wire = chatSnapshot(req, s);
-      return Object.freeze({ wire: 'chat_completions', endpoint: s.endpoint, resolvedModel: wire.model,
+      return Object.freeze({ wire: 'chat_completions', endpoint: ep, resolvedModel: wire.model,
         finalBody: wire.body, wireFingerprint: wire.fingerprint });
     } catch { return null; }
   };
@@ -690,7 +721,8 @@ export function createExternalProvider(): AiProvider {
     if ((req.kind === 'npc_life_ai_arc') !== (req.budget.maxOutputTokens === 1200)) {
       return { ok: false, provider: 'none', model, latencyMs: 0, error: 'output_token_limit' };
     }
-    if (req.budget.maxOutputTokens !== undefined && !isChatWire(s.endpoint)) {
+    const endpoint = endpointFor(req.kind, s);
+    if (req.budget.maxOutputTokens !== undefined && !isChatWire(endpoint)) {
       return { ok: false, provider: 'none', model, latencyMs: 0, error: 'output_token_limit' };
     }
     /*
@@ -700,7 +732,7 @@ export function createExternalProvider(): AiProvider {
      * 是**与对端约定死的**（`bodyOf` 上面那句"改动它等于改契约"），往里塞一个它不一定认识的
      * 键会把"闲聊"变成"整条链路 400"。要在家代理线上也关思考，先改契约，再走那一条。
      */
-    const body = isChatWire(s.endpoint)
+    const body = isChatWire(endpoint)
       ? wire.body
       : bodyOf(req);
     const t0 = Date.now();
@@ -713,15 +745,15 @@ export function createExternalProvider(): AiProvider {
 
     try {
       onDispatch?.(model);
-      const res = await fetch(s.endpoint, withProxy({
+      const res = await fetch(endpoint, withProxy({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: 'Bearer ' + s.apiKey
+          Authorization: 'Bearer ' + apiKeyFor(req.kind, s)
         },
         body,
         signal: ac.signal
-      }));
+      }, endpoint, req.kind));
       if (!res.ok) {
         if (req.kind === 'npc_chat_adjudication') {
           let errorBody: unknown;
@@ -781,7 +813,8 @@ export function createExternalProvider(): AiProvider {
 
   return { id: 'external', model: aiSettings().model, call, livingWorldWireKey: wireKey, livingWorldTokenInput: tokenInput,
     adjudicationTokenInput,
-    supportsOutputLimit: () => isChatWire(aiSettings().endpoint) };
+    supportsOutputLimit: () => isChatWire(aiSettings().endpoint)
+      || isChatWire(AI_SLOT_FAST_ENDPOINT) || isChatWire(AI_SLOT_NARRATIVE_ENDPOINT) || isChatWire(AI_SLOT_JUDGE_ENDPOINT) };
 }
 
 /**
@@ -799,8 +832,10 @@ export function setupAi(): AiSetup {
     return { enabled: false, reason: 'AI_ENABLED 未开启（Alpha 默认走规则文本）' };
   }
   const s0 = aiSettings();
-  if (!s0.endpoint) return { enabled: false, reason: '缺少 endpoint（env 与页面覆盖都为空）' };
-  if (!s0.apiKey) return { enabled: false, reason: '缺少 apiKey（env 与页面覆盖都为空）' };
+  const anyEndpoint = !!s0.endpoint || !!(AI_SLOT_FAST_ENDPOINT + AI_SLOT_NARRATIVE_ENDPOINT + AI_SLOT_JUDGE_ENDPOINT).trim();
+  const anyKey = !!s0.apiKey || !!(AI_SLOT_FAST_API_KEY + AI_SLOT_NARRATIVE_API_KEY + AI_SLOT_JUDGE_API_KEY).trim();
+  if (!anyEndpoint) return { enabled: false, reason: '缺少 endpoint（env、槽位端点与页面覆盖都为空）' };
+  if (!anyKey) return { enabled: false, reason: '缺少 apiKey（env、槽位 Key 与页面覆盖都为空）' };
 
   /* ① 新路径：Gateway / Provider 抽象（M5-A 起所有新代码走这条） */
   setAiProvider(createExternalProvider());
@@ -819,14 +854,15 @@ export function setupAi(): AiSetup {
          两条路径若各算一套，同一话题会被判成两个，粘性与缓存都失效。
          这里不传 `reasoningOff`（`wireBodyOf` 也没有该参数）⇒ 允许取思考池，与请求体一致。 */
       const model = pickModel('light', stickyKeyOfView(kind, view), s, Date.now(), true).model;
+      const endpoint = endpointFor(kind, s);
       /* D-084：与主路径同一套 wire 适配 —— 两条路径形状必须一致 */
-      const res = await fetch(s.endpoint, withProxy({
+      const res = await fetch(endpoint, withProxy({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: 'Bearer ' + s.apiKey
+          Authorization: 'Bearer ' + apiKeyFor(kind, s)
         },
-        body: isChatWire(s.endpoint)
+        body: isChatWire(endpoint)
           ? wireBodyOf(model, kind, ruleText)
           : JSON.stringify({
               model,
@@ -837,7 +873,7 @@ export function setupAi(): AiSetup {
               loc: view && 'loc' in view ? view.loc ?? null : null
             }),
         signal: ac.signal
-      }));
+      }, endpoint, kind));
       if (!res.ok) return null;
       const j = (await res.json()) as Record<string, unknown>;
       const text = textOf(j);

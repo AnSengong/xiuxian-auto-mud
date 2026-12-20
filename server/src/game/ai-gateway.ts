@@ -914,11 +914,12 @@ export async function callProvider(req: AiRequest, p: AiProvider): Promise<AiRes
         /* C2-73：出口统一剥不可见字符，下游所有文本守卫看到的都是干净文本 */
         let cleaned = res.ok ? { ...res, ...(res.text !== undefined ? { text: scrubInvisible(res.text) } : {}), ...(res.json !== undefined ? { json: scrubDeep(res.json) } : {}) } : res;
         if (cleaned.ok && isStructuredKind(attemptReq.kind) && (cleaned.json === undefined || cleaned.json === null)) {
-          /* 独立项目：普通 Structured kind 的 Provider 只返回 text；这里统一 JSON.parse 后才能交给调用方 Validator。 */
+          /* 独立项目：普通 Structured kind 的 Provider 只返回 text；先安全剥整体代码围栏，再 JSON.parse 后才交给 Validator。 */
           if (cleaned.text !== undefined) {
+            const unfenced = stripWholeJsonFence(cleaned.text);
             try {
-              const parsed: unknown = JSON.parse(cleaned.text);
-              if (parsed !== null && typeof parsed === 'object') cleaned = { ...cleaned, json: scrubDeep(parsed) };
+              const parsed: unknown = JSON.parse(unfenced);
+              if (parsed !== null && typeof parsed === 'object') cleaned = { ...cleaned, text: unfenced, json: scrubDeep(parsed) };
               else cleaned = { ...cleaned, ok: false, error: 'invalid_json' };
             } catch {
               cleaned = { ...cleaned, ok: false, error: 'invalid_json' };
@@ -995,10 +996,24 @@ export async function requestAi(req: AiRequest): Promise<AiResult> {
  *
  * M5-E 用它校验 `NpcIntent`、M5-F 用它校验 `QuestProposal`。
  */
+/**
+ * 只剥“整段就是一组 Markdown 围栏”的包装；不改写内部文本、不做宽松提取。
+ * 解析后的对象仍必须交给调用方 Validator 做严格 Schema/白名单校验。
+ */
+export function stripWholeJsonFence(raw: string): string {
+  const t = (raw ?? '').trim();
+  const m = t.match(/^```[A-Za-z0-9_-]*\s*\r?\n?([\s\S]*?)\r?\n?\s*```$/);
+  return m ? m[1]!.trim() : t;
+}
+
 export function takeStructured<T>(r: AiResult, validate: (u: unknown) => T | null): T | null {
   if (!r.ok) return null;
-  if (r.json === undefined || r.json === null) return null;
-  return validate(r.json);
+  let json: unknown = r.json;
+  if ((json === undefined || json === null) && typeof r.text === 'string' && r.text.trim() !== '') {
+    try { json = JSON.parse(stripWholeJsonFence(r.text)); } catch { return null; }
+  }
+  if (json === undefined || json === null) return null;
+  return validate(json);
 }
 
 /**
