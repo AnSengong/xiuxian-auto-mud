@@ -1,0 +1,9 @@
+-- CH3-G4-CONTRACT draft ONLY. No import from driver/schema/production migration.
+CREATE TABLE IF NOT EXISTS ch3_school_sources(id TEXT PRIMARY KEY, player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE, sect_id TEXT NOT NULL, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS ch3_inner_records(player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE, sect_id TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(player_id,sect_id));
+CREATE TABLE IF NOT EXISTS ch3_inner_promotions(player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE, sect_id TEXT NOT NULL, source_id TEXT NOT NULL UNIQUE REFERENCES ch3_school_sources(id) ON DELETE CASCADE, body TEXT NOT NULL, PRIMARY KEY(player_id,sect_id));
+CREATE TABLE IF NOT EXISTS ch3_mentor_records(player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE, sect_id TEXT NOT NULL, revision INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY(player_id,sect_id));
+CREATE TABLE IF NOT EXISTS ch3_mentor_contracts(id TEXT PRIMARY KEY, player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE, sect_id TEXT NOT NULL, invitation_id TEXT NOT NULL UNIQUE, active INTEGER NOT NULL CHECK(active IN(0,1)), body TEXT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS ch3_single_effective_master ON ch3_mentor_contracts(player_id) WHERE active=1;
+CREATE TABLE IF NOT EXISTS ch3_mentor_lessons(id TEXT PRIMARY KEY, player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE, sect_id TEXT NOT NULL, contract_id TEXT NOT NULL REFERENCES ch3_mentor_contracts(id) ON DELETE CASCADE, revision INTEGER NOT NULL, body TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS ch3_lesson_sources(source_id TEXT PRIMARY KEY REFERENCES ch3_school_sources(id) ON DELETE CASCADE, lesson_id TEXT NOT NULL REFERENCES ch3_mentor_lessons(id) ON DELETE CASCADE);

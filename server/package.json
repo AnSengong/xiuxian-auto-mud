@@ -1,0 +1,23 @@
+{
+  "name": "@xiuxian-auto-mud/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "仙途自衍：从《天道无常》抽离的独立托管修仙文字 MUD 服务端（Fastify + node:sqlite）",
+  "scripts": {
+    "dev": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning --env-file-if-exists=../.env src/index.ts",
+    "start": "npm run dev",
+    "check": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=22.6.0"
+  },
+  "dependencies": {
+    "fastify": "^5.0.0",
+    "undici": "^7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0"
+  }
+}
