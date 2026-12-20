@@ -1,0 +1,232 @@
+{
+  "at": "2026-12-20T15:31:04.418Z",
+  "passed": 47,
+  "failed": 0,
+  "total": 47,
+  "results": [
+    {
+      "name": "托管闭环：自动推进 20 回合",
+      "ok": true,
+      "detail": "steps=20 actions=move,explore,move,explore,move,explore,move,move,explore,move,explore,move,explore,move,move,explore,move"
+    },
+    {
+      "name": "托管闭环：赶路与探索交替",
+      "ok": true,
+      "detail": "actions=move,explore"
+    },
+    {
+      "name": "托管闭环：未触发异常熔断",
+      "ok": true,
+      "detail": "paused=free_encounter,encounter"
+    },
+    {
+      "name": "托管断点：待决奇遇立即暂停",
+      "ok": true,
+      "detail": "reason=encounter"
+    },
+    {
+      "name": "托管断点：拍板后可继续推进",
+      "ok": true,
+      "detail": "paused=false"
+    },
+    {
+      "name": "重复提交：奇遇二次提交被拒",
+      "ok": true,
+      "detail": "first=true second=already_resolved"
+    },
+    {
+      "name": "重复提交：无双倍修为奖励",
+      "ok": true,
+      "detail": "cultGain=15"
+    },
+    {
+      "name": "重复提交：幂等发奖只发一次",
+      "ok": true,
+      "detail": "stones=37"
+    },
+    {
+      "name": "满包：物品进入待领收据",
+      "ok": true,
+      "detail": "pending=1"
+    },
+    {
+      "name": "重复提交：待领奖励二次领取被拒",
+      "ok": true,
+      "detail": "first=true second=already_resolved"
+    },
+    {
+      "name": "幻觉 1：未注册物品/属性 Validator 拒收",
+      "ok": true
+    },
+    {
+      "name": "幻觉 1：非法提案拒收并回退固定池",
+      "ok": true,
+      "detail": "error=invalid_proposal"
+    },
+    {
+      "name": "幻觉 1：拒收调用已记 ai_usage",
+      "ok": true,
+      "detail": "rows 3->4"
+    },
+    {
+      "name": "可观测性：ai_usage 记录槽位/trace/快照哈希",
+      "ok": true,
+      "detail": "{\"slot\":\"judge\",\"snapshot_hash\":\"a72305e4fb717128\",\"trace_id\":\"89f8-1v\"}"
+    },
+    {
+      "name": "幻觉 2：guardPolishedText 拦截中文数字与强动词",
+      "ok": true
+    },
+    {
+      "name": "幻觉 2：中文量词数字被拦截",
+      "ok": true
+    },
+    {
+      "name": "幻觉 2：合法润色可通过",
+      "ok": true,
+      "detail": "你获得修为 15 点，气息稳了些。"
+    },
+    {
+      "name": "幻觉 2：结果演绎拦截后退回规则事实原文",
+      "ok": true,
+      "detail": "地点：悦来酒肆；奇遇「林间异响」；选择「循声探查」；获得修为 15 点。"
+    },
+    {
+      "name": "幻觉 2：world_events 保留规则事实文本",
+      "ok": true
+    },
+    {
+      "name": "满包：新物品进入待领而非静默吞物",
+      "ok": true
+    },
+    {
+      "name": "满包：待领领取在背包仍满时被拒",
+      "ok": true,
+      "detail": "bag_full"
+    },
+    {
+      "name": "满包：腾出格后可领取",
+      "ok": true,
+      "detail": "{\"ok\":true,\"claimed\":{\"id\":2,\"playerId\":\"4cabc2ad-cb8a-49ae-8d64-5c30e16d279e\",\"kind\":\"item\",\"itemName\":\"鹰羽\",\"quantity\":1,\"reason\":\"满包拒收测试\",\"idempotencyKey\":\"verify-full-1797780655326\",\"status\":\"claimed\",\"createdAtTick\":0}}"
+    },
+    {
+      "name": "满包：领取只入账一次",
+      "ok": true
+    },
+    {
+      "name": "资源不足：无灵石购买被规则拒绝",
+      "ok": true,
+      "detail": "灵石不够。疗伤丹 要 30 块。"
+    },
+    {
+      "name": "禁飞：宗门内部路线不提供御剑",
+      "ok": true,
+      "detail": "null"
+    },
+    {
+      "name": "信息迷雾：低神识看高阶不可见 HP/底牌/真境界",
+      "ok": true
+    },
+    {
+      "name": "信息迷雾：Prompt 序列化不含真实 HP/底牌/境界",
+      "ok": true
+    },
+    {
+      "name": "信息迷雾：高神识可看清低阶目标 HP",
+      "ok": true
+    },
+    {
+      "name": "NPC 生命周期：已故 NPC 不出现在现场列表",
+      "ok": true
+    },
+    {
+      "name": "NPC 生命周期：已故 NPC 不出现在门口列表",
+      "ok": true
+    },
+    {
+      "name": "NPC 隔离：Validator 拒绝不在场/未存活的 NPC 进入提案",
+      "ok": true
+    },
+    {
+      "name": "性格底线：低好感 + 高贪婪/高警惕 NPC 不允许无条件白给资源",
+      "ok": true,
+      "detail": "{\"allowed\":false,\"reason\":\"low_affinity\",\"weights\":{\"caution\":90,\"greed\":85,\"aggression\":50,\"loyalty\":20,\"orderliness\":50},\"affinity\":0,\"trust\":0}"
+    },
+    {
+      "name": "故障降级：JSON 损坏回退固定奇遇池",
+      "ok": true
+    },
+    {
+      "name": "故障降级：ai_usage 标记 fallback=1",
+      "ok": true,
+      "detail": "{\"ok\":0,\"fallback\":1,\"model\":\"mock-fallback\"}"
+    },
+    {
+      "name": "故障降级：失败调用也记账",
+      "ok": true
+    },
+    {
+      "name": "故障降级：超时回退且流程不卡死",
+      "ok": true,
+      "detail": "elapsedMs=3223"
+    },
+    {
+      "name": "长循环：连续 30 回合移动后 DB 与快照一致",
+      "ok": true,
+      "detail": "mismatches=0"
+    },
+    {
+      "name": "受限提案：合法 JSON 通过 Validator 并挂起待拍板",
+      "ok": true,
+      "detail": "{\"ok\":true,\"title\":\"林间异响\"}"
+    },
+    {
+      "name": "三槽位：提案走 judge 槽位",
+      "ok": true,
+      "detail": "{\"slot\":\"judge\"}"
+    },
+    {
+      "name": "受限提案：玩家拍板后规则落账 + 结果演绎",
+      "ok": true,
+      "detail": "你依言而行，事已了结。"
+    },
+    {
+      "name": "受限提案：落账事件文本 = 规则事实文本",
+      "ok": true
+    },
+    {
+      "name": "三槽位：结果演绎走 narrative 槽位",
+      "ok": true,
+      "detail": "{\"slot\":\"narrative\"}"
+    },
+    {
+      "name": "持久状态：deriveStats 实时叠加修正",
+      "ok": true,
+      "detail": "atk 3->2"
+    },
+    {
+      "name": "持久状态：到期由 runAction/状态裁剪清除",
+      "ok": true
+    },
+    {
+      "name": "源目录：git status 与测试前一致",
+      "ok": true,
+      "detail": "beforeLen=104698 afterLen=104698"
+    },
+    {
+      "name": "源目录：server/src 内容哈希未变",
+      "ok": true,
+      "detail": "941 files"
+    },
+    {
+      "name": "全部验收项通过",
+      "ok": true,
+      "detail": "通过 46 项"
+    }
+  ],
+  "source": {
+    "filesBefore": 941,
+    "digestBefore": "e5ab0bb84840ff6abd1c7bf762cb6ec09d67290fc351febd863dabc3249bf808",
+    "mockCalls": 20
+  }
+}

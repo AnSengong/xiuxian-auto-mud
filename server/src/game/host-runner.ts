@@ -10,6 +10,7 @@ import { listPendingRewards } from './reward-service.ts';
 import { isAiEnabled } from './ai-gateway.ts';
 import { playerWeights } from '../domain/personality.ts';
 import { deriveStats } from '../domain/derive.ts';
+import { staminaOf, staminaCostOf } from '../domain/stamina.ts';
 import { LOCATIONS } from '../domain/world-data.ts';
 import type { Action, ActionType, ExitDir, Player } from '../domain/types.ts';
 
@@ -126,23 +127,32 @@ function actionOf(p: Player, st: HostState): Action {
   /* 性情：越谨慎越早停下调息；越贪婪在安全镇内越倾向于细搜。 */
   const restThreshold = 0.22 + w.caution / 1000;
   if (hpRatio <= restThreshold) return { type: 'rest' as ActionType };
-  if (st.config.strategy === 'cultivate') return { type: 'cultivate' as ActionType };
-  if (st.config.strategy === 'explore') {
-    const tag = LOCATIONS[p.loc]?.tag;
-    if (w.greed >= 70 && tag === '镇') return { type: 'search' as ActionType };
+  const choose = (): Action => {
+    if (st.config.strategy === 'cultivate') return { type: 'cultivate' as ActionType };
+    if (st.config.strategy === 'explore') {
+      const tag = LOCATIONS[p.loc]?.tag;
+      if (w.greed >= 70 && tag === '镇') return { type: 'search' as ActionType };
+      return { type: 'explore' as ActionType };
+    }
+    const route = st.config.path.length ? st.config.path : ['zhenzhong', 'guandao', 'shanlin'];
+    const target = route[st.routeIndex % route.length]!;
+    if (p.loc === target) {
+      const tag = LOCATIONS[p.loc]?.tag;
+      if (w.greed >= 70 && w.caution < 60 && tag === '镇') return { type: 'search' as ActionType };
+      return { type: 'explore' as ActionType };
+    }
+    const dir = firstStepFrom(p.loc, target);
+    if (dir) return { type: 'move' as ActionType, dir };
+    st.routeIndex++;
     return { type: 'explore' as ActionType };
-  }
-  const route = st.config.path.length ? st.config.path : ['zhenzhong', 'guandao', 'shanlin'];
-  const target = route[st.routeIndex % route.length]!;
-  if (p.loc === target) {
-    const tag = LOCATIONS[p.loc]?.tag;
-    if (w.greed >= 70 && w.caution < 60 && tag === '镇') return { type: 'search' as ActionType };
-    return { type: 'explore' as ActionType };
-  }
-  const dir = firstStepFrom(p.loc, target);
-  if (dir) return { type: 'move' as ActionType, dir };
-  st.routeIndex++;
-  return { type: 'explore' as ActionType };
+  };
+  const picked = choose();
+  const now = Date.now();
+  /* 精力不足：先歇息（若正处于歇息冷却，仍会由规则层拒绝，连续失败触发熔断暂停）。 */
+  try {
+    if (staminaOf(p, now) < staminaCostOf(picked)) return { type: 'rest' as ActionType };
+  } catch { /* 状态异常交给规则层拒绝与熔断 */ }
+  return picked;
 }
 
 function displayTextFor(outcome: { events: Array<{ text?: string }>; error?: string }, verbosity: HostVerbosity): string {

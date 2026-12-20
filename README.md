@@ -85,4 +85,12 @@ cd D:\xiuxian-auto-mud\web;   npx tsc --noEmit; npm run build
 cd D:\xiuxian-auto-mud; node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-all.ts
 ```
 
-`scripts/verify-all.ts` 使用独立临时数据库，不会污染正式 `data/xiuxian.db`；详见 `docs/architecture-and-anti-hallucination.md` 与阶段 5 验收摘要。
+`scripts/verify-all.ts` 使用独立临时数据库，不会污染正式 `data/xiuxian.db`；本机实测 **47/47 项通过**，JSON 结果见 `docs/verify-report.json`。详细闸门与属性激活表见 `docs/architecture-and-anti-hallucination.md`，抽取边界见 `docs/extraction-manifest.md`。
+
+## 当前阶段状态
+
+- Commit 1：纯净分拆基线（911+ 依赖闭包复用、默认关闭世界冻结/踢下线、独立端口 3100 与 DB 路径）
+- Commit 2：多模型三槽位/代理/单次故障切换/观测列、幂等奖励与待领、`guardPolishedText` 升级、受限自由奇遇协议
+- Commit 3：Fate 转正、`check` 五档检定、持久状态 `statuses[]`、`deriveStats` 收口、五维性情权重、NPC 生命周期、前台托管调度器
+- Commit 4：单页三栏界面（规则事实/AI 演绎分标）、模型与预算弹窗、底部决策坞、单端口 3100 托管
+- Commit 5：自动验收脚本、防幻觉/析构文档与交付报告

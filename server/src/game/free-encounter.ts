@@ -22,6 +22,7 @@ import { checkAttr, CHECK_ATTRS, type CheckAttr, type CheckResult } from '../dom
 import { requestAi, takeStructured } from './ai-gateway.ts';
 import { aiBudget } from './ai-gateway.ts';
 import { guardPolishedText } from './presenter.ts';
+import { structuredOfResult } from './cognition-runner.ts';
 import type { Player } from '../domain/types.ts';
 
 export const FREE_CATEGORIES = ['env_hazard', 'ruin', 'npc_meet', 'opportunity', 'loot', 'ambush'] as const;
@@ -193,7 +194,7 @@ export async function requestFreeProposal(playerId: string): Promise<{ ok: boole
     accounting: { playerId: p.id, scope: 'personal' },
     budget: { ...aiBudget('light', 12000, 'off'), maxOutputTokens: 500 }
   });
-  const proposal = takeStructured(r, (u) => validateFreeEncounterProposal(u, { loc: p.loc, aliveNpcIds: new Set(npcs.map(n => n.id)) }));
+  const proposal = takeStructured({ ...r, json: structuredOfResult(r) }, (u) => validateFreeEncounterProposal(u, { loc: p.loc, aliveNpcIds: new Set(npcs.map(n => n.id)) }));
   if (!proposal) return { ok: false, error: r.error ?? 'invalid_proposal', fallback: 'fixed_pool' };
   const tick = world().tick;
   transaction(() => {

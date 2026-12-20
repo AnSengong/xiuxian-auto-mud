@@ -912,11 +912,25 @@ export async function callProvider(req: AiRequest, p: AiProvider): Promise<AiRes
         // Closed structured decisions require the raw keys/text for strict validation, never display them.
         if (attemptReq.kind === 'npc_chat_adjudication') return res;
         /* C2-73：出口统一剥不可见字符，下游所有文本守卫看到的都是干净文本 */
-        const cleaned = res.ok ? { ...res, ...(res.text !== undefined ? { text: scrubInvisible(res.text) } : {}), ...(res.json !== undefined ? { json: scrubDeep(res.json) } : {}) } : res;
+        let cleaned = res.ok ? { ...res, ...(res.text !== undefined ? { text: scrubInvisible(res.text) } : {}), ...(res.json !== undefined ? { json: scrubDeep(res.json) } : {}) } : res;
         if (cleaned.ok && isStructuredKind(attemptReq.kind) && (cleaned.json === undefined || cleaned.json === null)) {
-          /* 结构化 kind 返回了非 JSON 文本：视为失败，立即交给外层 fallback 或调用方走确定性回退。 */
-          last = { ...cleaned, ok: false, error: 'invalid_json', ...(fallbackUsed ? { fallbackUsed: true } : {}) };
-          break;
+          /* 独立项目：普通 Structured kind 的 Provider 只返回 text；这里统一 JSON.parse 后才能交给调用方 Validator。 */
+          if (cleaned.text !== undefined) {
+            try {
+              const parsed: unknown = JSON.parse(cleaned.text);
+              if (parsed !== null && typeof parsed === 'object') cleaned = { ...cleaned, json: scrubDeep(parsed) };
+              else cleaned = { ...cleaned, ok: false, error: 'invalid_json' };
+            } catch {
+              cleaned = { ...cleaned, ok: false, error: 'invalid_json' };
+            }
+          } else {
+            cleaned = { ...cleaned, ok: false, error: 'invalid_json' };
+          }
+        }
+        if (!cleaned.ok) {
+          last = { ...cleaned, ...(fallbackUsed ? { fallbackUsed: true } : {}) };
+          if (cleaned.error === 'invalid_json' || cleaned.error === 'timeout') break;
+          continue;
         }
         if (cleaned.ok || cleaned.error === 'gateway_busy') return cleaned;
         last = cleaned;
