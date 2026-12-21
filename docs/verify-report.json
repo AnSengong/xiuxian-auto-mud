@@ -1,5 +1,5 @@
 {
-  "at": "2026-12-20T15:49:49.116Z",
+  "at": "2026-12-20T16:30:22.517Z",
   "passed": 69,
   "failed": 0,
   "total": 69,
@@ -7,12 +7,12 @@
     {
       "name": "托管闭环：自动推进 20 回合",
       "ok": true,
-      "detail": "steps=20 actions=move,explore,move,explore,rest,move,explore,move,move,explore,move,explore,move,explore,move"
+      "detail": "steps=20 actions=move,explore,move,explore,move,explore,move,move,explore,move,explore,move,explore,move,move,explore,move,explore"
     },
     {
       "name": "托管闭环：赶路与探索交替",
       "ok": true,
-      "detail": "actions=move,explore,rest"
+      "detail": "actions=move,explore"
     },
     {
       "name": "托管闭环：未触发异常熔断",
@@ -42,7 +42,7 @@
     {
       "name": "重复提交：幂等发奖只发一次",
       "ok": true,
-      "detail": "stones=37"
+      "detail": "stones=47"
     },
     {
       "name": "满包：物品进入待领收据",
@@ -66,12 +66,12 @@
     {
       "name": "幻觉 1：拒收调用已记 ai_usage",
       "ok": true,
-      "detail": "rows 5->6"
+      "detail": "rows 2->3"
     },
     {
       "name": "可观测性：ai_usage 记录槽位/trace/快照哈希",
       "ok": true,
-      "detail": "{\"slot\":\"judge\",\"snapshot_hash\":\"a72305e4fb717128\",\"trace_id\":\"c1a3-21\"}"
+      "detail": "{\"slot\":\"judge\",\"snapshot_hash\":\"a72305e4fb717128\",\"trace_id\":\"a7f8-1s\"}"
     },
     {
       "name": "幻觉 2：guardPolishedText 拦截中文数字与强动词",
@@ -107,7 +107,7 @@
     {
       "name": "满包：腾出格后可领取",
       "ok": true,
-      "detail": "{\"ok\":true,\"claimed\":{\"id\":2,\"playerId\":\"dac361df-a8d1-4039-82c9-880181756168\",\"kind\":\"item\",\"itemName\":\"鹰羽\",\"quantity\":1,\"reason\":\"满包拒收测试\",\"idempotencyKey\":\"verify-full-1797781779939\",\"status\":\"claimed\",\"createdAtTick\":0}}"
+      "detail": "{\"ok\":true,\"claimed\":{\"id\":2,\"playerId\":\"22b0464d-944d-4bef-a0d0-c6e35d4283e9\",\"kind\":\"item\",\"itemName\":\"鹰羽\",\"quantity\":1,\"reason\":\"满包拒收测试\",\"idempotencyKey\":\"verify-full-1797784213429\",\"status\":\"claimed\",\"createdAtTick\":0}}"
     },
     {
       "name": "满包：领取只入账一次",
@@ -168,7 +168,7 @@
     {
       "name": "故障降级：超时回退且流程不卡死",
       "ok": true,
-      "detail": "elapsedMs=3212"
+      "detail": "elapsedMs=3219"
     },
     {
       "name": "长循环：连续 30 回合移动后 DB 与快照一致",
@@ -327,6 +327,6 @@
   "source": {
     "filesBefore": 941,
     "digestBefore": "e5ab0bb84840ff6abd1c7bf762cb6ec09d67290fc351febd863dabc3249bf808",
-    "mockCalls": 24
+    "mockCalls": 21
   }
 }

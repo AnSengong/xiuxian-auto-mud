@@ -23,6 +23,7 @@ import { requestAi, takeStructured } from './ai-gateway.ts';
 import { aiBudget } from './ai-gateway.ts';
 import { guardPolishedText } from './presenter.ts';
 import { structuredOfResult } from './cognition-runner.ts';
+import { AI_TIMEOUT_MS } from '../shared/config.ts';
 import type { Player } from '../domain/types.ts';
 
 export const FREE_CATEGORIES = ['env_hazard', 'ruin', 'npc_meet', 'opportunity', 'loot', 'ambush'] as const;
@@ -210,7 +211,7 @@ export async function requestFreeProposal(playerId: string): Promise<{ ok: boole
     kind: 'free_encounter_proposal',
     view: { kind: 'free_encounter_proposal', ruleText: snapshot, loc: p.loc },
     accounting: { playerId: p.id, scope: 'personal' },
-    budget: { ...aiBudget('light', 12000, 'off'), maxOutputTokens: 500 }
+    budget: { ...aiBudget('light', Math.max(12000, AI_TIMEOUT_MS), 'off'), maxOutputTokens: 500 }
   });
   let rejectReason = '';
   const proposal = takeStructured({ ...r, json: structuredOfResult(r) }, (u) => {
@@ -374,7 +375,7 @@ export async function resolveFreeEncounter(playerId: string, choiceId: string): 
         loc: p.loc
       },
       accounting: { playerId: p.id, scope: 'personal' },
-      budget: aiBudget('light', 8000, 'off')
+      budget: aiBudget('light', Math.max(8000, AI_TIMEOUT_MS), 'off')
     });
     if (r.ok && r.text) {
       const safe = guardPolishedText(settled.ruleText, r.text, settled.ruleText);
