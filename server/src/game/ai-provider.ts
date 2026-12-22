@@ -209,6 +209,18 @@ const SYSTEM_FREE_ENCOUNTER =
   + '硬约束：只能引用快照中的当前地点、在场存活 NPC id、allowed_attrs 与枚举；不得出现其他姓名、物品名、属性名或新地点；'
   + '不得承诺获得未注册物品；不得提“系统/玩家/奖励/概率/必定成功/存档/读档/冷却/好感度/面板”；不得输出任何阿拉伯数字或中文数量词（dc 字段的整数除外）；超过 200 字会被程序拒收。';
 
+const SYSTEM_WORLD_PROPOSAL = [
+  '你是仙侠随机奇遇提案器。根据玩家所在地点、志向与可见前因创作尚待选择的场景，避开近期题材与标题。',
+  '只输出 JSON，不得增键。形状为 {"schema_version":2,"title":"短标题","event_type":"social","tone":"warm","narrative":"白描","involved_location_id":"当前 player.loc","involved_npcs":[],"choices":[]}。',
+  'event_type、tone 取 allowed_event_types、allowed_tones。真实人物填 {"kind":"npc","id":"在场ID","role":"allowed_roles 中一项"}，临时人物填 {"kind":"archetype","archetype_id":"available_archetypes 中一项","role":"source"}，可选 name 只能取该原型的 name_candidates。合计最多四位。未提供的人名、物品、地点和前史不得编造。',
+  'choices 填两至四项，每项形如 {"id":"A","label":"循声探路","intent_tag":"observe","risk_level":"low","cost_hint":"可能惊动林中动静","check_req":null,"effects":[{"type":"retreat","magnitude":"small"}]}。',
+  'id 选 A 到 D 不重复。intent_tag 取 allowed_intents，风险 low/medium/high，每项一至三个不同的 allowed_effects 中的效果，幅度 small/medium/large。至少两种不同效果。check_req 为 null 或 {"attr":"allowed_check_attrs 中一项","dc":12}，难度整数 5 到 25。',
+  '仅三种效果必须加 target 字段。status_add 指向 allowed_status_ids，relation_delta 指向 involved_npcs 内真实人物的 id（threaten 为负），trigger_battle 指向 beasts_by_region 的键且只可搭配 mp_cost、hp_damage。retreat 只能单独出现。不得预结算战果。',
+  '仅含 start_chain 的选项另加 chain_next 对象，形如 {"chain_title":"药篓的来处","hint":"回镇寻访采药客","ttl_ticks":60}，标题最多三十字，提示最多四十字，期限三十至二百刻。官道采药客后续在镇中心或药铺，其余线索留在当地。clue_add 只记录线索。',
+  '优先延续 active_chain 的已知事实，沿用旧人身份和称呼。未列出的旁人不知情。无可用旧人则从手中线索写起。不可让陌生人报恩。区分尝试成本和成功效果，给出不同代价。若不能 start_chain，本次必须收束。',
+  '标题不超过四十字，场景一百至二百二十字，按钮至多二十四字，代价至多四十字。白描克制，不用数字、资源数量、现代心理学、鸡汤排比、系统术语。不预判成败，不写事件ID。'
+].join('\n');
+
 const SYSTEM_FREE_ENCOUNTER_RESULT =
   '你是仙侠文字 MUD 的结果演绎器。用户给出的【已结算事实】由程序先落库，是唯一事实来源。'
   + '请把它写成 1~2 句简洁中文叙述（不超过 80 字），只更换措辞与景物，不增删事实。'
@@ -505,7 +517,7 @@ function systemFor(kind: string): string {
  *
  * ★ **导出它同样是为了可测**（见 `bodyOf` 的说明）。
  */
-export function wireBodyOf(model: string, kind: string, ruleText: string, reasoningOff = false, maxOutputTokens?: 64 | 200 | 500 | 1200,purpose?:'npc_life_plan'): string {
+export function wireBodyOf(model: string, kind: string, ruleText: string, reasoningOff = false, maxOutputTokens?: 64 | 200 | 500 | 1024 | 1200,purpose?:'npc_life_plan'): string {
   const prefix = kind === 'npc_reply' || kind === 'npc_ambient_chat'
     ? conversationRecallOf(ruleText)?.requiredPrefix : undefined;
   if (kind === 'npc_chat_adjudication') return JSON.stringify({
@@ -523,7 +535,7 @@ export function wireBodyOf(model: string, kind: string, ruleText: string, reason
         ? '为指定NPC提出职业与性格相符的新生活活动，只输出JSON：{"title":"活动名","motive":"work或habit或rest","steps":[{"action":"载荷允许的原语","text":"不含姓名主语的动作描写"}]}。最多三步，全部原地独自进行，不创建人物、数字、金钱、物品、任务、奖励或新事实。提案尚未执行。'
         : maxOutputTokens === 500 && kind === 'cognition'
         ? '只根据NPC已知事实从choices选择一个JSON对象。只许{"decision":"stay"}或{"intentType":"move_to","targetLocation":"候选地点"}；不得添加键、数值或声称行动已发生。'
-        : systemFor(kind) },
+        : kind==='free_encounter_proposal' && maxOutputTokens===1024 ? SYSTEM_WORLD_PROPOSAL : systemFor(kind) },
       { role: 'user', content: ruleText },
       ...(prefix ? [{ role: 'user', content: JSON.stringify({ required_prefix: prefix, answer_remaining: true }) }] : [])
     ],
@@ -718,7 +730,8 @@ export function createExternalProvider(): AiProvider {
       return { ok: false, provider: 'none', model, latencyMs: 0, error: 'stale_state' };
     }
     // D-NPC-LIFE-AI-01 D5: the 1200 cap is reserved for life-arc drafts, which must use it.
-    if ((req.kind === 'npc_life_ai_arc') !== (req.budget.maxOutputTokens === 1200)) {
+    if ((req.kind === 'npc_life_ai_arc') !== (req.budget.maxOutputTokens === 1200)
+      || (req.budget.maxOutputTokens === 1024 && req.kind !== 'free_encounter_proposal')) {
       return { ok: false, provider: 'none', model, latencyMs: 0, error: 'output_token_limit' };
     }
     const endpoint = endpointFor(req.kind, s);

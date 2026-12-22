@@ -1,7 +1,7 @@
 node_modules/
 server/node_modules/
 web/node_modules/
-data/
+/data/
 *.db
 *.db-wal
 *.db-shm

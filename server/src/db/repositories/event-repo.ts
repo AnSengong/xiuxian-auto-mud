@@ -5,6 +5,7 @@
  * 前端只取 id > since 的新事件，而不是每次全量拉取。
  */
 import { backgroundKindOf, backgroundKey, BACKGROUND_EVENTS, type BackgroundAccount } from '../../domain/background-events.ts';
+import { LLM_WORLD_ENGINE_ENABLED } from '../../shared/config.ts';
 import { currentTransactionContext, getDb } from '../driver.ts';
 import { SOCIAL_EXCHANGE_KEY,parseSocialLedger } from '../../domain/living-world/social-exchange.ts';
 import { DAILY_LIFE_KEY,parseDailyLedger,dailyLedger } from '../../domain/npc-daily-ledger.ts';
@@ -187,7 +188,10 @@ export function appendEventsWithIds(w: WorldState, events: readonly GameEvent[],
   const sourceIndexes = new Set(regionalSources.map(x => x.index));
   if (sourceIndexes.size) currentTransactionContext();
   const receipts=events.map((e,i)=>{
-    if ((!options.evolutionEvidence && !sourceIndexes.has(i)) || e.worldEvolution === undefined) return null;
+    const publicEvolution = LLM_WORLD_ENGINE_ENABLED && w.worldEvolution === true &&
+      e.knowledgeSource==='world_evolution' && e.t==='sys' && e.actor===undefined && resolveAudience(e)==='scene' &&
+      (e.worldEvolution?.ruleId==='world.threshold' || e.worldEvolution?.ruleId.startsWith('blackwind.'));
+    if ((!options.evolutionEvidence && !sourceIndexes.has(i) && !publicEvolution) || e.worldEvolution === undefined) return null;
     if (w.worldEvolution !== true || e.knowledgeSource !== 'world_evolution' || resolveAudience(e) !== 'scene'
       || e.actor !== undefined || e.t !== 'sys' || e.loc !== REGIONS[e.worldEvolution?.region]?.loc) {
       throw new Error('LW-4 invalid authoritative evolution event');

@@ -333,6 +333,9 @@ import { createFortuneTaleRunner, type FortuneTaleRunner } from './fortune-tale-
 import { createRealmAiRunner, overlayRealmAiText, type RealmAiRunner } from './realm-ai-runner.ts';
 /* ★ T-235：会话结束 → 规则摘要（每场）+ tier2/3 后台 AI 摘要（接 T-233 的 sink） */
 import { createSummaryRunner, createSessionSummarySink, type SummaryRunner, type SummaryRunnerStatus } from './summary-runner.ts';
+import { deliverLetter, reunionAfterLetter, recordReunion } from './personal-letter.ts';
+import { tellClue } from './world-inquiry.ts';
+import { LEGACY_STORY_TEXT_ENABLED } from '../shared/config.ts';
 import { applySocialScenes, detectSocialScenes, sceneQuestOpportunities } from '../domain/social-scene.ts';
 /* ★ T-078：**完成后才结算**（唯一的发放点）与到期判定 —— 都在 `runAction` 的事务里。
    ★ T-080：`acceptQuest` 由 `domain/actions/quest.ts` 调用（那条路走 Action Gateway）。 */
@@ -3128,11 +3131,11 @@ function syncPartyState(): void {
   refreshPartyReservations(WORLD);
 }
 
-export function runAction(p: Player, action: Action): ActionOutcome {
+export function runAction(p: Player, action: Action, onActed?: (player:Player) => void): ActionOutcome {
   if (p.flags.statuses?.length) pruneStatuses(p, WORLD.tick);
   observeLifeDialogueAction({player:p,world:WORLD,now:Date.now()},action);
   return withPgxVisibility(p,()=>{
-    const out=runActionWithPgxContext(p,action);
+    const out=runActionWithPgxContext(p,action,onActed);
     return withReadProjection(()=>withProjectionScope(p,()=>withPgxVisibility(p,()=>{
       const rows=out.events.map((event,i)=>({event,id:out.eventIds[i]})).filter(row=>pgxEventVisible(p,row.event));
       const receipt=out.pgxReceipt,concealed=receipt&&pgxDecision(p,receipt.targetId)?.disclosure==='hidden';
@@ -3141,7 +3144,7 @@ export function runAction(p: Player, action: Action): ActionOutcome {
     },true),true));
   });
 }
-function runActionWithPgxContext(p: Player, action: Action): ActionOutcome {
+function runActionWithPgxContext(p: Player, action: Action, onActed?: (player:Player) => void): ActionOutcome {
   if(action.pgx?.kind==='team_competition')syncPartyState();
   if((action.type!=='pgx'&&action.type!=='look'&&action.pgx?.kind!=='fortune'||action.type==='pgx'&&action.pgx?.kind==='identity')&&pgxExtensionBusy(p)&&!(isPartyAction(action.type)&&activeM5Team(p)))return {ok:false,error:'pgx_instance_busy',events:[],eventIds:[],presentation:[],snapshot:buildSnapshot(p)};
   if(action.pgx?.kind==='fortune')return runPgxExtensionAction(p,action);
@@ -3593,7 +3596,7 @@ function runActionWithPgxContext(p: Player, action: Action): ActionOutcome {
       && (sidequest.waitingFor(state.player.id, action.id) || sideQuestPlanOf(WORLD, state.player, action.id)));
     const publication: QuestPublicationResult = aiLanded && aiLanded.published.length
       ? aiLanded
-      : (!state.pledgeHandled && !state.clinicHandled && !chapterScene && !state.causalReplyHandled && !aiDraft.deferred && action.type === 'talk' && action.id
+      : (LEGACY_STORY_TEXT_ENABLED && !state.pledgeHandled && !state.clinicHandled && !chapterScene && !state.causalReplyHandled && !aiDraft.deferred && action.type === 'talk' && action.id
         ? publishQuestsForPlayer(WORLD, state.player, result.events, action.id)
         : { published: [], duplicates: 0, rejected: [], skipped: [] });
     if (publication.published.length) {
@@ -3648,7 +3651,24 @@ function runActionWithPgxContext(p: Player, action: Action): ActionOutcome {
     });
 
     /* 事件落库 + 本批传闻提纯；聊天另落一张表，便于按地点增量拉取。 */
+    const talked=result.ok && action.type==='talk' && action.id &&
+      (state.player.flags.talked[action.id]??0)>(playerBefore.flags.talked[action.id]??0)
+      ? action.id : undefined;
+    const inquiry=talked && typeof action.name==='string' && action.name.startsWith('ask:')
+      ? tellClue(state.player,WORLD,talked,action.name) : undefined;
+    if(inquiry) result.events.push(inquiry);
+    const reunion=talked && !inquiry ? reunionAfterLetter(state.player,WORLD,talked) : undefined;
+    if(reunion) result.events.push(reunion);
     batch = persistBatch(result.events);
+    if(reunion) {
+      const index=batch.authoritative.findIndex(e=>e.causeEventId===reunion.causeEventId && e.text===reunion.text);
+      recordReunion(state.player,WORLD,action.id!,reunion,batch.ids[index]!);
+    }
+    // 仅托管普通动作传入同步回调。与这次消耗、移动、回执共用事务。
+    if (result.ok && state.acted) onActed?.(state.player);
+    if (result.ok && state.acted && ['cultivate','meditate','rest'].includes(action.type)) {
+      deliverLetter(state.player,WORLD);
+    }
     if(result.ok&&commitPgxObservation(currentTransactionContext(),playerBefore,state.player,WORLD,action,batch.authoritative,batch.ids,state.now??Date.now()))savePlayer(state.player);
     if(materializePledgeArrival(WORLD,state.player,batch.authoritative,batch.ids))savePlayer(state.player);
     const clinicHost=clinicAtomicHost(batch,state.player);

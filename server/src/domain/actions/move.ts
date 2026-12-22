@@ -1,3 +1,4 @@
+import { LEGACY_STORY_TEXT_ENABLED as storyEnabled } from '../../shared/config.ts';
 /**
  * MOVE —— 移动。**1 耗时**。
  *
@@ -111,7 +112,7 @@ export function doMove(state: GameState, events: GameEvent[], dir?: ExitDir, pee
   const greeted = peerArrival && onSectArrival(state,events);
   const reaction = greeted ? null : arrivalReactionOf(state.world, p, to);
   if (reaction) events.push(reaction);
-  if (to === 'shanxia') {
+  if (storyEnabled && to === 'shanxia') {
     events.push({
       t: 'epic',
       text: SHANXIA_GAZE,
@@ -139,7 +140,7 @@ export function doMove(state: GameState, events: GameEvent[], dir?: ExitDir, pee
     /* ★ T-173：开场他坐在酒肆 —— 在那儿跟他说过话（甚至被他传过功）的人，到破庙不该再读一遍
        「坐着一个人…像是什么都知道了」这种**初见**白描（审查 P0-2）。认得他 ⇒ 认出他。 */
     const knownFace = (p.flags.limubai ?? 0) > 0;
-    events.push({
+    if (storyEnabled) events.push({
       t: 'epic',
       text: knownFace
         ? '供桌前坐着的，正是酒肆里那个青衣人。剑还是搁在膝上，他没有回头。'

@@ -65,18 +65,19 @@ export function registerExtensions(app: FastifyInstance): void {
   });
   app.post('/free-encounter/resolve', async (req, reply) => {
     const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
-    const body = (req.body ?? {}) as { choiceId?: unknown };
+    const body = (req.body ?? {}) as { choiceId?: unknown; event_id?:unknown };
     const choiceId = typeof body.choiceId === 'string' ? body.choiceId : '';
     if (!choiceId) { reply.code(400); return { ok: false, error: 'bad_choice' }; }
     setHostActivity(p.id, 'ai_result');
     let r;
-    try { r = await resolveFreeEncounter(p.id, choiceId); }
+    try { r = await resolveFreeEncounter(p.id, choiceId, typeof body.event_id==='string' ? body.event_id : undefined); }
     finally { setHostActivity(p.id, null); }
     return { ...r, ...(r.ok ? { snapshot: snapshotOf(p.id), pendingRewards: listPendingRewards(p.id) } : {}) };
   });
   app.post('/free-encounter/discard', async (req, reply) => {
     const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
-    return { ok: discardFreeEncounter(p.id) };
+    const id = (req.body as {event_id?:unknown})?.event_id;
+    return { ok: discardFreeEncounter(p.id,typeof id==='string'?id:undefined) };
   });
 
   /* ---------------- AI 模型/三槽位/预算 只读状态 ---------------- */

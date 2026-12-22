@@ -1,3 +1,4 @@
+import { LLM_WORLD_ENGINE_ENABLED, LEGACY_STORY_TEXT_ENABLED } from '../shared/config.ts';
 import { noteEncounterStory } from './chapter-story.ts';
 import { chapterCouplingEnabled } from './chapter3-personal-facts.ts';
 import { rememberCaravanAid } from './chapter-coupling-record.ts';
@@ -156,6 +157,22 @@ export function maybeTriggerEncounter(
   events: GameEvent[],
   trigger: 'explore' | 'search'
 ): EncounterDef | null {
+  if (LLM_WORLD_ENGINE_ENABLED) return null;
+  return triggerEncounter(state, events, trigger, false);
+}
+
+export function tryLegacyFallback(state: GameState, events: GameEvent[]): EncounterDef | null {
+  return triggerEncounter(state, events, 'explore', true);
+}
+
+/** 只读探测当前地点此刻是否有可用的旧固定池兜底候选（不修改玩家状态）。 */
+export function hasLegacyFallback(world: WorldState, p: Player, now: number = Date.now()): boolean {
+  if (p.flags.encounter) return false;
+  if (typeof p.flags.encounterAt === 'number' && now - p.flags.encounterAt < ENCOUNTER_GAP_MS) return false;
+  return encounterCandidates(world, p, 'explore').some(e => ENCOUNTERS.includes(e));
+}
+
+function triggerEncounter(state: GameState, events: GameEvent[], trigger: 'explore' | 'search', fallback: boolean): EncounterDef | null {
   const p = state.player;
   const w = state.world;
   if (p.flags.encounter) return null;
@@ -170,9 +187,9 @@ export function maybeTriggerEncounter(
     if (typeof p.flags.encounterAt === 'number' && now - p.flags.encounterAt < ENCOUNTER_GAP_MS) return null;
   } else if (p.flags.encounterDay === w.day) return null;
   const slot = now ?? w.tick;
-  const cands = encounterCandidates(w, p, trigger);
+  const cands = encounterCandidates(w, p, trigger).filter(e => !fallback || ENCOUNTERS.includes(e));
   if (!cands.length) return null;
-  if (!(draw(w, p.id, slot, 'trigger') < chance())) return null;
+  if (!fallback && !(draw(w, p.id, slot, 'trigger') < chance())) return null;
 
   const def = weighted(cands, draw(w, p.id, slot, 'pick'));
   p.flags.encounter = { id: def.id, loc: p.loc, tick: w.tick };
@@ -182,7 +199,7 @@ export function maybeTriggerEncounter(
 
   const at = { loc: p.loc, actor: p.id, audience: 'self' as const };
   /* ★ C2-58b：白描挂派发标记（入选名单的地点才可能被改写；选项提示那条**不挂**，按钮文字永远是规则原文） */
-  events.push({ t: 'sys', text: '【奇遇 · ' + def.title + '】' + def.desc + (def.id === 'enc_night_wolf' && p.flags.chapter1?.mainBeasts ? '\n你想起林子里那些干瘪的兽尸。这些狼还活着，却像也在躲什么。' : ''), ...at, memo: true, encounterBrief: { id: def.id, loc: p.loc } });
+  events.push({ t: 'sys', text: '【奇遇 · ' + def.title + '】' + def.desc + (LEGACY_STORY_TEXT_ENABLED && def.id === 'enc_night_wolf' && p.flags.chapter1?.mainBeasts ? '\n你想起林子里那些干瘪的兽尸。这些狼还活着，却像也在躲什么。' : ''), ...at, memo: true, ...(!fallback && LEGACY_STORY_TEXT_ENABLED ? { encounterBrief: { id: def.id, loc: p.loc } } : {}) });
   events.push({ t: 'sys', text: '（你得拿个主意：' + def.choices.map((c) => c.text).join(' / ') + '）', ...at });
   return def;
 }

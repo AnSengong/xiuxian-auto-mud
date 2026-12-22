@@ -1,3 +1,5 @@
+import { LLM_WORLD_ENGINE_ENABLED as engine } from '../shared/config.ts';
+import { legacyFallback, slotDue, spendSlot, tickEventGauge, worldEventStatus, otherBreakpoint, setAspiration } from './llm-world-engine.ts';
 /**
  * 前台托管调度器（独立项目新增）。
  * 不塞进 world-clock：独立模块按玩家策略推进；所有状态变更只通过现有 runAction 提交，
@@ -5,10 +7,12 @@
  */
 import { loadPlayerById } from '../db/repositories/player-repo.ts';
 import { runAction, buildSnapshot, world } from './runtime.ts';
-import { getPendingFreeEncounter, requestFreeProposal, discardFreeEncounter } from './free-encounter.ts';
+import { releaseInvalidProposal, getPendingFreeEncounter, requestFreeProposal, discardFreeEncounter, proposing } from './free-encounter.ts';
 import { listPendingRewards } from './reward-service.ts';
 import { isAiEnabled } from './ai-gateway.ts';
 import { playerWeights } from '../domain/personality.ts';
+import { displayNameOf } from '../domain/acquaintance.ts';
+import { EVENT_ARCHETYPES } from '../domain/data/event-archetypes.ts';
 import { deriveStats } from '../domain/derive.ts';
 import { staminaOf, staminaCostOf } from '../domain/stamina.ts';
 import { LOCATIONS } from '../domain/world-data.ts';
@@ -58,6 +62,7 @@ export interface HostStepResult {
   pauseReason?: string;
   error?: string;
   waiting?: boolean;
+  fallbackToFixedPool?: boolean;
   snapshot?: ReturnType<typeof buildSnapshot>;
   logs: HostLog[];
 }
@@ -119,12 +124,7 @@ function firstStepFrom(from: string, to: string): ExitDir | null {
 
 export function detectBreakpoint(p: Player): string | null {
   if (getPendingFreeEncounter(p.id)) return 'free_encounter';
-  if (p.flags.encounter) return 'encounter';
-  if (p.flags.battle) return 'battle';
-  if (p.flags.offer || p.flags.pendingCompanionOffer) return 'npc_offer';
-  if (p.flags.questLog?.some(q => q.acceptedTick === undefined && q.settledTick === undefined && q.expiredTick === undefined && q.closedTick === undefined)) return 'quest_offer';
-  if (listPendingRewards(p.id).length > 0) return 'pending_reward';
-  return null;
+  return otherBreakpoint(p);
 }
 
 function actionOf(p: Player, st: HostState): Action {
@@ -188,7 +188,7 @@ export function setHostActivity(playerId: string, label: string | null): void {
 
 export async function hostStep(playerId: string): Promise<HostStepResult> {
   const st = ensureState(playerId);
-  if (st.inflight) {
+  if (st.inflight || proposing(playerId) || st.activity === 'ai_result') {
     const p = loadPlayerById(playerId);
     return {
       ok: true, paused: st.paused, waiting: true,
@@ -209,9 +209,10 @@ export async function hostStep(playerId: string): Promise<HostStepResult> {
 }
 
 async function hostStepCore(playerId: string, st: HostState): Promise<HostStepResult> {
-  const p = loadPlayerById(playerId);
+  let p = loadPlayerById(playerId);
   if (!p) return { ok: false, paused: true, pauseReason: 'player_not_found', error: 'player_not_found', logs: st.logs };
   /* 已有待决节点：直接停住，不由托管代玩家做决定。 */
+  if(releaseInvalidProposal(p)) pushLog(st,'summary','人事已变，旧机缘已散。');
   const bp = detectBreakpoint(p);
   if (bp) {
     if (!st.paused || st.pauseReason !== bp) pause(st, bp);
@@ -219,29 +220,45 @@ async function hostStepCore(playerId: string, st: HostState): Promise<HostStepRe
   }
   st.paused = false; st.pauseReason = undefined;
 
-  /* 命中随机奇遇槽位：只在这里调用大模型提案；失败立即回退固定 21 条奇遇池（继续走原 explore）。 */
-  if (isAiEnabled() && (st.config.strategy === 'travel' || st.config.strategy === 'explore') && Math.random() < st.config.aiEncounterChance) {
+  const due = engine ? slotDue(playerId) : isAiEnabled() && st.config.strategy !== 'cultivate'
+    && Math.random() < st.config.aiEncounterChance;
+  if (due) {
     st.activity = 'ai_proposal';
-    let roll: Awaited<ReturnType<typeof requestFreeProposal>>;
-    try {
-      roll = await requestFreeProposal(playerId);
-    } finally {
-      st.activity = null;
-    }
-    const freshAfter = loadPlayerById(playerId);
-    if (roll.ok && freshAfter) {
+    const roll = await requestFreeProposal(playerId);
+    st.activity = null;
+    const fresh = loadPlayerById(playerId);
+    if (!fresh) return {ok:false,paused:true,error:'player_not_found',logs:st.logs};
+    if (roll.ok) {
       st.steps++;
-      pushLog(st, 'fact', `奇遇提案「${roll.proposal?.title ?? ''}」等待拍板`, { ai: true });
-      pause(st, 'free_encounter');
-      return { ok: true, paused: true, pauseReason: 'free_encounter', logs: st.logs, snapshot: buildSnapshot(freshAfter) };
+      st.consecutiveErrors = 0;
+      pushLog(st,'fact',`奇遇「${roll.proposal.title}」等待拍板`,{ai:true});
+      pause(st,'free_encounter');
+      return {ok:true,paused:true,pauseReason:'free_encounter',logs:st.logs,snapshot:buildSnapshot(fresh)};
     }
-    /* fallback: fixed_pool，继续正常规则动作 */
+    if (engine || roll.stale) {
+      const existing = detectBreakpoint(fresh);
+      const stale = roll.stale || fresh.loc !== p.loc || !!existing;
+      if (stale && engine && !existing) spendSlot(playerId);
+      const fallback = stale ? null : legacyFallback(playerId);
+      const after = loadPlayerById(playerId) ?? fresh;
+      st.steps++;
+      st.lastError = roll.error.startsWith('schema:') ? roll.error :
+        ['ai_disabled','invalid_json','timeout','stale_context','budget_exceeded'].includes(roll.error) ? roll.error : 'proposal_unavailable';
+      pushLog(st,'summary',stale ? '情势已变，本次提案作罢。' :
+        fallback ? '途中遇见「'+fallback+'」。' : '四下无事，继续前行。');
+      const reason = detectBreakpoint(after);
+      if (reason) pause(st,reason);
+      return {ok:true,paused:st.paused,pauseReason:st.pauseReason,logs:st.logs,snapshot:buildSnapshot(after),fallbackToFixedPool:!!fallback};
+    }
+    // 旧开关下仍继续普通规则动作，使用等待后重读的角色。
+    p = fresh;
   }
 
   const action = actionOf(p, st);
   let outcome;
   try {
-    outcome = runAction(p, action);
+    const from = p.loc;
+    outcome = runAction(p, action, engine ? actor => tickEventGauge(actor, action.type, actor.loc !== from) : undefined);
   } catch (e) {
     st.consecutiveErrors++;
     st.lastError = e instanceof Error ? e.message.slice(0, 120) : 'host_error';
@@ -311,9 +328,9 @@ export function hostPause(playerId: string): { ok: boolean; status: ReturnType<t
   return { ok: true, status: hostStatus(playerId) };
 }
 
-export function hostDiscardFree(playerId: string): boolean {
+export function hostDiscardFree(playerId: string, eventId?:string): boolean {
   const st = ensureState(playerId);
-  const ok = discardFreeEncounter(playerId);
+  const ok = discardFreeEncounter(playerId,eventId);
   if (ok && st.paused && st.pauseReason === 'free_encounter') { st.paused = false; st.pauseReason = undefined; }
   return ok;
 }
@@ -350,6 +367,7 @@ export function hostConfigure(playerId: string, patch: Record<string, unknown>):
   const st = ensureState(playerId);
   const cfg = hostConfigPatch(st.config, patch);
   if (typeof cfg === 'string') return { ok: false, error: cfg };
+  if (patch.aspiration !== undefined && !setAspiration(playerId,patch.aspiration)) return {ok:false,error:'bad_aspiration'};
   st.config = cfg;
   if (st.running) {
     clearTimer(st);
@@ -357,6 +375,18 @@ export function hostConfigure(playerId: string, patch: Record<string, unknown>):
     st.timer.unref?.();
   }
   return { ok: true, status: hostStatus(playerId) };
+}
+
+function pendingPeopleOf(p: Player, proposal: NonNullable<ReturnType<typeof getPendingFreeEncounter>>['proposal']): string[] {
+  const w = world();
+  if ('schema_version' in proposal) {
+    return proposal.involved_npcs.map(n => {
+      if (n.kind === 'npc') return displayNameOf(w, p, n.id);
+      const label = EVENT_ARCHETYPES.find(a => a.id === n.archetype_id)?.label ?? '路人';
+      return n.name ? `${label} · ${n.name}` : label;
+    });
+  }
+  return proposal.involved_npc_ids.map(id => displayNameOf(w, p, id));
 }
 
 export function hostStatus(playerId: string) {
@@ -380,15 +410,17 @@ export function hostStatus(playerId: string) {
     config: cloneConfig(st.config),
     steps: st.steps,
     routeIndex: st.routeIndex,
-    inflight: st.inflight === true,
+    worldEngine: {...worldEventStatus(playerId,p),pendingSource:pendingFree?.source ?? null},
+    inflight: st.inflight === true || proposing(playerId),
     activity: st.activity ?? null,
-    waitingText: st.activity === 'ai_proposal' ? 'AI 拟奇遇中…'
+    waitingText: proposing(playerId) || st.activity === 'ai_proposal' ? 'AI 拟奇遇中…'
       : st.activity === 'ai_result' ? 'AI 推演中…'
         : st.inflight ? '托管推进中…' : null,
     lastError: st.lastError ?? null,
     logs: st.logs.slice(-50),
     snapshot: buildSnapshot(p),
-    pendingFree: pendingFree ? { title: pendingFree.proposal.title, narrative: pendingFree.proposal.narrative, choices: pendingFree.proposal.choices, createdTick: pendingFree.createdTick } : null,
+    pendingFree: pendingFree ? { ...pendingFree.proposal, involvedPeople: pendingPeopleOf(p, pendingFree.proposal),
+      event_id:pendingFree.event_id, source:pendingFree.source, createdTick:pendingFree.createdTick } : null,
     pendingRewards,
     offers,
     battle,

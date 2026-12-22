@@ -1,3 +1,4 @@
+import { LEGACY_STORY_TEXT_ENABLED as storyEnabled } from '../../shared/config.ts';
 import { npcTalkText, TALK_ACTION_REFUSAL, ordinaryGreetingReply, declinesInnPrice } from '../talk-input.ts';
 import {handleChapter5Talk} from '../chapter5.ts';
 import {dailyReplyFor} from '../npc-daily-view.ts';
@@ -391,7 +392,7 @@ function doTalk(state: GameState, events: GameEvent[], id: string, raw?: string,
     ? actionFacts ?? (playerText ? keywordReplyFor(id, p, playerText,w) : null) : null;
   // Scripted scenes are offered by an explicit conversation action, not consumed by an unrelated question.
   const story = askedKeyword || playerText ? null : chapterStoryTalk(p, id);
-  if (story) {
+  if (story && storyEnabled) {
     events.push({ t: 'say', text: story, speaker: def.name, loc: p.loc, actor: p.id, audience: 'self', npcId: id, chapterScene: true, memo: true });
     state.inConversation = true;
     afterAction(state, events, 1);
@@ -526,7 +527,7 @@ function doTalk(state: GameState, events: GameEvent[], id: string, raw?: string,
       /* 台词全部来自 npc-dialogue（Response Provider 唯一边界）。
          私人对话：显式标 self（理由见文件头）。 */
       /* ★ T-171：旧案没交代、也没从别处得授 ⇒ 第 4 句点一下那桩旧案（之后照旧沉默） */
-      const caseOpen = !heardOfYou && p.flags.taught !== true;
+      const caseOpen = storyEnabled && !heardOfYou && p.flags.taught !== true;
       const line = limubaiLine(n, p.loc, caseOpen);
       /* ★ T-226：打字问话 ⇒ AI（兜底 = 这句）；但第 4 次的旧案提示是剧情节拍，照旧规则层说，不让 AI 改掉 */
       if (playerText && state.freeDialogue === true && !(n === 4 && caseOpen)) {
@@ -685,9 +686,9 @@ function doTalk(state: GameState, events: GameEvent[], id: string, raw?: string,
    * 没有机缘的世界（含 parity）⇒ 恒 null。
    */
   /* ★ STORY-THREAD-B2：他认得你手里的主线线头（奇遇碰上的）⇒ 主动说那一句；排在机缘之前、其余更具体的话之后；说出口才记 */
-  const bridgeHit = topic || sceneLine || keyword || ownName || unclearPlace || answerTurn || !turn.unsolicited ? null : bridgeReplyFor(p, id);
+  const bridgeHit = !storyEnabled || topic || sceneLine || keyword || ownName || unclearPlace || answerTurn || !turn.unsolicited ? null : bridgeReplyFor(p, id);
   /* ★ STORY-THREAD-B7：支线下一拍与线头回应同一个槽位（一轮一事）；线头回应优先 */
-  const threadHit = bridgeHit || topic || sceneLine || keyword || ownName || unclearPlace || answerTurn || !turn.unsolicited ? null : threadReplyFor(w, p, id);
+  const threadHit = !storyEnabled || bridgeHit || topic || sceneLine || keyword || ownName || unclearPlace || answerTurn || !turn.unsolicited ? null : threadReplyFor(w, p, id);
   const bridgeTalk = bridgeHit ?? (threadHit ? { id: threadHit.id, line: threadHit.line } : null);
   const fortune = bridgeTalk || topic || sceneLine || keyword || ownName || unclearPlace || answerTurn || !turn.unsolicited ? null : fortuneTaleLineFor(w, id, p);
   /*

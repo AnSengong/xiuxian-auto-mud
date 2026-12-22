@@ -31,7 +31,24 @@ function sourceDigest(dir) {
   for (const f of files) { h.update(path.relative(dir, f)); h.update('\0'); h.update(fs.readFileSync(f)); }
   return { digest: h.digest('hex'), files: files.length };
 }
-const sourceStatusBefore = (() => { try { return execFileSync('git', ['-C', 'D:\\weixin-mud', 'status', '--porcelain'], { encoding: 'utf8' }); } catch { return 'NO_GIT'; } })();
+// 不调用源仓库 Git，不读取 .env。用只读目录清单、文件属性和索引摘要监测变化。
+function sourceStatus() {
+  const root = 'D:\\weixin-mud';
+  const rows = new Map();
+  function walk(dir) {
+    for (const item of fs.readdirSync(dir,{withFileTypes:true})) {
+      if (item.name === '.git' || item.name === 'node_modules') continue;
+      const file = path.join(dir,item.name);
+      if (item.isDirectory()) { walk(file); continue; }
+      const st = fs.lstatSync(file,{bigint:true});
+      rows.set(path.relative(root,file),[st.size,st.mtimeNs,st.mode].join('/'));
+    }
+  }
+  walk(root);
+  rows.set('.git/index',crypto.createHash('sha256').update(fs.readFileSync(path.join(root,'.git','index'))).digest('hex'));
+  return rows;
+}
+const sourceStatusBefore = sourceStatus();
 const sourceServerBefore = sourceDigest('D:\\weixin-mud\\server\\src');
 
 /* ----------------  Mock LLM ---------------- */
@@ -88,6 +105,8 @@ await new Promise(resolve => mock.listen(0, '127.0.0.1', resolve));
 const mockPort = mock.address().port;
 
 /* 环境必须在导入服务端模块之前设置（config.ts 在模块求值时读 env） */
+for (const key of Object.keys(process.env)) if (/^(AI_|LLM_WORLD_|LEGACY_STORY_)/.test(key)) delete process.env[key];
+process.env.LLM_WORLD_ENGINE_ENABLED = '0'; // 原 69 项独立跑 V1，新引擎另起进程
 process.env.DB_PATH = DB_REL;
 process.env.AI_ENABLED = '1';
 process.env.AI_ENDPOINT = `http://127.0.0.1:${mockPort}/v1/chat/completions`;
@@ -509,12 +528,21 @@ try {
     await post('/api/host/free-encounter/discard', hToken, {});
   }
 
+  const child = execFileSync(process.execPath, [...process.execArgv, path.join(ROOT,'scripts','verify-world-engine.ts')],
+    { cwd:ROOT,encoding:'utf8',maxBuffer:8*1024*1024 });
+  const report = child.split(/\r?\n/).find(line=>line.startsWith('WORLD_REPORT '));
+  if (!report) throw new Error('world_engine_report_missing');
+  for (const row of JSON.parse(report.slice('WORLD_REPORT '.length))) assert(row.ok, '世界引擎：'+row.name, row.detail);
+
   /* ============ 9. 源目录零污染复核 ============ */
   {
-    const statusAfter = (() => { try { return execFileSync('git', ['-C', 'D:\\weixin-mud', 'status', '--porcelain'], { encoding: 'utf8' }); } catch { return 'NO_GIT'; } })();
+    const statusAfter = sourceStatus();
     const sourceServerAfter = sourceDigest('D:\\weixin-mud\\server\\src');
-    assert(statusAfter === sourceStatusBefore, '源目录：git status 与测试前一致', `beforeLen=${sourceStatusBefore.length} afterLen=${statusAfter.length}`);
-    assert(sourceServerAfter.digest === sourceServerBefore.digest, '源目录：server/src 内容哈希未变', `${sourceServerBefore.files} files`);
+    const changed = [...new Set([...sourceStatusBefore.keys(),...statusAfter.keys()])]
+      .filter(name => sourceStatusBefore.get(name)!==statusAfter.get(name));
+    const groups = [...new Set(changed.map(name => name==='.git/index'?'index':name.split(path.sep)[0]+'/*'+path.extname(name)))];
+    assert(!changed.length, '源目录：只读清单和索引与测试前一致', 'files='+statusAfter.size+' changed='+changed.length+' '+groups.join(','));
+    assert(sourceServerBefore.files > 0 && sourceServerAfter.digest === sourceServerBefore.digest, '源目录：server/src 内容哈希未变', `${sourceServerBefore.files} files`);
   }
 
   ok('全部验收项通过', `通过 ${results.filter(r => r.ok).length} 项`);

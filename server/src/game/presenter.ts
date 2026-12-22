@@ -376,7 +376,7 @@ const CN_GENERIC_ITEM_RE = new RegExp(
   'g'
 );
 
-function chineseNumbersIn(s: string): Set<string> {
+export function chineseNumbersIn(s: string): Set<string> {
   const out = new Set<string>();
   const add = (x: string) => out.add(x.replace(/\s+/g, ''));
   for (const m of s.matchAll(CN_HARD_RESOURCE_RE)) add(m[0]);

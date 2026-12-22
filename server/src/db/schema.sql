@@ -1065,6 +1065,35 @@ CREATE INDEX IF NOT EXISTS idx_pending_rewards_player ON pending_rewards(player_
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_rewards_idem ON pending_rewards(idempotency_key, item_name);
 
 -- ============ 独立项目：大模型主力随机奇遇（受限提案，待玩家拍板） ============
+-- 托管节奏和个人志向。经历和来信独立于当前待决卡，换卡不会抹去旧记录。
+CREATE TABLE IF NOT EXISTS llm_world_state (
+  player_id TEXT PRIMARY KEY,
+  event_gauge INTEGER NOT NULL DEFAULT 0,
+  cooldown_steps INTEGER NOT NULL DEFAULT 0,
+  aspiration TEXT NOT NULL DEFAULT 'wander',
+  active_chain_json TEXT CHECK(active_chain_json IS NULL OR json_valid(active_chain_json)),
+  clues_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(clues_json)),
+  seen_sources_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(seen_sources_json)),
+  last_event_tick INTEGER NOT NULL DEFAULT 0,
+  updated_tick INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS player_chronicle (
+  player_id TEXT NOT NULL,
+  entry_id TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('letter','decision')),
+  day INTEGER NOT NULL,
+  tick INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  event_type TEXT,
+  fact_id INTEGER NOT NULL,
+  sender_id TEXT,
+  opened INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(player_id,entry_id),
+  UNIQUE(player_id, sender_id, day)
+);
+CREATE INDEX IF NOT EXISTS ix_chronicle_player ON player_chronicle(player_id,tick DESC);
+
 CREATE TABLE IF NOT EXISTS free_encounters (
   player_id     TEXT PRIMARY KEY,
   body          TEXT NOT NULL CHECK(json_valid(body)),

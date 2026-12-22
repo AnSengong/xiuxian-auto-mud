@@ -1,3 +1,4 @@
+import { LEGACY_STORY_TEXT_ENABLED as storyEnabled } from '../../shared/config.ts';
 import { incidentExploreChance } from '../world-incident/consequences.ts';
 import { handleChapter4Search } from '../chapter4-investigation.ts';
 import { shadowScene } from '../chapter-story.ts';
@@ -123,9 +124,9 @@ function doExplore(state: GameState, events: GameEvent[], deep: boolean): void {
   // T-220：真实调查可以发现任务痕迹，主线不依赖随机物品掉落。
   const stage = p.quests.qiuxian ?? 0;
   const ready = stage >= 2 || (!!p.flags.talked.wangzhanggui && !!p.flags.talked.xuanqingzi);
-  if ((ready && stage < 3 && p.loc === 'shanlin') || (stage === 3 && p.loc === 'guandao' && deep)) {
+  if (storyEnabled && ((ready && stage < 3 && p.loc === 'shanlin') || (stage === 3 && p.loc === 'guandao' && deep))) {
     events.push({ t: 'explore', text: p.loc === 'shanlin' ? '你在林中辨出了旧案留下的拖行痕迹。' : '你拨开官道边的荒草，查到了旧货箱旁的断绳。', ...at });
-  } else if ((p.quests.churujianghu ?? 0) === 3) {
+  } else if (storyEnabled && (p.quests.churujianghu ?? 0) === 3) {
     events.push({ t: 'explore', text: '你查过周围的地形与足迹，记下了这次出镇探路的见闻。', ...at });
   }
   if (ready && stage < 11) {

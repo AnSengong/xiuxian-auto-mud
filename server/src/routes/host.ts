@@ -1,3 +1,4 @@
+import { openLetter } from '../db/repositories/llm-world-state-repo.ts';
 /**
  * 托管调度器 REST 接口（独立项目）。所有回合仍由 runAction 规则结算。
  */
@@ -46,6 +47,12 @@ export function registerHost(app: FastifyInstance): void {
   /* 放弃当前自由奇遇提案（仅丢弃待决卡，不结算、不发奖） */
   app.post('/host/free-encounter/discard', async (req, reply) => {
     const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
-    return { ok: hostDiscardFree(p.id) };
+    const id = bodyObj(req).event_id;
+    return { ok: hostDiscardFree(p.id,typeof id==='string'?id:undefined) };
+  });
+  app.post('/host/letter/open', async (req,reply)=>{
+    const p=requirePlayer(req,reply); if(!p) return {ok:false,error:'no_session'};
+    const id = bodyObj(req).id;
+    return {ok:typeof id==='string' && openLetter(p.id,id)};
   });
 }

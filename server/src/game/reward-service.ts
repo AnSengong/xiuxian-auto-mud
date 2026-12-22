@@ -164,6 +164,30 @@ export function applyRewardToPlayer(
   return { applied, pending };
 }
 
+/** 上层持有事务及唯一结算权。共用一个角色副本，最后一次性保存。 */
+export function grantInTransaction(p:Player,key:string,req:RewardRequest,tick:number):GrantResult {
+  const db=getDb(), playerId=p.id;
+  const applied = applyRewardToPlayer(p, req);
+  if (applied.error) return { ok: false, error: applied.error };
+  const pendingRows: PendingRewardRow[] = [];
+  const stmt = db.prepare(`INSERT INTO pending_rewards
+    (player_id, kind, item_name, quantity, reason, idempotency_key, instance_id, chronicle_json, status, created_tick)
+    VALUES (?, 'item', ?, ?, ?, ?, ?, ?, 'pending', ?)`);
+  for (const pd of applied.pending) {
+    const chronicle = pd.chronicle ? JSON.stringify(pd.chronicle) : null;
+    const info = stmt.run(playerId, pd.name, pd.n, pd.reason, key, pd.instanceId ?? null, chronicle, tick);
+    pendingRows.push({
+      id: Number(info.lastInsertRowid), playerId, kind: 'item', itemName: pd.name, quantity: pd.n,
+      reason: pd.reason, idempotencyKey: key, ...(pd.instanceId ? { instanceId: pd.instanceId } : {}),
+      ...(pd.chronicle ? { chronicle: pd.chronicle } : {}), status: 'pending', createdAtTick: tick
+    });
+  }
+  const result: GrantResult = { ok: true, idempotencyKey: key, applied: applied.applied, pending: pendingRows };
+  db.prepare('INSERT INTO reward_receipts (idempotency_key, player_id, created_at, result_json) VALUES (?,?,?,?)')
+    .run(key, playerId, Date.now(), JSON.stringify(result));
+  return result;
+}
+
 /** 幂等发奖：相同 idempotencyKey 再次提交返回原结果，不重复发奖。 */
 export function grantReward(playerId: string, idempotencyKey: string, req: RewardRequest): GrantResult {
   const key = idempotencyKey.trim();
@@ -183,26 +207,8 @@ export function grantReward(playerId: string, idempotencyKey: string, req: Rewar
       }
       const p = loadPlayerById(playerId);
       if (!p) return { ok: false, error: 'player_not_found' };
-      const tick = worldTick();
-      const applied = applyRewardToPlayer(p, req);
-      if (applied.error) return { ok: false, error: applied.error };
-      const pendingRows: PendingRewardRow[] = [];
-      const stmt = db.prepare(`INSERT INTO pending_rewards
-        (player_id, kind, item_name, quantity, reason, idempotency_key, instance_id, chronicle_json, status, created_tick)
-        VALUES (?, 'item', ?, ?, ?, ?, ?, ?, 'pending', ?)`);
-      for (const pd of applied.pending) {
-        const chronicle = pd.chronicle ? JSON.stringify(pd.chronicle) : null;
-        const info = stmt.run(playerId, pd.name, pd.n, pd.reason, key, pd.instanceId ?? null, chronicle, tick);
-        pendingRows.push({
-          id: Number(info.lastInsertRowid), playerId, kind: 'item', itemName: pd.name, quantity: pd.n,
-          reason: pd.reason, idempotencyKey: key, ...(pd.instanceId ? { instanceId: pd.instanceId } : {}),
-          ...(pd.chronicle ? { chronicle: pd.chronicle } : {}), status: 'pending', createdAtTick: tick
-        });
-      }
-      savePlayer(p);
-      const result: GrantResult = { ok: true, idempotencyKey: key, applied: applied.applied, pending: pendingRows };
-      db.prepare('INSERT INTO reward_receipts (idempotency_key, player_id, created_at, result_json) VALUES (?,?,?,?)')
-        .run(key, playerId, Date.now(), JSON.stringify(result));
+      const result=grantInTransaction(p,key,req,worldTick());
+      if(result.ok) savePlayer(p);
       return result;
     });
   } catch (e) {

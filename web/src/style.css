@@ -1,3 +1,10 @@
+.life select { width:100%; background:var(--paper); color:var(--ink); border:1px solid var(--line); padding:6px; margin-bottom:4px; }
+.life-list { max-height:280px; overflow:auto; }
+.life-row { width:100%; padding:7px 10px; text-align:left; border:none; border-bottom:1px solid var(--line); color:var(--accent-2); background:transparent; }
+.life-row small { color:var(--ink-soft); display:block; }
+.life-row:hover, .life-row[aria-expanded=true] { background:var(--paper-2); }
+.life-row.sealed { border-left:3px solid var(--accent); background:#f8ebd3; color:var(--accent); }
+.letter { padding:12px; line-height:1.85; white-space:pre-wrap; background:var(--paper); overflow-wrap:anywhere; }
 :root {
   --ink: #1d1a16;
   --ink-soft: #4a443a;
@@ -92,6 +99,7 @@ button { cursor: pointer; }
 .chip.good { background: #e3efe7; border-color: #b4ceb9; color: #285a3c; }
 .chip.bad { background: #f5e0dc; border-color: #d9b0a8; color: #7c2a22; }
 .chip.ai { background: #e8e2f2; border-color: #c9bde0; color: #4b3a75; }
+.chip.world { background: #e4eef2; border-color: #a9c7d4; color: #1f5066; }
 .chip.fact { background: #f0e6d2; border-color: #d9c7a5; color: #6b4b24; }
 .chip.host { background: #e2eaf0; border-color: #bccdd9; color: #2d5065; }
 .item-row { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; padding: 3px 0; border-bottom: 1px dotted #e0d5c0; }

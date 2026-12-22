@@ -77,6 +77,12 @@ AI_PROXY_SLOTS=narrative
   ```
   结果脱敏写入 `docs/live-smoke-report.json`（已 `.gitignore`，不含 Key/Authorization）。
 
+## 试玩故人来信与随机奇遇
+
+在「此生所求」选「磨砺剑道」，到悦来酒肆和在场醒着的王掌柜交谈，往西回镇中歇息。等歇息生效后，到「修仙纪 · 尺素」点开未拆信。来信要求身份已知且交情为正，每位故人只寄首信；拆信后再次与寄信人交谈会触发一次重逢记录并引用原信。关闭 AI 也能体验。
+
+启用 AI 时默认开启世界引擎（已接入 V2 多效果提案、8 类临时原型 NPC、最多 3 步事件链、5 类公开/在场世界机会筛选与药铺打听线索）。选择「原地探索」并单步推进，机缘满后下一步尝试生成奇遇，托管停下等你拍板。默认阈值为 4，冷却为 2 个有效行动。设置 `LLM_WORLD_ENGINE_ENABLED=0` 恢复旧模式。新模式下可用 `LEGACY_STORY_TEXT_ENABLED=1` 恢复旧剧情引导。详见[玩家的一生](docs/player-life-design.md)和[开发任务书](docs/codex-task-llm-random-world-engine.md)。
+
 ## 核心机制
 
 - **权威状态**：SQLite + 事务（`server/src/db`）；世界时钟（默认 1 刻=2.5 分钟）、玩家动作不推进全服时辰；NPC 移动/日程/LOD/认知传播沿用旧内核。
@@ -112,7 +118,7 @@ cd D:\xiuxian-auto-mud\web;   npx tsc --noEmit; npm run build
 cd D:\xiuxian-auto-mud; node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-all.ts
 ```
 
-`scripts/verify-all.ts` 使用独立临时数据库，不会污染正式 `data/xiuxian.db`；本机实测 **69/69 项通过**，JSON 结果见 `docs/verify-report.json`。详细闸门与属性激活表见 `docs/architecture-and-anti-hallucination.md`，抽取边界见 `docs/extraction-manifest.md`。
+`scripts/verify-all.ts` 使用独立临时数据库，不会污染正式 `data/xiuxian.db`；保留 69 项基线并包含世界引擎与多步故事专项回归（当前 112 项功能断言，另加源目录只读复核），JSON 结果见 `docs/verify-report.json`。详细闸门与属性激活表见 `docs/architecture-and-anti-hallucination.md`，抽取边界见 `docs/extraction-manifest.md`。
 
 > 真模型冒烟脚本 `scripts/live-smoke.ts` 已验证：不传 `--run` 零网络；使用本机 mock 完整试跑 12/12 物理调用硬上限、5 次提案 + 5 次润色 + 1 次短超时故障回退与脱敏（报告不含 Key/Bearer）。真实模型调用需你填好 `.env` 后自行执行。
 

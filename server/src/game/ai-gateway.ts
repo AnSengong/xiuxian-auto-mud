@@ -271,7 +271,7 @@ export interface AiRequest {
     /** Per-request override; LW always zero without changing ordinary retry policy. */
     maxRetries?: 0;
     /** 1200 is reserved for `npc_life_ai_arc` (D-NPC-LIFE-AI-01 D5). */
-    maxOutputTokens?: 64 | 200 | 500 | 1200;
+    maxOutputTokens?: 64 | 200 | 500 | 1024 | 1200;
     livingWorldWireKey?: string;
     adjudicationWireKey?: string;
   };
@@ -811,6 +811,7 @@ function budgetReservation(req: AiRequest, deps: AiBudgetDeps): AiBudgetReservat
   if (req.kind === 'auction_bid_decision' && (scope !== 'shared' || playerId || subtemplate
     || view.kind !== 'auction_bid_decision' || req.accounting?.npcId !== view.npc.id)) throw new Error('ai_budget_template_invalid');
   // D-NPC-LIFE-AI-01: one shared, retry-free, thinking-off background draft; the 1200 cap belongs to it alone.
+  if (req.budget.maxOutputTokens === 1024 && req.kind !== 'free_encounter_proposal') throw new Error('ai_budget_template_invalid');
   if ((req.kind === 'npc_life_ai_arc') !== (req.budget.maxOutputTokens === 1200)) throw new Error('ai_budget_template_invalid');
   if (req.kind === 'npc_life_ai_arc' && (scope !== 'shared' || playerId || subtemplate || view.kind !== 'npc_life_ai_arc'
     || req.budget.maxRetries !== 0 || req.budget.reasoning !== 'off')) throw new Error('ai_budget_template_invalid');

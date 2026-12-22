@@ -1,3 +1,4 @@
+import { LEGACY_STORY_TEXT_ENABLED as storyEnabled } from '../shared/config.ts';
 import {memoInReadOnlyProjection} from './projection-scope.ts';
 const questPlacesReadMemo=Symbol('quest-place-read-only');
 import { mainProofText } from './chapter-story.ts';
@@ -715,6 +716,7 @@ export function guidanceOf(
   world?: WorldState
 ): QuestGuidance[] {
   const out: QuestGuidance[] = [];
+  if (!storyEnabled) return out;
   let names: ReturnType<typeof unknownNamePairs> | undefined;
   for (const def of lines) {
     const reached = lineStageOf(p, def.line);
@@ -793,6 +795,7 @@ export function mentionLineOf(
   npcId: string,
   lines: readonly QuestLineDef[] = questLines()
 ): string | null {
+  if (!storyEnabled) return null;
   for (const def of lines) {
     const reached = lineStageOf(p, def.line);
     /* ★ T-169：与 `guidanceOf` 唯一的口径差 —— 支线**未接**（0 级）时，第 1 级的提及照样说。
@@ -932,7 +935,7 @@ export function advanceLines(
       const hush = next.quiet === true || (action.type === 'offer' && next.stage === 1);
       if (!hush) onScreen ??= def.line;
       const quiet = hush || onScreen !== def.line;
-      for (const line of next.enter(ctx)) {
+      if (storyEnabled) for (const line of next.enter(ctx)) {
         events.push({
           t: line.t, text: line.text, loc: p.loc, actor: p.id, audience: 'self', memo: true,
           ...(def.line === QUEST_KEY && [3, 4, 7, 11].includes(next.stage) ? { chapterScene: true as const } : {}),
@@ -940,7 +943,7 @@ export function advanceLines(
         });
       }
       grantStageReward(p, events, next, quiet);
-      for (const line of next.outro?.(ctx) ?? []) {   /* ★ T-180 */
+      if (storyEnabled) for (const line of next.outro?.(ctx) ?? []) {   /* ★ T-180 */
         events.push({
           t: line.t, text: line.text, loc: p.loc, actor: p.id, audience: 'self', memo: true,
           ...(quiet ? { journalOnly: true as const } : {})

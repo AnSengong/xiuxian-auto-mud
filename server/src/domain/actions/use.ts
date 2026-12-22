@@ -1,3 +1,4 @@
+import { LEGACY_STORY_TEXT_ENABLED as storyEnabled } from '../../shared/config.ts';
 import { onlyQuestItem, QUEST_ITEM_NOTICE } from '../quest-items.ts';
 import { pillScene } from '../chapter-story.ts';
 /**
@@ -85,7 +86,7 @@ function doUse(state: GameState, events: GameEvent[], name: string, replace = fa
     removeItem(p, name, 1);
 
     events.push({ t: 'sys', text: '你服下' + name + '，药力直沉丹田。', ...at, journalOnly: true });
-    events.push({ t: 'epic', text: pillScene(p) + '\n\n' + foundationEntryText(p), ...at, memo: true, chapterScene: true });
+    events.push({ t: 'epic', text: storyEnabled ? pillScene(p) + '\n\n' + foundationEntryText(p) : '丹药生效，境界提升至炼气一层。', ...at, memo: true, chapterScene: true });
     events.push({
       t: 'good', text: realmGainText(before, p), ...at, memo: true   /* ★ T-176：说出长了多少 */
     });

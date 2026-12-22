@@ -197,7 +197,7 @@ export const REQUIRED_TABLES: readonly string[] = [
   'auction_fair_receipts','auction_fair_attendance','auction_fair_ledger','auction_fair_calls',
   'event_delivery',
   /* 独立项目新增：奖励与待领、自由奇遇 */
-  'reward_receipts', 'pending_rewards', 'free_encounters'
+  'reward_receipts', 'pending_rewards', 'free_encounters', 'llm_world_state', 'player_chronicle'
 ];
 
 function assertRequiredTables(): void {
@@ -233,6 +233,10 @@ function assertPgxColumns(): void {
 
 /** 需要补的列：表名 / 列名 / DDL。新增列一律登记在此。 */
 const REQUIRED_COLUMNS: Array<[string, string, string]> = [
+  ['llm_world_state','active_chain_json','ALTER TABLE llm_world_state ADD COLUMN active_chain_json TEXT'],
+  ['llm_world_state','clues_json',"ALTER TABLE llm_world_state ADD COLUMN clues_json TEXT NOT NULL DEFAULT '[]'"],
+  ['llm_world_state','aspiration',"ALTER TABLE llm_world_state ADD COLUMN aspiration TEXT NOT NULL DEFAULT 'wander'"],
+  ['llm_world_state','seen_sources_json',"ALTER TABLE llm_world_state ADD COLUMN seen_sources_json TEXT NOT NULL DEFAULT '[]'"],
   ['auction_fairs','projected_slot','ALTER TABLE auction_fairs ADD COLUMN projected_slot INTEGER NOT NULL DEFAULT 0'],
   ['auction_fairs','projected_at_utc','ALTER TABLE auction_fairs ADD COLUMN projected_at_utc INTEGER NOT NULL DEFAULT 0'],
   ['world_events', 'speaker', 'ALTER TABLE world_events ADD COLUMN speaker TEXT'],

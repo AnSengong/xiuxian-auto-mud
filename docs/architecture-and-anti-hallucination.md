@@ -1,5 +1,7 @@
 # 架构造型与防幻觉闸门（独立项目）
 
+> **2026-12-22 · 阶段 1–2 已落盘**　[玩家的一生](player-life-design.md)记录志向、故人来信/重逢和修仙纪的玩法。当前已实现 V2 多效果提案、8 类临时原型 NPC、最多 3 步事件链、5 类机会筛选及打听线索；详见[随机世界引擎任务书](codex-task-llm-random-world-engine.md)。
+
 > 目标：规则层（程序 + SQLite）掌握唯一真相与数值结算；大模型只负责受限提案、文笔演绎与叙事；任何 AI 失败都能回退到确定性的规则事实或原有 21 条固定奇遇池。
 
 ## 1. 总体分层
@@ -53,7 +55,9 @@ game/reward-service.ts（幂等奖励、背包容量转待领、唯一道具 ins
 ## 4. 自由随机奇遇协议（`free_encounter_proposal`）
 
 - 登记：`AI_KINDS` + `AI_FALLBACKS` + `AI_CALL_LIMITS` + `STRUCTURED_KINDS` + `AgentView` 配对（`free_encounter_proposal` / `free_encounter_result`）。
-- Schema（Validator 强制）：
+- 开启世界引擎时，提案使用完整 V2 协议（十类事件、每选项 1–3 个白名单效果、`retreat` 独占、仅在场存活真实 NPC 或注册临时原型 `EVENT_ARCHETYPES`、最多 3 步事件链 `start_chain/chain_next`）。效果结算在 `world-event-settlement.ts` 的 `BEGIN IMMEDIATE` 事务内原子完成（含 `reward_receipts` 逐效果幂等键、满包入 `pending_rewards`、交情单步限幅、状态定时到期、`trigger_battle` 挂起真实战斗）。提案专用预算为 1024 输出 Token。事件编号由服务端签发，选择、放弃和结果演绎均绑定当前卡。
+- 按“活动事件链 → 5 类可见/有效世界机会（`world_threshold / faction_changed / knowledge_changed / relation_band / incident`）→ 当地独立奇遇”顺序筛选唯一来源。仅发送裁剪摘要，模型响应返回和玩家拍板时二次复核。落库后才能演绎，修仙纪只收录事实。
+- 下列 Schema 为旧 V1，保留旧卡兼容和旧模式回归。
   - `title`（≤40 字，禁止数字与虚构物品模式）
   - `narrative`（10~400 字，禁止数字/虚构物品模式）
   - `category ∈ {env_hazard, ruin, npc_meet, opportunity, loot, ambush}`
@@ -86,7 +90,11 @@ game/reward-service.ts（幂等奖励、背包容量转待领、唯一道具 ins
 - API：`GET /api/host/status`、`POST /api/host/start|pause|step`、`PATCH /api/host/config`、`POST /api/host/free-encounter/discard`；同时根路径可访问（兼容旧部署路径差异用 `/api` 前缀即可）。
 - 日常零 Token：只有 `free_encounter_proposal` / `free_encounter_result` / 既有 AI 用途才调用模型；常规 move/explore/rest/battle 全部规则结算；预算耗尽自动不再调用（`requestAi` 先扣 `ai_budget`）。
 
+当 AI 总开关与世界引擎均开启时，成功行动在事务内积累事件槽，满槽后下一步才发起提案。冷却、本人已见的来源、志向和修仙纪可跨进程保留。失败最多尝试一次当地可用的旧池。关闭世界引擎恢复旧概率路径。手动和托管发起提案时按角色互斥。
+
 ## 7. 单页与启动
+
+右栏增加志向、机缘进度、修仙纪和书信。点击交谈可建立真实关系。来信由规则生成，不依赖 AI。`POST /api/host/letter/open` 按玩家与条目编号更新已读状态，未拆正文不随状态返回。
 
 - `web/` 是独立 Vite + TypeScript 单页（`web/src/main.ts`、`style.css`、`api/client.ts`、`index.html`）；三栏：左侧属性/命格/五维/状态/背包/待领/待办，中间叙事流（规则事实与 AI 演绎用不同标签样式），右侧托管状态/路线/三槽位/预算/今日用量，底部决策坞（奇遇提案选项含风险/代价/检定提示、固定奇遇、战斗选项、待领确认、快捷动作与去处）。
 - 旧 14 个 Vue 组件原样保留在 `web/src/components/` 作为接口与样式参考，不参与当前构建（`web/tsconfig.json` 只检查 `main.ts/api/client.ts`），避免缺依赖阻塞。
@@ -106,7 +114,7 @@ game/reward-service.ts（幂等奖励、背包容量转待领、唯一道具 ins
 
 ## 8. 自动验收覆盖
 
-`scripts/verify-all.ts`（独立临时 SQLite `data/verify-<pid>.db`，运行后清理；mock OpenAI 兼容 LLM）覆盖 69 项断言，全部通过；详见 `docs/verify-report.json`。覆盖：
+`scripts/verify-all.ts`（独立临时 SQLite `data/verify-<pid>.db`，运行后清理；mock OpenAI 兼容 LLM）保留 69 项基线并合并 `verify-world-engine.ts` 的专项结果，详见 `docs/verify-report.json`。覆盖：
 
 1. 托管闭环 20 回合（move/explore 交替、无异常熔断、强制待决奇遇立即暂停与拍板继续）；
 2. 重复提交幂等（奇遇二次 `already_resolved`、发奖幂等重放、待领二次领取被拒）；
@@ -118,4 +126,5 @@ game/reward-service.ts（幂等奖励、背包容量转待领、唯一道具 ins
 8. 幻觉测试 6：JSON 损坏与超时均回退固定池不卡死且记账 fallback=1；30 回合移动后 DB 与快照逐项一致；
 9. 正向受限提案闭环 + judge/narrative 槽位 + 持久状态修正/到期裁剪；
 10. 最近加固：修辞量词放行、8 类伪造资源/道具/境界/强动词拦截、端点规范化、`AI_NO_PROXY` 与槽位代理、JSON 围栏解析、托管慢 AI 期间 waiting 透传与单请求互斥；
-11. 源目录零污染：`git status` 与 `server/src` 内容哈希前后一致。
+11. 只读比较源目录文件清单、索引摘要和 `server/src` 内容哈希，全程不在源仓库调用 Git。
+12. 新引擎专项覆盖事件频率、冷却、来源可见性、慢提案互斥、失败兜底、幂等、志向、实际交谈与拆信权限及重新开库。

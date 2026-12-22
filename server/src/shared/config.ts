@@ -48,6 +48,10 @@ export const DB_PATH: string = process.env.DB_PATH ?? 'data/xiuxian.db';
  * Alpha 默认关闭 —— 关闭时全部走规则文本。
  */
 export const AI_ENABLED: boolean = process.env.AI_ENABLED === '1';
+export const LLM_WORLD_ENGINE_ENABLED = AI_ENABLED && (process.env.LLM_WORLD_ENGINE_ENABLED ?? '1') === '1';
+export const LLM_WORLD_EVENT_GAUGE_THRESHOLD = Math.max(2, nonNegativeIntEnv('LLM_WORLD_EVENT_GAUGE_THRESHOLD', 4));
+export const LLM_WORLD_EVENT_COOLDOWN_STEPS = nonNegativeIntEnv('LLM_WORLD_EVENT_COOLDOWN_STEPS', 2);
+export const LEGACY_STORY_TEXT_ENABLED = !LLM_WORLD_ENGINE_ENABLED || process.env.LEGACY_STORY_TEXT_ENABLED === '1';
 export const AI_ENDPOINT: string = process.env.AI_ENDPOINT ?? '';
 export const AI_API_KEY: string = process.env.AI_API_KEY ?? '';
 export const AI_MODEL: string = process.env.AI_MODEL ?? 'deepseek-v4-flash-0731';

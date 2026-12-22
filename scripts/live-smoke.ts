@@ -197,6 +197,7 @@ try {
   const proposalSamples = [];
   const proposalLatencies = [];
   const proposalRejectReasons = {};
+  const proposalEventTypes = {};
   const proposalTokens = { input: 0, output: 0 };
   for (let i = 1; i <= 5; i++) {
     if (physicalCalls >= MAX_CALLS) {
@@ -218,14 +219,18 @@ try {
     const err = result.ok ? null : String(result.error ?? 'invalid_proposal');
     const jsonParsed = result.ok === true || (err !== null && !['invalid_json', 'timeout', 'network', 'empty_text'].includes(err) && !err.startsWith('ai_') && !err.startsWith('exception:') && !err.startsWith('budget'));
     if (!result.ok) proposalRejectReasons[err] = (proposalRejectReasons[err] ?? 0) + 1;
+    const eventType = result.ok && result.proposal && 'event_type' in result.proposal ? String(result.proposal.event_type) : null;
+    if (eventType) proposalEventTypes[eventType] = (proposalEventTypes[eventType] ?? 0) + 1;
     proposalSamples.push({
       i, ok: result.ok === true, jsonParsed, error: err, fallback: result.fallback,
       fallbackToFixedPool: result.ok !== true, latencyMs, tokens: { input: inTok, output: outTok },
+      schemaVersion: result.ok && result.proposal && 'schema_version' in result.proposal ? Number(result.proposal.schema_version) : 1,
+      eventType,
       proposalTitle: result.ok ? (result.proposal?.title ?? null) : null,
       choices: result.ok ? (result.proposal?.choices?.length ?? 0) : 0,
       physicalCallsDelta: physicalCalls - callsBefore
     });
-    if (result.ok) await freeEnc.discardFreeEncounter(playerId);
+    if (result.ok) await freeEnc.discardFreeEncounter(playerId,result.event_id);
   }
   const proposalTotal = proposalSamples.filter(s => !s.skipped).length;
   const proposalOk = proposalSamples.filter(s => s.ok).length;
@@ -238,6 +243,7 @@ try {
     jsonParseSuccessRate: proposalTotal ? Number((proposalJsonOk / proposalTotal).toFixed(3)) : 0,
     schemaOrIdRejected: proposalSamples.filter(s => !s.ok && s.error && s.error.startsWith('schema:')).length,
     rejectReasons: proposalRejectReasons,
+    eventTypeDistribution: proposalEventTypes,
     fallbackToFixedPoolCount: proposalSamples.filter(s => s.fallbackToFixedPool).length,
     latencyMs: { avg: avg(proposalLatencies), max: max(proposalLatencies) },
     tokens: proposalTokens

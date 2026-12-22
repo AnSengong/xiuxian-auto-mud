@@ -1,6 +1,8 @@
 # 抽取清单（最终）
 
-> 源目录 `D:\weixin-mud` **全程只读**，未执行写入/删除/Git 变更；新工程在 `D:\xiuxian-auto-mud` 独立 `git init`，未复制 `.git`、`node_modules`、`.env`、`*.db*`、`STORE-COLD-SNAPSHOT-*.json`、正式存档。自动验收前后 `git status --porcelain` 与 `server/src` 内容哈希一致（941 文件）。
+> 源目录 `D:\weixin-mud` **全程只读**，未执行写入/删除/Git 变更；新工程在 `D:\xiuxian-auto-mud` 独立 `git init`，未复制 `.git`、`node_modules`、`.env`、`*.db*`、`STORE-COLD-SNAPSHOT-*.json`、正式存档。初次抽取验收前后 `git status --porcelain` 与 `server/src` 内容哈希一致（941 文件）。
+
+**阶段 1–2 增量**　随机世界引擎、V2 多效果协议、临时原型 NPC（`event-archetypes.ts`）、多步事件链与效果结算（`world-event-options.ts` / `world-event-settlement.ts` / `world-inquiry.ts`）、私人修仙纪与故人来信/重逢（`personal-letter.ts` / `llm-world-state-repo.ts`）见[玩家的一生](player-life-design.md)与[开发任务书](codex-task-llm-random-world-engine.md)。当前验收通过只读清单、索引摘要和源码哈希复核源目录，不调用源仓库 Git。下表保留抽取时的历史记录。
 
 ## 1. 已复用（来自 `D:\weixin-mud`）
 

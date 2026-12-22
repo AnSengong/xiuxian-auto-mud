@@ -1,3 +1,4 @@
+import { LEGACY_STORY_TEXT_ENABLED as storyEnabled } from '../../shared/config.ts';
 /**
  * CULTIVATE —— 打坐修炼。**1 耗时**。
  *
@@ -89,7 +90,7 @@ export function cultivateOnce(state: GameState, events: GameEvent[], facilityMul
   }
   const first = p.realm === 0 && !p.flags.chapter1?.firstCultivated;
   if (first) p.flags.chapter1 = { ...p.flags.chapter1, firstCultivated: true };
-  const narrative: GameEvent = { t: 'sys', text: first ? '你照口诀闭上眼。什么都没有——只有自己的心跳，和身外的风。你几乎要睁眼了，小腹下方忽然有一粒米大的凉意，一闪就没了。' : text('cultivate', { player: p }), loc: p.loc, actor: p.id, ...(first ? { chapterScene: true } : {}) };
+  const narrative: GameEvent = { t: 'sys', text: first && storyEnabled ? '你照口诀闭上眼。什么都没有——只有自己的心跳，和身外的风。你几乎要睁眼了，小腹下方忽然有一粒米大的凉意，一闪就没了。' : text('cultivate', { player: p }), loc: p.loc, actor: p.id, ...(first && storyEnabled ? { chapterScene: true } : {}) };
   events.push(narrative);
 
   const base = 7 + Math.floor(Math.random() * 4);
@@ -108,8 +109,8 @@ export function cultivateOnce(state: GameState, events: GameEvent[], facilityMul
   }
   p.mp = Math.min(p.mpMax, p.mp + 2);
   if (p.realm === 0 && p.cult >= REALM_COST[0]!) {
-    narrative.chapterScene = true;
-    narrative.text += '\n那粒凉意越聚越多，在丹田外绕着圈，就是进不去。像隔着一层纸——你需要一点外力。' + (itemCount(p, '引气丹') > 0 ? '服下引气丹试试。' : '引气丹可从交代商队旧案、陈药师的药单或药铺购买取得。');
+    if (storyEnabled) narrative.chapterScene = true;
+    narrative.text += !storyEnabled ? '修为蓄满，可服引气丹辅助突破。' : '\n那粒凉意越聚越多，在丹田外绕着圈，就是进不去。像隔着一层纸——你需要一点外力。' + (itemCount(p, '引气丹') > 0 ? '服下引气丹试试。' : '引气丹可从交代商队旧案、陈药师的药单或药铺购买取得。');
   }
 
   events.push({ t: 'good', text: '修为 +' + actual + (spirit.note ? '（' + spirit.note + '）' : ''), loc: p.loc, actor: p.id });

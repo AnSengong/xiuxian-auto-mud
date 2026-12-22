@@ -1,3 +1,4 @@
+import { LEGACY_STORY_TEXT_ENABLED as storyEnabled } from '../shared/config.ts';
 import {pgxPublicVisitAllowed} from './post-golden-disclosure.ts';
 import {pgxExplorationScope} from './post-golden-exploration.ts';
 import {resolvePgxAccess as explorationAccess} from './sect-permissions.ts';
@@ -403,7 +404,7 @@ export function performAction(state: GameState, action: Action): ActionResult {
   collapseChapterScene(p, events);
 
   /* ★ T-196：交谈之后（线已推进完）看要不要出一张选择卡；人走开了 ⇒ 那张卡当「再说吧」静默收起 */
-  if (action.type === 'talk' && (state.acted as boolean | undefined) === true) maybeOfferAfterTalk(state, action.id ?? '');
+  if (storyEnabled && action.type === 'talk' && (state.acted as boolean | undefined) === true) maybeOfferAfterTalk(state, action.id ?? '');
   dropStaleOffer(state);
 
   /*

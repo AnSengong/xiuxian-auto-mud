@@ -1,13 +1,13 @@
 {
-  "at": "2026-12-20T16:30:22.517Z",
-  "passed": 69,
-  "failed": 0,
-  "total": 69,
+  "at": "2026-12-22T08:41:43.669Z",
+  "passed": 112,
+  "failed": 1,
+  "total": 113,
   "results": [
     {
       "name": "托管闭环：自动推进 20 回合",
       "ok": true,
-      "detail": "steps=20 actions=move,explore,move,explore,move,explore,move,move,explore,move,explore,move,explore,move,move,explore,move,explore"
+      "detail": "steps=20 actions=move,explore,move,explore,move,explore,move,move,explore,move,explore,move,explore,move,move,explore"
     },
     {
       "name": "托管闭环：赶路与探索交替",
@@ -17,17 +17,12 @@
     {
       "name": "托管闭环：未触发异常熔断",
       "ok": true,
-      "detail": "paused=free_encounter,encounter"
+      "detail": "paused=free_encounter"
     },
     {
-      "name": "托管断点：待决奇遇立即暂停",
+      "name": "托管断点：当前地点无可用固定奇遇定义，跳过强制奇遇",
       "ok": true,
-      "detail": "reason=encounter"
-    },
-    {
-      "name": "托管断点：拍板后可继续推进",
-      "ok": true,
-      "detail": "paused=false"
+      "detail": "loc=zhenzhong"
     },
     {
       "name": "重复提交：奇遇二次提交被拒",
@@ -66,12 +61,12 @@
     {
       "name": "幻觉 1：拒收调用已记 ai_usage",
       "ok": true,
-      "detail": "rows 2->3"
+      "detail": "rows 4->5"
     },
     {
       "name": "可观测性：ai_usage 记录槽位/trace/快照哈希",
       "ok": true,
-      "detail": "{\"slot\":\"judge\",\"snapshot_hash\":\"a72305e4fb717128\",\"trace_id\":\"a7f8-1s\"}"
+      "detail": "{\"slot\":\"judge\",\"snapshot_hash\":\"3f7003dcd28cc33e\",\"trace_id\":\"34a3-1q\"}"
     },
     {
       "name": "幻觉 2：guardPolishedText 拦截中文数字与强动词",
@@ -107,7 +102,7 @@
     {
       "name": "满包：腾出格后可领取",
       "ok": true,
-      "detail": "{\"ok\":true,\"claimed\":{\"id\":2,\"playerId\":\"22b0464d-944d-4bef-a0d0-c6e35d4283e9\",\"kind\":\"item\",\"itemName\":\"鹰羽\",\"quantity\":1,\"reason\":\"满包拒收测试\",\"idempotencyKey\":\"verify-full-1797784213429\",\"status\":\"claimed\",\"createdAtTick\":0}}"
+      "detail": "{\"ok\":true,\"claimed\":{\"id\":2,\"playerId\":\"30989107-5c6b-4e26-8ed6-413d8027e980\",\"kind\":\"item\",\"itemName\":\"鹰羽\",\"quantity\":1,\"reason\":\"满包拒收测试\",\"idempotencyKey\":\"verify-full-1797928884617\",\"status\":\"claimed\",\"createdAtTick\":0}}"
     },
     {
       "name": "满包：领取只入账一次",
@@ -168,7 +163,7 @@
     {
       "name": "故障降级：超时回退且流程不卡死",
       "ok": true,
-      "detail": "elapsedMs=3219"
+      "detail": "elapsedMs=3221"
     },
     {
       "name": "长循环：连续 30 回合移动后 DB 与快照一致",
@@ -309,24 +304,249 @@
       "detail": "delta=1"
     },
     {
-      "name": "源目录：git status 与测试前一致",
+      "name": "世界引擎：志向按角色保存",
       "ok": true,
-      "detail": "beforeLen=104698 afterLen=104698"
+      "detail": ""
     },
     {
-      "name": "源目录：server/src 内容哈希未变",
+      "name": "世界引擎：事件槽与冷却，强制旧池概率为一时仍只挂起 V2",
       "ok": true,
-      "detail": "941 files"
+      "detail": "3,8,13,18"
     },
     {
-      "name": "全部验收项通过",
+      "name": "世界引擎：志向进入裁剪快照，排除休眠属性",
       "ok": true,
-      "detail": "通过 68 项"
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：V2 专用提案预算和提示词",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：四次结算不重放，重置调度器后修仙纪仍在",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：拒绝休眠检定、伪造 ID 和资源数量",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：可见官道变化可作为真实前因",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：只交付裁剪后的来源摘要",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：按玩家去重，不删除共享机会",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：来源失效释放断点，不发奖",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：过期、异地、私有与缺失证据均降为独立奇遇",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：慢提案期间手动与托管互斥，移动后丢弃响应",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：旧卡或缺失 ID 不可操作新卡",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：失败显式回退作者池，不额外消耗精力",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：超时且当地无候选，消耗槽并继续托管",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：无 Provider 不会卡在满槽",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：有交情的旧识来信，拆信前不显示正文",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：他人不能拆信",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：拆信后可回看，内容呼应志向，旧识不重复寄信",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：陌生人不会给新角色寄信",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：新角色通过交谈、离开、歇息收到首封信",
+      "ok": true,
+      "detail": "[true,true,true,\"w\",\"zhenzhong\",\"jiushi\",1,1]"
+    },
+    {
+      "name": "世界引擎：重开临时库保留角色志向、进度、冷却和未拆信",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：重逢只记一次，改志向后仍引用原信",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：原型、身份、效果目标、组合、链期限、文本和未知键严格校验",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：十类事件均经提案、挂起、结算产生独立事实",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：成功援手留下本人可追溯的线索，临时人物不注册进世界",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：绕行不留下救人事实",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：真实检定失败仅付尝试成本，不开链或发奖",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：异地保留原链，禁止覆盖",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：回药铺续查时不知情的药师不能替采药客报恩",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：知情证据属于本人时允许在场药师回应，不传原始记忆",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：续接沿用原链编号并绑定新事实",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：第三步强制收束，个人线索仍可查询",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：到期当刻旧卡失效且不发奖，线索自动过期",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：末尾写入失败回滚交情、物品、灵石、待领和回执，原卡可重试",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：交情单步限幅、满包转待领、逐效果幂等且不重复发奖",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：威胁导致交恶，限时状态可读档，伤害不直接致死",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：注册野物开启真实手动战斗并暂停托管",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：真实 NPC 离场后不能结算交情",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：死亡后旧提案立即失效",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：无地点关系机会只对本人及在场熟人有效",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：知识机会必须匹配可披露来源，禁止传递他人私事",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：多个候选只取重要度最高的一条",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：在办委托占用的机会不二次提案",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：只对公开且有规则回执的本地势力变化提案",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：冲突结束后不能重开或领取旧卡奖励",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：零冷却与旧文本、引擎、AI 总开关组合",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "验收中断",
+      "ok": false,
+      "detail": "源目录：只读清单和索引与测试前一致: files=685183 changed=1 .code-graph/*.db-wal"
     }
   ],
   "source": {
     "filesBefore": 941,
     "digestBefore": "e5ab0bb84840ff6abd1c7bf762cb6ec09d67290fc351febd863dabc3249bf808",
-    "mockCalls": 21
+    "mockCalls": 22
   }
 }

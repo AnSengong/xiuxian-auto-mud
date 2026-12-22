@@ -10,6 +10,7 @@ let ai: Rec = {};
 let logs: LogEntry[] = [];
 const seenLogKeys = new Set<string>();
 let modalOpen = false;
+let readingEntry = '';
 let busy = false;
 let busyText = '处理中…';
 let toastMsg = '';
@@ -105,6 +106,14 @@ function appendOutcomeEvents(data: Rec): void {
   if (!data.ok && data.error) pushLog('summary', '规则拒绝', '操作未成：' + str(data.error), `rej:${Date.now()}:${logs.length}`);
 }
 
+function eventTypeLabel(t: string): string {
+  const map: Record<string, string> = {
+    ambush: '伏击', discovery: '探索', social: '交涉', trade: '交易', trial: '试炼',
+    hazard: '险境', mystery: '异闻', bounty: '悬赏', omen: '预兆', chance: '机缘'
+  };
+  return map[t] ?? '';
+}
+
 const handlers: Record<string, (el: HTMLElement) => void> = {
   'host-start': () => { void withBusy(async () => {
     const r = await api.hostStart({ strategy: str(rec(status.config).strategy, 'travel'), intervalMs: num(rec(status.config).intervalMs, 1500), verbosity: str(rec(status.config).verbosity, 'brief') });
@@ -139,12 +148,37 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     else { pathDirty = false; showToast('托管路线已更新'); }
   }); },
   'free-choice': (el) => { const choiceId = el.dataset.choice ?? ''; void withBusy(async () => {
-    const r = await api.freeResolve(choiceId); const d = rec(r.data);
-    if (!r.ok || !d.ok) { showToast('结算失败：' + (str(d.error) || r.error || 'unknown'), true); return; }
-    if (str(d.ruleText)) pushLog('fact', '规则事实', str(d.ruleText), `fr-rule:${Date.now()}:${logs.length}`);
-    if (str(d.narration)) pushLog(bool(d.aiUsed) ? 'ai' : 'fact', bool(d.aiUsed) ? 'AI 演绎' : '规则事实', str(d.narration), `fr-narr:${Date.now()}:${logs.length}`);
+    const r = await api.freeResolve(choiceId, el.dataset.event || undefined); const d = rec(r.data);
+    if (!r.ok || !d.ok) {
+      const msg = d.error === 'stale_context' ? '人事已变，这桩机缘已散，未结算。' : '结算失败：' + (str(d.error) || r.error || 'unknown');
+      if (d.error === 'stale_context') pushLog('summary', '机缘失效', msg, `fr-stale:${Date.now()}:${logs.length}`);
+      showToast(msg, true);
+      return;
+    }
+    const ruleText = str(d.ruleText);
+    if (ruleText) {
+      pushLog('fact', '规则事实', ruleText, `fr-rule:${Date.now()}:${logs.length}`);
+      const tag = ruleText.includes('留下线索「') ? (ruleText.includes('续查「') ? '因缘延续' : '线索取得')
+        : ruleText.includes('到此为止') ? '因缘了结' : '';
+      if (tag) pushLog('summary', tag, ruleText.split('；').slice(-1)[0] ?? '', `fr-chain:${Date.now()}:${logs.length}`);
+    }
+    if (bool(d.aiUsed) && str(d.narration)) pushLog('ai', 'AI 演绎', str(d.narration), `fr-narr:${Date.now()}:${logs.length}`);
   }, 'AI 推演中…'); },
-  'free-discard': () => { void withBusy(async () => { await api.freeDiscard(); pushLog('summary', '托管', '已放弃本次奇遇提案。'); }); },
+  'free-discard': (el) => { void withBusy(async () => {
+    const r=await api.freeDiscard(el.dataset.event || undefined);
+    if (rec(r.data).ok) pushLog('summary','托管','已放弃本次奇遇提案。');
+    else showToast('这张奇遇已过期，请查看当前决策。',true);
+  }); },
+  'read-entry': el => {
+    const id = el.dataset.id ?? '';
+    if (readingEntry === id) { readingEntry=''; render(); return; }
+    if (el.dataset.sealed !== 'yes') { readingEntry=id; render(); return; }
+    void withBusy(async () => {
+      const r = await api.openLetter(id);
+      if (rec(r.data).ok) readingEntry=id;
+      else showToast('这封信已不在行囊中。',true);
+    },'正在拆信…');
+  },
   'claim': (el) => { const id = Number(el.dataset.id); void withBusy(async () => {
     const r = await api.pendingClaim(id); const d = rec(r.data);
     if (!r.ok || !d.ok) showToast('领取失败：' + (str(d.error) || r.error || 'unknown'), true);
@@ -154,6 +188,18 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     const r = await api.pendingDiscard(id); if (!r.ok) showToast('放弃失败：' + (r.error ?? ''), true);
     else pushLog('summary', '待领确认', `已放弃待领物品 #${id}。`, `discard:${id}:${Date.now()}`);
   }); },
+  'inquire': el => {
+    void withBusy(async()=>{
+      const r=await api.action({type:'talk',id:el.dataset.id,name:el.dataset.name});
+      appendOutcomeEvents(rec(r.data));
+    },'正在打听…');
+  },
+  'greet': el => { const id=el.dataset.id;
+    if (id) void withBusy(async () => {
+      const r=await api.action({ type:'talk',id });
+      appendOutcomeEvents(rec(r.data));
+    },'交谈中…');
+  },
   'quick': (el) => { const i = Number(el.dataset.index); const snap = rec(status.snapshot); const q = rec(arr(snap.quick)[i]); const action = rec(q.action);
     if (!Object.keys(action).length) return;
     void withBusy(async () => { const r = await api.action(action); const d = rec(r.data); appendOutcomeEvents(d); }); },
@@ -209,7 +255,7 @@ function renderLeft(snap: Rec, player: Rec, host: Rec): string {
   const pendingHtml = pendingRewards.length
     ? pendingRewards.map(r => `<div class="item-row"><span>${esc(str(r.itemName))} ×${num(r.quantity)}<br><span class="small muted">${esc(str(r.reason))}</span></span><span><button class="btn small good" data-act="claim" data-id="${num(r.id)}">领取</button> <button class="btn small" data-act="discard" data-id="${num(r.id)}">放弃</button></span></div>`).join('')
     : '<div class="muted">无待领物</div>';
-  const offers = rec(rec(host.offers).questOffers);
+  const offers = rec(host.offers).questOffers;
   const quests = arr(player.quests).map(rec);
   const tasksHtml = (arr(offers).length || quests.length)
     ? arr(offers).map(q => { const o = rec(q); return `<div class="item-row"><span>待接委托：${esc(str(o.premise).slice(0, 28))}</span><span><button class="btn small good" data-act="quest-accept" data-id="${esc(str(o.id))}">接下</button> <button class="btn small" data-act="quest-decline" data-id="${esc(str(o.id))}">婉拒</button></span></div>`; }).join('')
@@ -240,6 +286,43 @@ function renderLeft(snap: Rec, player: Rec, host: Rec): string {
   </aside>`;
 }
 
+function renderLife(engine:Rec):string {
+  const entries=arr(engine.chronicle).map(rec);
+  const chain=rec(engine.activeChain);
+  const clues=arr(engine.clues).map(rec);
+  const inquiry=rec(chain.inquiry);
+  const options=Object.entries(rec(engine.aspirations));
+  if (!engine.aspirations && !entries.length) return '';
+  const gauge=num(engine.gauge), threshold=num(engine.gaugeThreshold), wait=num(engine.cooldownSteps);
+  return `<section class="life">
+    <div class="section-title">此生所求</div>
+    <select aria-label="修仙志向" data-cfg="aspiration">${options.map(([key,label])=>
+      `<option value="${esc(key)}" ${engine.aspiration===key?'selected':''}>${esc(str(label))}</option>`).join('')}</select>
+    <div class="small muted">志向影响来信和奇遇题材，托管目标决定行动。</div>
+    <div class="section-title">世界事件引擎</div>
+    <div class="kv"><span class="k">引擎状态</span><span class="${bool(engine.enabled) ? 'ok' : 'muted'}">${bool(engine.enabled) ? '已启用' : '旧模式'}</span></div>
+    ${engine.enabled ? `
+    <div class="kv"><span>世间机缘</span><span>${wait?'休整 '+wait+' 步':gauge>=threshold?'下一步探寻机缘':gauge+' / '+threshold}</span></div>
+    <div class="bar"><i style="width:${pct(gauge,threshold)}%"></i></div>
+    <div class="kv"><span class="k">旧池兜底</span><span class="small">${bool(engine.legacyFallbackAvailable) ? '此地可用' : '此地无候选'}</span></div>` : ''}
+    ${arr(engine.recentEventTypes).length ? `<div class="chips">${arr(engine.recentEventTypes).slice(0, 6).map(t => `<span class="chip world">${esc(eventTypeLabel(str(t)) || str(t))}</span>`).join('')}</div>` : ''}
+    ${chain.title?`<div class="section-title">未了因缘 · ${esc(str(chain.title))}</div>
+    <div class="small">已历 ${num(chain.step)} / 3 · ${esc(str(chain.hint))}</div>
+    <div class="small muted">续查地点 · ${esc(arr(chain.destinations).join(' 或 '))} · 第 ${num(chain.expire_tick)} 刻前</div>`:''}
+    ${inquiry.id?`<button class="btn small" data-act="inquire" data-id="${esc(str(inquiry.id))}" data-name="${esc(str(inquiry.name))}">向药师打听采药客</button>`:''}
+    ${clues.length?'<div class="section-title">手中线索</div>'+clues.map(c=>`<div class="small">${esc(str(c.title))} · ${esc(str(c.hint))} · 第 ${num(c.expiresAt)} 刻前</div>`).join(''):''}
+    <div class="section-title">修仙纪 · 尺素</div>
+    ${entries.length ? `<div class="life-list">${entries.map(e=>{
+      const sealed=e.kind==='letter' && !num(e.opened);
+      const selected=readingEntry===e.id;
+      return `<button class="life-row ${sealed?'sealed':''}" data-act="read-entry" data-id="${esc(str(e.id))}" data-sealed="${sealed?'yes':'no'}" aria-expanded="${selected}">
+        <small>第 ${num(e.day)} 日 · ${sealed?'未拆':e.kind==='letter'?'书信':e.event_type==='reunion'?'重逢':'抉择'}</small>
+        <strong>${esc(str(e.title))}</strong></button>
+        ${selected && !sealed ? `<article class="letter">${esc(str(e.body))}</article>` : ''}`;
+    }).join('')}</div>` : '<p class="small muted">拍板后的经历会记在这里。与人结交后，异地歇息或静修时可能收到故人来信。</p>'}
+  </section>`;
+}
+
 function renderRight(host: Rec, ai: Rec): string {
   const cfg = rec(host.config);
   const slots = rec(ai.slots);
@@ -252,6 +335,7 @@ function renderRight(host: Rec, ai: Rec): string {
     return `<div class="item-row"><span>${label}</span><span class="small ${configured ? 'ok' : 'muted'}">${esc(str(s.model, '未配置'))}${configured ? '' : '（回落）'}</span></div>`;
   };
   return `<aside class="panel sidebar">
+    ${renderLife(rec(host.worldEngine))}
     <div class="section-title">托管状态</div>
     <div class="kv"><span class="k">状态</span><span>${stateLabel}</span></div>
     <div class="kv"><span class="k">步数</span><span>${num(host.steps)}</span></div>
@@ -292,15 +376,37 @@ function renderDock(snap: Rec, host: Rec): string {
   const pendingFree = rec(host.pendingFree);
   if (Object.keys(pendingFree).length) {
     const choices = arr(pendingFree.choices).map(rec);
-    cards.push(`<div class="dock-card"><h4>随机奇遇提案：${esc(str(pendingFree.title))}</h4><p>${esc(str(pendingFree.narrative))}</p>
+    const source=rec(pendingFree.source);
+    const label=source.mode==='chain'?'旧事再起':source.mode==='opportunity'?'当地变故':source.mode==='ambient'?'偶然相遇':'随机奇遇';
+    const typeLabel = eventTypeLabel(str(pendingFree.event_type));
+    const people = arr(pendingFree.involvedPeople).map(x => str(x)).filter(Boolean);
+    const toneMap: Record<string, string> = { cold: '清冷', eerie: '诡谲', warm: '温煦', tense: '紧绷', strange: '奇异', grand: '阔大' };
+    const toneLabel = toneMap[str(pendingFree.tone)] ?? '';
+    const eventId=esc(str(pendingFree.event_id));
+    cards.push(`<div class="dock-card">
+      <div class="chips" style="margin-bottom:4px">
+        <span class="chip world">${bool(pendingFree.schema_version === 2) ? 'AI 世界事件' : 'AI 提案'}</span>
+        ${typeLabel ? `<span class="chip">${esc(typeLabel)}</span>` : ''}
+        ${toneLabel ? `<span class="chip">${esc(toneLabel)}</span>` : ''}
+        <span class="chip host">${label}</span>
+      </div>
+      <h4>${esc(str(pendingFree.title))}</h4>
+      ${source.summary?`<div class="muted small">缘由 · ${esc(str(source.summary))}</div>`:''}
+      ${people.length?`<div class="muted small">涉事人物 · ${esc(people.join('、'))}</div>`:''}
+      <p>${esc(str(pendingFree.narrative))}</p>
       <div class="choice-grid">${choices.map(c => {
         const chk = c.check_req === null || c.check_req === undefined ? '无检定' : `检定 ${esc(str(rec(c.check_req).attr))} DC ${num(rec(c.check_req).dc)}`;
-        const mag = rec(c.outcome); const magLabel = mag.magnitude === 'small' ? '小' : mag.magnitude === 'medium' ? '中' : '大';
-        return `<button class="choice" data-act="free-choice" data-choice="${esc(str(c.id))}">
+        const effects = (Array.isArray(c.effects)?c.effects:[c.outcome]).map(rec).map(mag=>{ 
+          const names:Record<string,string>={cult_gain:'修为',stones_gain:'灵石',mp_cost:'耗灵力',hp_damage:'受伤',item_roll:'寻物',
+            rumor_add:'公开口信',retreat:'退避',status_add:str(mag.target),relation_delta:c.intent_tag==='threaten'?'交恶':'结交',
+            trigger_battle:'交战',clue_add:'记下线索',start_chain:'追查后续'};
+          return esc(names[str(mag.type)]??'未知')+(['retreat','trigger_battle','start_chain','clue_add','rumor_add'].includes(str(mag.type))?'':'（'+(mag.magnitude==='small'?'小':mag.magnitude==='medium'?'中':'大')+'）');
+        }).join('、');
+        return `<button class="choice" data-act="free-choice" data-event="${eventId}" data-choice="${esc(str(c.id))}">
           <span class="label">${esc(str(c.id))} · ${esc(str(c.label))}</span>
-          <span class="hint">风险 ${esc(str(c.risk_level))} · ${esc(str(c.cost_hint))} · ${chk} · ${esc(str(mag.type))}(${magLabel})</span></button>`;
+          <span class="hint">风险 ${({low:'低',medium:'中',high:'高'} as Record<string,string>)[str(c.risk_level)]??'未知'} · ${esc(str(c.cost_hint))} · ${chk} · ${effects}</span></button>`;
       }).join('')}</div>
-      <div style="margin-top:8px"><button class="btn small" data-act="free-discard">先不理会（放弃提案）</button></div>
+      <div style="margin-top:8px"><button class="btn small" data-act="free-discard" data-event="${eventId}">先不理会（放弃提案）</button></div>
     </div>`);
   }
   const pendingRewards = arr(host.pendingRewards).map(rec);
@@ -337,9 +443,12 @@ function renderDock(snap: Rec, host: Rec): string {
   const dirName: Record<string, string> = { n: '北', s: '南', e: '东', w: '西' };
   const quick = arr(snap.quick).map(rec);
   const quickHtml = quick.slice(0, 10).map((q, i) => `<button class="btn small" data-act="quick" data-index="${i}" title="${esc(str(q.hint))}">${esc(str(q.label))}</button>`).join('');
+  const greetings = arr(snap.npcs).map(rec).filter(n=>!n.restLabel).map(n=>
+    `<button class="btn small" data-act="greet" data-id="${esc(str(n.id))}">${esc(str(n.name))}</button>`).join('');
   const exitHtml = exits.map(([dir, dest]) => `<button class="btn small" data-act="exit" data-dir="${dir}">${dirName[dir] ?? dir}行 · ${esc(dest)}</button>`).join('');
   return `<section class="dock">
     ${cards.join('')}
+    ${!cards.length && greetings ? `<div class="quick-row"><span class="muted small">交谈：</span>${greetings}</div>` : ''}
     <div class="quick-row"><span class="muted small">行事：</span>${quickHtml || '<span class="muted small">暂无可用动作</span>'}</div>
     <div class="exit-row"><span class="muted small">去处：</span>${exitHtml || '<span class="muted small">此地无出口</span>'}</div>
   </section>`;
@@ -377,6 +486,8 @@ function renderModal(): string {
 }
 
 function render(): void {
+  const panes = '.sidebar, .life-list';
+  const scroll = Array.from(app.querySelectorAll(panes), el=>el.scrollTop);
   const snap = rec(status.snapshot);
   const player = rec(snap.player);
   const here = rec(snap.here);
@@ -431,6 +542,7 @@ function render(): void {
     ${renderModal()}
     ${toastMsg ? `<div class="toast ${toastBad ? 'bad' : ''}">${esc(toastMsg)}</div>` : ''}
   `;
+  app.querySelectorAll(panes).forEach((el,i)=>{ el.scrollTop=scroll[i] ?? 0; });
   const nav = document.getElementById('narrative');
   if (nav) nav.scrollTop = nav.scrollHeight;
 }
@@ -473,6 +585,6 @@ document.addEventListener('input', (ev) => {
 async function boot(): Promise<void> {
   await ensureLogin();
   await refresh();
-  setInterval(() => { if (!busy && !modalOpen) void refresh(); }, 2600);
+  setInterval(() => { if (!busy && !modalOpen && document.activeElement?.tagName !== 'SELECT') void refresh(); }, 2600);
 }
 void boot();

@@ -1,3 +1,4 @@
+import { LEGACY_STORY_TEXT_ENABLED as storyEnabled } from '../shared/config.ts';
 /** T-216：封材旧案的私人叙事。只写故事标记，不改任务、结算或随机流。 */
 import type { Player, GameState, GameEvent } from './types.ts';
 import { rootOf } from './store.ts';
@@ -47,6 +48,7 @@ const FAREWELL: Readonly<Record<string, string>> = {
   chenyaoshi: '“山上的丹，比我这儿的好。可别忘了怎么认草。”', xuanqingzi: '“上去了，替贫道看看，那山门还是不是当年那个样。”'
 };
 export function firstChapterGreeting(p: Player, npc: string, seen: number): string | null {
+  if (!storyEnabled) return null;
   if (npc === 'wangzhanggui' && seen === 1 && !p.flags.chapter1?.caseReported) return FIRST_WANG[p.origin]?.(p) ?? null;
   if (npc === 'zhaotieshan' && seen === 1 && p.origin === 'escort') return '“镖局那几个，都在我这儿打过刀。出了镇，先学会活着回来。”';
   return null;
@@ -106,7 +108,7 @@ export function noteEncounterStory(p: Player, id: string, choice: number, events
   if (id === 'enc_old_hunter' && choice === 2) key = 'tookBow';
   if (id === 'enc_herb_patch' && choice === 0) key = 'drankWater';
   if (key) p.flags.chapter1 = { ...p.flags.chapter1, [key]: true };
-  if (id === 'enc_pomeao_elder' && choice === 0) {
+  if (storyEnabled && id === 'enc_pomeao_elder' && choice === 0) {
     const line = events.findLast(e => e.actor === p.id && e.memo && e.t === 'sys');
     if (line) line.text += '老人敲膝的手停了一下：“这庙底下，压着东西。你别在这儿久留。”' + (p.origin === 'castout' ? '“你身上，有破观的香灰味。”' : '');
   }
@@ -118,7 +120,7 @@ export function shadowScene(state: GameState, events: GameEvent[], deep: boolean
   const line = events.findLast(e => e.actor === p.id && e.audience === 'self' && e.t === 'sys');
   if (!line) return;
   p.flags.chapter1 = { ...p.flags.chapter1, shadowSeen: count + 1 };
-  line.text += '\n' + (count === 0 ? '你忽然觉得，林子里有什么在看你。回头，什么都没有。风停了。' : '这一回你看见了——不是影子，是一片没有光的地方。空气里那些青色的光点，都绕着它走。');
+  if (storyEnabled) line.text += '\n' + (count === 0 ? '你忽然觉得，林子里有什么在看你。回头，什么都没有。风停了。' : '这一回你看见了——不是影子，是一片没有光的地方。空气里那些青色的光点，都绕着它走。');
 }
 
 /** 一个场景一个屏幕段落。权威事件、凭据与奖励全部保留，只把其余行分流进手记。 */
@@ -133,6 +135,7 @@ export function collapseChapterScene(p: Player, events: GameEvent[]): void {
 }
 
 export function commissionStoryPrefix(p: Player, location: string): string {
+  if (!storyEnabled) return '';
   return commissionBaseText(p, location) + bridgeCommissionNote(p, location);
 }
 function commissionBaseText(p: Player, location: string): string {

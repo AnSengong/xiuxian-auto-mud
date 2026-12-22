@@ -1,3 +1,13 @@
+import { settleWorldChoice } from './world-event-settlement.ts';
+import { limitsFor, WORLD_EFFECTS } from './world-event-options.ts';
+import { ALLOWED_EVENT_STATUS_IDS, EVENT_ARCHETYPES, eventCast } from '../domain/data/event-archetypes.ts';
+import { activeStatuses } from '../domain/status.ts';
+import { relationOf, relationBand } from '../domain/relations.ts';
+import { isNpcAliveAt } from '../domain/personality.ts';
+import { chainView, knowsChain } from './llm-world-engine.ts';
+import { randomUUID } from 'node:crypto';
+import { ASPIRATIONS, progressOf, recentDecisions } from '../db/repositories/llm-world-state-repo.ts';
+import { otherBreakpoint, publicSource, selectSource, spendSlot, stillValid, type EventSource } from './llm-world-engine.ts';
 /**
  * 大模型主力随机奇遇（独立项目新增）。
  *
@@ -13,17 +23,18 @@ import { getDb, transaction } from '../db/driver.ts';
 import { loadPlayerById, savePlayer } from '../db/repositories/player-repo.ts';
 import { appendEventsWithIds } from '../db/repositories/event-repo.ts';
 import { world } from './runtime.ts';
-import { ITEMS, LOCATIONS } from '../domain/world-data.ts';
+import { ITEMS, LOCATIONS, NPCS } from '../domain/world-data.ts';
+import { displayNameOf } from '../domain/acquaintance.ts';
 import { npcDefOf } from '../domain/npc-registry.ts';
 import { playerStageName } from '../domain/cultivation/player-stage.ts';
 import { gainCult } from '../domain/store.ts';
 import { addToBag } from './reward-service.ts';
 import { checkAttr, CHECK_ATTRS, type CheckAttr, type CheckResult } from '../domain/check.ts';
 import { requestAi, takeStructured } from './ai-gateway.ts';
-import { aiBudget } from './ai-gateway.ts';
-import { guardPolishedText } from './presenter.ts';
+import { aiBudget, isAiEnabled } from './ai-gateway.ts';
+import { guardPolishedText, chineseNumbersIn } from './presenter.ts';
 import { structuredOfResult } from './cognition-runner.ts';
-import { AI_TIMEOUT_MS } from '../shared/config.ts';
+import { AI_TIMEOUT_MS, LLM_WORLD_ENGINE_ENABLED as engine } from '../shared/config.ts';
 import type { Player } from '../domain/types.ts';
 
 export const FREE_CATEGORIES = ['env_hazard', 'ruin', 'npc_meet', 'opportunity', 'loot', 'ambush'] as const;
@@ -54,7 +65,9 @@ export interface FreeEncounterProposal {
   choices: FreeEncounterChoice[];
 }
 export interface PendingFreeEncounter {
-  proposal: FreeEncounterProposal;
+  proposal: Proposal;
+  event_id?: string;
+  source?: ReturnType<typeof publicSource>;
   createdTick: number;
 }
 export interface FreeResolveResult {
@@ -67,6 +80,7 @@ export interface FreeResolveResult {
   factEventId?: number;
   check?: CheckResult | null;
   choiceId?: string;
+  event_id?: string;
   applied?: { stones?: number; cult?: number; mp?: number; hp?: number; item?: string; pending?: boolean; retreat?: boolean; rumor?: boolean };
   aiUsed?: boolean;
 }
@@ -96,7 +110,7 @@ export type FreeProposalInspect =
 function bad(error: string): FreeProposalInspect { return { ok: false, error }; }
 
 /** 严格校验并给出拒绝原因（不写库、不调用模型）。 */
-export function inspectFreeEncounterProposal(raw: unknown, env: { loc: string; aliveNpcIds: ReadonlySet<string> }): FreeProposalInspect {
+function inspectV1(raw: unknown, env: { loc: string; aliveNpcIds: ReadonlySet<string> }): FreeProposalInspect {
   if (!isRecord(raw)) return bad('not_object');
   if (!exactKeys(raw, ['title', 'narrative', 'category', 'involved_npc_ids', 'involved_location_id', 'choices'])) return bad('shape_keys');
   const title = raw['title'], narrative = raw['narrative'], cat = raw['category'];
@@ -151,8 +165,124 @@ export function inspectFreeEncounterProposal(raw: unknown, env: { loc: string; a
   };
 }
 
+export const EVENT_TYPES = ['ambush','discovery','social','trade','trial','hazard','mystery','bounty','omen','chance'] as const;
+const EVENT_INTENTS = [...FREE_INTENTS, 'help','threaten','track','bargain'] as const;
+const ROLES = ['witness','target','companion','rival','source'] as const;
+const TONES = ['cold','eerie','warm','tense','strange','grand'] as const;
+
+export type WorldEffect={type:typeof WORLD_EFFECTS[number]; magnitude:FreeMagnitude; target?:string};
+export interface WorldProposal {
+  category?:FreeCategory;
+  schema_version: 2;
+  event_type: typeof EVENT_TYPES[number];
+  title: string;
+  narrative: string;
+  tone: typeof TONES[number];
+  involved_location_id: string;
+  involved_npcs: Array<({kind:'npc';id:string}|{kind:'archetype';archetype_id:string;name?:string}) & {role:typeof ROLES[number]}>;
+  choices: Array<Omit<FreeEncounterChoice,'intent_tag'|'outcome'> & {
+    intent_tag: typeof EVENT_INTENTS[number];
+    effects: WorldEffect[];
+    chain_next?:{chain_title:string; hint:string; ttl_ticks?:number};
+  }>;
+}
+type Proposal = FreeEncounterProposal | WorldProposal;
+type InspectEnv = { loc:string; aliveNpcIds:ReadonlySet<string>; limits?:ReturnType<typeof limitsFor>; names?:string[] };
+const invalidProse = (s:string) => /[0-9０-９]|系统|玩家|概率|奖励|面板|好感度|存档|读档|冷却|刷新|必定成功|必然成功|已经击杀|已获赠|当场斩杀|内耗|情绪价值|原生家庭|边界感|心理创伤|治愈自己|不是.{0,15}而是/.test(s)
+  || chineseNumbersIn(s).size > 0 || !plainNameRisk(s);
+
+export function inspectFreeEncounterProposal(raw: unknown, env: InspectEnv):
+  {ok:true; proposal:Proposal} | {ok:false; error:string} {
+  if (!isRecord(raw) || !Object.hasOwn(raw,'schema_version')) return inspectV1(raw,env);
+  const reject = (error:string) => ({ok:false as const,error});
+  if (raw.schema_version !== 2) return reject('schema_version');
+  const optionalCategory=Object.hasOwn(raw,'category');
+  if(optionalCategory && !FREE_CATEGORIES.some(x=>x===raw.category)) return reject('category_invalid');
+  if (!exactKeys(raw,[...(optionalCategory?['category']:[]),'schema_version','event_type','title','narrative','tone','involved_location_id','involved_npcs','choices']))
+    return reject('shape_keys');
+  if (!EVENT_TYPES.some(x=>x===raw.event_type)) return reject('event_type');
+  if (!TONES.some(x=>x===raw.tone)) return reject('tone');
+  if (typeof raw.title!=='string' || invalidProse(raw.title)) return reject('title_invalid');
+  if (typeof raw.narrative!=='string' || raw.narrative.trim().length<100 || raw.narrative.length>220 ||
+    invalidProse(raw.narrative)) return reject('narrative_invalid');
+  if (!Array.isArray(raw.involved_npcs) || raw.involved_npcs.length>4) return reject('npc_list_invalid');
+  if(!Object.hasOwn(LOCATIONS,env.loc) || raw.involved_location_id!==env.loc) return reject('location_not_current');
+  const ids:string[]=[], cast=new Set<string>(), names=new Set<string>();
+  const prose=[raw.title,raw.narrative];
+  const allowedCast=env.limits?.cast??eventCast(env.loc,LOCATIONS[env.loc]!.tag,0);
+  for(const n of raw.involved_npcs) {
+    if(!isRecord(n) || !ROLES.some(x=>x===n.role)) return reject('npc_shape');
+    if(n.kind==='npc' && exactKeys(n,['kind','id','role']) && typeof n.id==='string') {
+      ids.push(n.id);
+    } else if(n.kind==='archetype' && exactKeys(n,['kind','archetype_id','role',...(Object.hasOwn(n,'name')?['name']:[])])) {
+      const a=allowedCast.find(a=>a.id===n.archetype_id);
+      if(!a || cast.has(a.id)) return reject('archetype_invalid');
+      const pool:readonly string[]=env.limits?.names[a.id]??a.names;
+      if(n.name!==undefined && (typeof n.name!=='string' || !pool.includes(n.name))) return reject('archetype_name');
+      if(typeof n.name==='string') names.add(n.name);
+      cast.add(a.id);
+    } else return reject('npc_shape');
+  }
+  if(!Array.isArray(raw.choices) || raw.choices.length<2 || raw.choices.length>4) return reject('choices_count');
+  const choices=[], signatures=new Set<string>();
+  for(const c of raw.choices) {
+    if(!isRecord(c) || !exactKeys(c,['id','label','intent_tag','risk_level','cost_hint','check_req','effects',
+      ...(Object.hasOwn(c,'chain_next')?['chain_next']:[])])) return reject('choice_keys');
+    if(!EVENT_INTENTS.some(x=>x===c.intent_tag)) return reject('intent_invalid');
+    if(typeof c.label!=='string' || c.label.length>24 || typeof c.cost_hint!=='string') return reject('choice_text');
+    prose.push(c.label,c.cost_hint);
+    if(isRecord(c.check_req) && c.check_req.attr==='soul_strength') return reject('check_attr_invalid');
+    if(!Array.isArray(c.effects) || c.effects.length<1 || c.effects.length>3) return reject('effect_count');
+    const types=new Set<string>();
+    for(const e of c.effects) {
+      if(!isRecord(e) || typeof e.type!=='string' || !(env.limits?.effects??WORLD_EFFECTS).some(t=>t===e.type))
+        return reject('effect_type');
+      if(types.has(e.type)) return reject('duplicate_effect');
+      types.add(e.type);
+      const targeted=['status_add','relation_delta','trigger_battle'].includes(e.type);
+      if(!exactKeys(e,targeted?['type','magnitude','target']:['type','magnitude'])) return reject('effect_keys');
+      if(!FREE_MAGNITUDES.some(m=>m===e.magnitude)) return reject('magnitude_invalid');
+      if(targeted && typeof e.target!=='string') return reject('target_invalid');
+      if(e.type==='status_add' && !ALLOWED_EVENT_STATUS_IDS.some(x=>x===e.target)) return reject('status_invalid');
+      if(e.type==='relation_delta' && !ids.some(x=>x===e.target)) return reject('relation_target');
+      if(e.type==='trigger_battle' && !env.limits?.beasts.some(x=>x===e.target)) return reject('battle_target');
+    }
+    if(types.has('retreat') && types.size!==1) return reject('retreat_exclusive');
+    if(types.has('trigger_battle') && [...types].some(t=>!['mp_cost','hp_damage','trigger_battle'].includes(t))) return reject('battle_unsettled');
+    if(types.has('start_chain')!==Object.hasOwn(c,'chain_next')) return reject('chain_required');
+    if(types.has('start_chain')) {
+      const next=c.chain_next;
+      if(!isRecord(next) || !exactKeys(next,['chain_title','hint',...(Object.hasOwn(next,'ttl_ticks')?['ttl_ticks']:[])]))
+        return reject('chain_keys');
+      if(typeof next.chain_title!=='string' || !next.chain_title.trim() || next.chain_title.length>30 ||
+         typeof next.hint!=='string' || !next.hint.trim() || next.hint.length>40) return reject('chain_text');
+      if(Object.hasOwn(next,'ttl_ticks') && (typeof next.ttl_ticks!=='number' || !Number.isInteger(next.ttl_ticks) ||
+        next.ttl_ticks<30 || next.ttl_ticks>200)) return reject('chain_ttl');
+      prose.push(next.chain_title,next.hint);
+    }
+    signatures.add([...types].sort().join('|'));
+    // 仅复用 V1 对地点、真实角色、选项编号与检定的校验。效果已逐项按 V2 验过。
+    choices.push({id:c.id,label:c.label,cost_hint:c.cost_hint,risk_level:c.risk_level,check_req:c.check_req,
+      intent_tag:'observe',outcome:{type:'retreat',magnitude:'small'}});
+  }
+  if(prose.some(invalidProse)) return reject('prose_invalid');
+  const text=prose.join('\n');
+  if(EVENT_ARCHETYPES.some(a=>a.names.some(n=>!names.has(n) && text.includes(n))) ||
+    Object.entries(NPCS).some(([id,n])=>n.name.length>1 && text.includes(n.name) && (!ids.includes(id) ||
+      (env.names && !env.names.includes(n.name))))) return reject('unlisted_name');
+  const checked=inspectV1({title:raw.title,narrative:raw.narrative,category:'opportunity',
+    involved_location_id:raw.involved_location_id,involved_npc_ids:ids,choices},env);
+  if(!checked.ok) return checked;
+  if(signatures.size<2) return reject('choices_too_similar');
+  return {ok:true,proposal:raw as unknown as WorldProposal};
+}
+
+function peopleOf(proposal:Proposal):string[] {
+  return 'schema_version' in proposal ? proposal.involved_npcs.flatMap(n=>n.kind==='npc'?[n.id]:[]) : proposal.involved_npc_ids;
+}
+
 /** 严格校验模型提案；任何未注册 id/属性/效果或形状不合法都返回 null（调用方回退固定池）。 */
-export function validateFreeEncounterProposal(raw: unknown, env: { loc: string; aliveNpcIds: ReadonlySet<string> }): FreeEncounterProposal | null {
+export function validateFreeEncounterProposal(raw: unknown, env: { loc: string; aliveNpcIds: ReadonlySet<string> }): Proposal | null {
   const r = inspectFreeEncounterProposal(raw, env);
   return r.ok ? r.proposal : null;
 }
@@ -161,9 +291,9 @@ function aliveNpcsAt(p: Player): Array<{ id: string; name: string }> {
   const w = world();
   const out: Array<{ id: string; name: string }> = [];
   for (const [id, st] of Object.entries(w.npc)) {
-    if (st.loc !== p.loc || st.departed === true || st.lifeStatus === 'dead' || st.lifeStatus === 'missing') continue;
+    if (st.loc !== p.loc || st.departed === true || !isNpcAliveAt(w,id,p.loc)) continue;
     const def = npcDefOf(w, id);
-    out.push({ id, name: def?.name ?? id });
+    if (def) out.push({ id, name: displayNameOf(w,p,id) });
   }
   return out.slice(0, 12);
 }
@@ -186,69 +316,124 @@ function promptSnapshot(p: Player, npcs: Array<{ id: string; name: string }>): s
   });
 }
 
-function pendingRowOf(row: Record<string, unknown>): { proposal: FreeEncounterProposal; createdTick: number; status: string; resultJson?: string } | null {
+type StoredProposal = { event_id?: string; proposal: Proposal; source: EventSource };
+function pendingRowOf(row: Record<string,unknown>) {
   try {
-    const proposal = JSON.parse(String(row['body'])) as FreeEncounterProposal;
-    return {
-      proposal,
-      createdTick: Number(row['created_tick']),
-      status: String(row['status'] ?? 'pending'),
-      ...(typeof row['result_json'] === 'string' ? { resultJson: row['result_json'] } : {})
-    };
-  } catch {
-    return null;
-  }
+    const raw = JSON.parse(String(row.body));
+    const value: StoredProposal = raw.event_id ? raw : {proposal:raw,source:{mode:'ambient'}};
+    return {...value, createdTick:Number(row.created_tick),status:String(row.status)};
+  } catch { return null; }
 }
 
-/** 请求大模型生成受限随机奇遇提案；失败/关闭/非法一律返回 ok:false，由调用方回退固定 21 条奇遇池。 */
-export async function requestFreeProposal(playerId: string): Promise<{ ok: boolean; error?: string; proposal?: FreeEncounterProposal; fallback: 'fixed_pool' }> {
+function worldContext(p:Player,source:EventSource) {
+  const w=world(), state=progressOf(p.id,w.tick);
+  const chain=source.mode==='chain'?state.chain:null;
+  // 追问旧事时，只授权在场且亲历过、或经规则渠道获知此事的人作答。
+  const npcs=aliveNpcsAt(p).filter(n=>!chain || knowsChain(p,n.id,chain)).map(n=>({
+    ...n,...(chain?{evidence:chain.informed?.includes(n.id)?'本人转述，未曾目击':'有知情记录'}:{}),
+    relation:relationBand(relationOf(w.npc[n.id]!,p.id).score)
+  }));
+  const limits=limitsFor(p,state.chain,!!chain,npcs.length,state.clues.length);
+  const env:InspectEnv={loc:p.loc,aliveNpcIds:new Set(npcs.map(n=>n.id)),names:npcs.map(n=>n.name),limits};
+  const recent=recentDecisions(p.id);
+  const view={
+    schema_version:2,player:{loc:p.loc,location_name:LOCATIONS[p.loc]!.name,location_tags:[LOCATIONS[p.loc]!.tag],
+      realm_name:playerStageName(p),aspiration:ASPIRATIONS[state.aspiration],time:{day:w.day,hour:w.hour},
+      recent_statuses:activeStatuses(p,w.tick).map(s=>s.name).slice(-5),
+      recent_event_titles:recent.map(x=>x.title),recent_event_types:recent.map(x=>x.event_type)},
+    source:publicSource(source),present_npcs:npcs,active_chain:chain?chainView(chain):null,
+    clues:state.clues.map(({title,hint})=>({title,hint})),
+    available_archetypes:limits.cast.map(a=>a.id),archetype_labels:Object.fromEntries(limits.cast.map(a=>[a.id,a.label])),
+    name_candidates:limits.names,allowed_event_types:EVENT_TYPES,allowed_effects:limits.effects,
+    allowed_status_ids:ALLOWED_EVENT_STATUS_IDS,beasts_by_region:limits.beasts,items_by_tag:{materials:limits.items},
+    allowed_intents:EVENT_INTENTS,allowed_check_attrs:CHECK_ATTRS.filter(x=>x!=='soul_strength'),
+    allowed_roles:ROLES,allowed_tones:TONES
+  };
+  return {env,view};
+}
+const requesting = new Set<string>();
+export function proposing(id:string):boolean { return requesting.has(id); }
+type Roll = {ok:true;proposal:Proposal;event_id?:string;fallback:'fixed_pool'} |
+  {ok:false;error:string;fallback:'fixed_pool';stale?:boolean};
+
+export async function requestFreeProposal(playerId:string): Promise<Roll> {
+  const fail = (error:string, stale=false):Roll => ({ok:false,error,stale,fallback:'fixed_pool'});
+  if (requesting.has(playerId)) return fail('inflight',true);
   const p = loadPlayerById(playerId);
-  if (!p) return { ok: false, error: 'player_not_found', fallback: 'fixed_pool' };
-  if (!(p.loc in LOCATIONS)) return { ok: false, error: 'bad_location', fallback: 'fixed_pool' };
+  if (!p || !(p.loc in LOCATIONS)) return fail('bad_location',true);
+  const blocked = () => getPendingFreeEncounter(playerId) !== null;
+  if (blocked() || (engine && otherBreakpoint(p))) return fail('pending',true);
+  if (!isAiEnabled()) return fail('ai_disabled');
   const npcs = aliveNpcsAt(p);
-  const snapshot = promptSnapshot(p, npcs);
-  const r = await requestAi({
-    kind: 'free_encounter_proposal',
-    view: { kind: 'free_encounter_proposal', ruleText: snapshot, loc: p.loc },
-    accounting: { playerId: p.id, scope: 'personal' },
-    budget: { ...aiBudget('light', Math.max(12000, AI_TIMEOUT_MS), 'off'), maxOutputTokens: 500 }
-  });
-  let rejectReason = '';
-  const proposal = takeStructured({ ...r, json: structuredOfResult(r) }, (u) => {
-    const inspected = inspectFreeEncounterProposal(u, { loc: p.loc, aliveNpcIds: new Set(npcs.map(n => n.id)) });
-    if (!inspected.ok) { rejectReason = inspected.error; return null; }
-    return inspected.proposal;
-  });
-  if (!proposal) return { ok: false, error: r.ok ? `schema:${rejectReason || 'validator_reject'}` : (r.error ?? 'invalid_json'), fallback: 'fixed_pool' };
-  const tick = world().tick;
-  transaction(() => {
-    getDb().prepare(`INSERT INTO free_encounters (player_id, body, created_tick, status, result_json, resolved_tick)
-      VALUES (?, ?, ?, 'pending', NULL, NULL)
-      ON CONFLICT(player_id) DO UPDATE SET body = excluded.body, created_tick = excluded.created_tick,
-        status = 'pending', result_json = NULL, resolved_tick = NULL`).run(p.id, JSON.stringify(proposal), tick);
-  });
-  return { ok: true, proposal, fallback: 'fixed_pool' };
+  const w = world();
+  const state = progressOf(playerId,w.tick);
+  const source: EventSource = engine ? selectSource(p,state) : {mode:'ambient'};
+  const event_id = engine ? 'evt_'+randomUUID() : undefined;
+  const context=engine?worldContext(p,source):null;
+  const snapshot=context?JSON.stringify(context.view):promptSnapshot(p,npcs);
+  requesting.add(playerId);
+  try {
+    const r = await requestAi({
+      kind:'free_encounter_proposal',view:{kind:'free_encounter_proposal',ruleText:snapshot,loc:p.loc},
+      accounting:{playerId:p.id,scope:'personal'},
+      budget:{...aiBudget('light',Math.max(12000,AI_TIMEOUT_MS),'off'),maxOutputTokens:engine ? 1024 : 500}
+    });
+    const fresh = loadPlayerById(playerId);
+    if (!fresh || blocked() || otherBreakpoint(fresh) || !stillValid(fresh,p.loc,[],source))
+      return fail('stale_context',true);
+    let reason = '';
+    const proposal = takeStructured({...r,json:structuredOfResult(r)}, raw => {
+      const result = inspectFreeEncounterProposal(raw,context?.env??{loc:p.loc,aliveNpcIds:new Set(npcs.map(n=>n.id))});
+      if (!result.ok) {reason=result.error;return null;}
+      if (engine !== ('schema_version' in result.proposal)) {reason='schema_version';return null;}
+      return result.proposal;
+    });
+    if (!proposal) return fail(r.ok ? 'schema:'+(reason||'validator_reject') : r.error ?? 'invalid_json');
+    if ((engine && !inspectFreeEncounterProposal(proposal,worldContext(fresh,source).env).ok) ||
+        !stillValid(fresh,p.loc,peopleOf(proposal),source)) return fail('stale_context',true);
+    const tick = world().tick;
+    transaction(()=>{
+      const body = event_id ? {event_id,proposal,source} : proposal;
+      getDb().prepare(`INSERT INTO free_encounters (player_id,body,created_tick,status,result_json,resolved_tick)
+        VALUES (?,?,?,'pending',NULL,NULL) ON CONFLICT(player_id) DO UPDATE SET body=excluded.body,
+        created_tick=excluded.created_tick,status='pending',result_json=NULL,resolved_tick=NULL`)
+        .run(playerId,JSON.stringify(body),tick);
+      if (engine) spendSlot(playerId,source);
+    });
+    return {ok:true,proposal,event_id,fallback:'fixed_pool'};
+  } catch { return fail('proposal_failed'); }
+  finally { requesting.delete(playerId); }
 }
 
-export function getPendingFreeEncounter(playerId: string): PendingFreeEncounter | null {
-  const row = getDb().prepare('SELECT * FROM free_encounters WHERE player_id = ?').get(playerId) as Record<string, unknown> | undefined;
-  if (!row || row['status'] !== 'pending') return null;
-  const parsed = pendingRowOf(row);
-  return parsed ? { proposal: parsed.proposal, createdTick: parsed.createdTick } : null;
+export function getPendingFreeEncounter(playerId:string):PendingFreeEncounter|null {
+  const row = getDb().prepare("SELECT * FROM free_encounters WHERE player_id=? AND status='pending'").get(playerId);
+  const parsed = row && pendingRowOf(row);
+  if (!parsed) return null;
+  return {proposal:parsed.proposal,createdTick:parsed.createdTick,event_id:parsed.event_id,
+    ...(parsed.event_id ? {source:publicSource(parsed.source)} : {})};
 }
 
-export function discardFreeEncounter(playerId: string): boolean {
-  return transaction(() => {
-    const info = getDb().prepare("UPDATE free_encounters SET status = 'discarded', resolved_tick = ? WHERE player_id = ? AND status = 'pending'")
-      .run(world().tick, playerId) as { changes?: number };
-    return Number(info.changes ?? 0) > 0;
-  });
+/** 仅在主动继续托管时清理过期卡，状态轮询无副作用。 */
+export function releaseInvalidProposal(p:Player):boolean {
+  const row=getDb().prepare("SELECT * FROM free_encounters WHERE player_id=? AND status='pending'").get(p.id);
+  const parsed=row && pendingRowOf(row);
+  if(!parsed?.event_id) return false;
+  if(stillValid(p,parsed.proposal.involved_location_id,peopleOf(parsed.proposal),parsed.source) &&
+    inspectFreeEncounterProposal(parsed.proposal,worldContext(p,parsed.source).env).ok) return false;
+  return discardFreeEncounter(p.id,parsed.event_id);
+}
+
+export function discardFreeEncounter(playerId:string,eventId?:string):boolean {
+  return getDb().prepare(`UPDATE free_encounters SET status='discarded',resolved_tick=?
+    WHERE player_id=? AND status='pending' AND json_extract(body,'$.event_id') IS ?`)
+    .run(world().tick,playerId,eventId ?? null).changes===1;
 }
 
 const MAG_INDEX: Record<FreeMagnitude, 1 | 2 | 3> = { small: 1, medium: 2, large: 3 };
 
 /** 玩家拍板：先规则检定与落账（同步事务），再让 LLM 做结果演绎（失败回退事实原文）。 */
-export async function resolveFreeEncounter(playerId: string, choiceId: string): Promise<FreeResolveResult> {
+export async function resolveFreeEncounter(playerId: string, choiceId: string, eventId?: string): Promise<FreeResolveResult> {
+  const afterCommit:Array<()=>void>=[];
   let outcome: FreeResolveResult | null = null;
   try {
     outcome = transaction<FreeResolveResult>(() => {
@@ -257,17 +442,32 @@ export async function resolveFreeEncounter(playerId: string, choiceId: string): 
       if (!row) return { ok: false, error: 'no_pending' };
       const parsed = pendingRowOf(row);
       if (!parsed) return { ok: false, error: 'pending_corrupt' };
+      if (parsed.event_id !== eventId) return {ok:false,error:'stale_event'};
       if (parsed.status !== 'pending') return { ok: false, error: 'already_resolved' };
       const choice = parsed.proposal.choices.find(c => c.id === choiceId);
       if (!choice) return { ok: false, error: 'unknown_choice' };
       const p = loadPlayerById(playerId);
       if (!p) return { ok: false, error: 'player_not_found' };
       const tick = world().tick;
-      const seed = `${playerId}:${parsed.createdTick}:${choiceId}`;
+      if (eventId && !stillValid(p,parsed.proposal.involved_location_id,peopleOf(parsed.proposal),parsed.source)) {
+        discardFreeEncounter(playerId,eventId);
+        return {ok:false,error:'stale_context'};
+      }
+      if (eventId && otherBreakpoint(p)) return {ok:false,error:'pending'};
+      const seed = `${playerId}:${eventId ?? parsed.createdTick}:${choiceId}`;
       const check = choice.check_req ? checkAttr(p, choice.check_req.attr, choice.check_req.dc, seed) : null;
+      if ('effects' in choice) {
+        if (!eventId || !('schema_version' in parsed.proposal)) return {ok:false,error:'pending_corrupt'};
+        if (!inspectFreeEncounterProposal(parsed.proposal,worldContext(p,parsed.source).env).ok) {
+          discardFreeEncounter(playerId,eventId);
+          return {ok:false,error:'stale_context'};
+        }
+        return settleWorldChoice({p,proposal:parsed.proposal,choice,eventId,source:parsed.source,check,afterCommit});
+      }
+      const effect=choice.outcome;
       const passed = !check || check.outcome === 'success' || check.outcome === 'crit_success' || check.outcome === 'partial';
       const factor = !check ? 1 : check.outcome === 'partial' ? 0.5 : passed ? 1 : 0;
-      const mag = MAG_INDEX[choice.outcome.magnitude];
+      const mag = MAG_INDEX[effect.magnitude];
       const applied: NonNullable<FreeResolveResult['applied']> = {};
       const facts: string[] = [];
       const locName = LOCATIONS[p.loc]?.name ?? p.loc;
@@ -275,7 +475,7 @@ export async function resolveFreeEncounter(playerId: string, choiceId: string): 
         const label: Record<string, string> = { crit_fail: '检定大失败', fail: '检定失败', partial: '检定勉强', success: '检定成功', crit_success: '检定大成功' };
         facts.push(`${label[check.outcome] ?? check.outcome}`);
       }
-      switch (choice.outcome.type) {
+      switch (effect.type) {
         case 'cult_gain': {
           if (passed) {
             const amount = Math.max(1, Math.floor(15 * mag * factor));
@@ -303,7 +503,7 @@ export async function resolveFreeEncounter(playerId: string, choiceId: string): 
         }
         case 'hp_damage': {
           const rates = [0.03, 0.06, 0.10] as const;
-          const dmg = Math.max(1, Math.min(p.hp - 1, Math.floor(p.hpMax * rates[mag - 1]!)));
+          const dmg = Math.max(0, Math.min(p.hp - 1, Math.floor(p.hpMax * rates[mag - 1]!)));
           p.hp = Math.max(1, p.hp - dmg); applied.hp = p.hp;
           facts.push(`气血受损 ${dmg} 点`);
           break;
@@ -324,7 +524,7 @@ export async function resolveFreeEncounter(playerId: string, choiceId: string): 
               db.prepare(`INSERT INTO pending_rewards
                 (player_id, kind, item_name, quantity, reason, idempotency_key, instance_id, chronicle_json, status, created_tick)
                 VALUES (?, 'item', ?, ?, ?, ?, NULL, NULL, 'pending', ?)`)
-                .run(playerId, name, qty, `奇遇「${parsed.proposal.title}」所得`, `free:${playerId}:${parsed.createdTick}:${choiceId}`, tick);
+                .run(playerId, name, qty, `奇遇「${parsed.proposal.title}」所得`, eventId ? `world_event:${eventId}:${choiceId}:0:item_roll` : `free:${playerId}:${parsed.createdTick}:${choiceId}`, tick);
               facts.push(`获得${name} ${qty} 个（背包已满，转入待领收据）`);
             }
           } else facts.push('未获得物品');
@@ -343,20 +543,22 @@ export async function resolveFreeEncounter(playerId: string, choiceId: string): 
       }
       savePlayer(p);
       const factText = `地点：${locName}；奇遇「${parsed.proposal.title}」；选择「${choice.label}」；` + facts.join('；') + '。';
-      const ev = appendEventsWithIds(world(), [{ t: 'epic', text: factText, audience: 'self', actor: p.id, loc: p.loc }]);
-      if (choice.outcome.type === 'rumor_add' && passed) {
-        appendEventsWithIds(world(), [{ t: 'sys', text: `坊间传闻：${locName}一带近日有异事。`, audience: 'world', loc: p.loc }]);
+      const ev = appendEventsWithIds(world(), [{ t: 'epic', text: factText, audience: 'self', actor: p.id, loc: p.loc,
+        ...(parsed.source.mode==='opportunity' ? {causeEventId:parsed.source.id} : {}) }]);
+      if (effect.type === 'rumor_add' && passed) {
+        appendEventsWithIds(world(), [{ t: 'sys', text: `坊间传闻：${locName}一带近日有异事。`, audience: eventId ? 'scene' : 'world', loc: p.loc }]);
       }
       const factEventId = ev.ids[0] ?? 0;
       db.prepare("UPDATE free_encounters SET status = 'resolved', result_json = ?, resolved_tick = ? WHERE player_id = ?")
         .run(JSON.stringify({ ruleText: factText, narration: factText, factEventId, choiceId, aiUsed: false }), tick, playerId);
       return {
         ok: true, ruleText: factText, narration: factText, factEventId,
-        check, choiceId, applied, aiUsed: false as const
+        check, choiceId, event_id:eventId, applied, aiUsed: false as const
       };
-    });
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message.slice(0, 120) : 'resolve_failed' };
+    },true);
+    for(const publish of afterCommit) publish();
+  } catch {
+    return {ok:false,error:'resolve_failed'};
   }
   if (!outcome) return { ok: false, error: 'resolve_failed' };
   if (!outcome.ok) return outcome;
@@ -386,8 +588,9 @@ export async function resolveFreeEncounter(playerId: string, choiceId: string): 
         const next: FreeResolveResult & { ruleText: string; narration: string } = { ...settled, narration: safe, aiUsed: true };
         try {
           transaction(() => {
-            getDb().prepare('UPDATE free_encounters SET result_json = ? WHERE player_id = ?')
-              .run(JSON.stringify({ ruleText, narration: safe, factEventId, choiceId, aiUsed: true }), playerId);
+            getDb().prepare(`UPDATE free_encounters SET result_json = ? WHERE player_id = ? AND status='resolved'
+              AND json_extract(result_json,'$.factEventId')=? AND json_extract(body,'$.event_id') IS ?`)
+              .run(JSON.stringify({...settled,ruleText,narration:safe,factEventId,choiceId,aiUsed:true}), playerId, factEventId ?? null, eventId ?? null);
           });
         } catch { /* 展示缓存失败不影响已落库事实 */ }
         settled = next;
