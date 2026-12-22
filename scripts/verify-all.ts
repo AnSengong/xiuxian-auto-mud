@@ -32,9 +32,13 @@ function sourceDigest(dir) {
   return { digest: h.digest('hex'), files: files.length };
 }
 // 不调用源仓库 Git，不读取 .env。用只读目录清单、文件属性和索引摘要监测变化。
+// 旧源仓库默认位于 D:\weixin-mud；不存在时（同事的机器 / 非本机）跳过只读复核。
+const SOURCE_ROOT = process.env.XIUXIAN_SOURCE_ROOT ?? 'D:\\weixin-mud';
+const SOURCE_AVAILABLE = fs.existsSync(SOURCE_ROOT);
 function sourceStatus() {
-  const root = 'D:\\weixin-mud';
+  const root = SOURCE_ROOT;
   const rows = new Map();
+  if (!SOURCE_AVAILABLE) return rows;
   function walk(dir) {
     for (const item of fs.readdirSync(dir,{withFileTypes:true})) {
       if (item.name === '.git' || item.name === 'node_modules') continue;
@@ -49,7 +53,7 @@ function sourceStatus() {
   return rows;
 }
 const sourceStatusBefore = sourceStatus();
-const sourceServerBefore = sourceDigest('D:\\weixin-mud\\server\\src');
+const sourceServerBefore = sourceDigest(path.join(SOURCE_ROOT, 'server', 'src'));
 
 /* ----------------  Mock LLM ---------------- */
 let mockMode = 'valid_proposal';
@@ -535,14 +539,16 @@ try {
   for (const row of JSON.parse(report.slice('WORLD_REPORT '.length))) assert(row.ok, '世界引擎：'+row.name, row.detail);
 
   /* ============ 9. 源目录零污染复核 ============ */
-  {
+  if (SOURCE_AVAILABLE) {
     const statusAfter = sourceStatus();
-    const sourceServerAfter = sourceDigest('D:\\weixin-mud\\server\\src');
+    const sourceServerAfter = sourceDigest(path.join(SOURCE_ROOT, 'server', 'src'));
     const changed = [...new Set([...sourceStatusBefore.keys(),...statusAfter.keys()])]
       .filter(name => sourceStatusBefore.get(name)!==statusAfter.get(name));
     const groups = [...new Set(changed.map(name => name==='.git/index'?'index':name.split(path.sep)[0]+'/*'+path.extname(name)))];
     assert(!changed.length, '源目录：只读清单和索引与测试前一致', 'files='+statusAfter.size+' changed='+changed.length+' '+groups.join(','));
     assert(sourceServerBefore.files > 0 && sourceServerAfter.digest === sourceServerBefore.digest, '源目录：server/src 内容哈希未变', `${sourceServerBefore.files} files`);
+  } else {
+    ok('源目录只读复核：本机未找到旧源仓库，已跳过', `source=${SOURCE_ROOT}`);
   }
 
   ok('全部验收项通过', `通过 ${results.filter(r => r.ok).length} 项`);

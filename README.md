@@ -1,20 +1,32 @@
 # 仙途自衍 · 托管决策 + 活世界 NPC + 多模型防幻觉文字修仙
 
-独立项目，从 `D:\weixin-mud` 只读抽取规则内核并新增托管调度、五维性情、三维模型路由、防幻觉闸门与单页 HTML 界面。源目录始终只读；本工程自带独立 Git、独立端口（后端 **3100** / 前端开发 **5174**）与全新 SQLite `data/xiuxian.db`。
+独立项目，从旧版只读 MUD 工程抽取规则内核，并新增托管调度、五维性情、三维模型路由、防幻觉闸门与单页 HTML 界面。本工程自带独立 Git、独立端口（后端 **3100** / 前端开发 **5174**）与全新 SQLite `data/xiuxian.db`。
+
+> 团队协作前请先读 [CONTRIBUTING.md](CONTRIBUTING.md)（分支、提交规范、禁止提交的文件、验证命令）。
+
+## 快速开始（克隆后）
+
+```powershell
+git clone <仓库地址> xiuxian-auto-mud
+cd xiuxian-auto-mud
+.\start.ps1
+```
+
+`start.ps1` 会自动从 `.env.example` 生成 `.env`（已存在则不覆盖）、创建 `data/`、安装依赖并构建 `web/dist`，然后启动服务；浏览器打开 **http://localhost:3100** 即可游玩。
 
 ## 一键启动（Windows）
 
 1. 确保 Node.js ≥ 22.6（当前实测 v22.12.0）与 npm。
-2. 双击 `start.bat`，或在 PowerShell 执行：
+2. 在仓库根目录双击 `start.bat`，或在 PowerShell 执行：
    ```powershell
-   cd D:\xiuxian-auto-mud
    .\start.ps1
    ```
 3. 浏览器打开 **http://localhost:3100** 即可游玩。
    - 默认 `AI_ENABLED=0`：纯规则零 Token，可自动托管、探索、触发固定 21 条奇遇池。
    - 首次运行会自动从 `.env.example` 生成 `.env`、创建 `data/`、安装依赖并构建 `web/dist`。
+   - 强制重装依赖加 `-Reinstall`，只跳过前端构建加 `-NoBuild`；macOS / Linux 手工命令见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-前 端 热 更 新 开 发：另开终端 `cd web; npm run dev` 访问 `http://localhost:5174`（`/api` 自动代理到 3100）。
+前端热更新开发：另开终端 `cd web; npm run dev` 访问 `http://localhost:5174`（`/api` 自动代理到 3100）。
 
 ## 接入大模型（多模型可插拔）
 
@@ -73,7 +85,8 @@ AI_PROXY_SLOTS=narrative
 - `AI_ENDPOINT` 填完整 `.../chat/completions`，或只填 `.../v1` / `.../v1beta/openai`（自动补一次，不会拼成 `/chat/completions/chat/completions`）；其它地址按兼容代理 `{model,purpose,rule_text}` 形状发送。
 - 真模型冒烟（默认不发请求，必须显式 `--run` 且 `.env` 中 `AI_ENABLED=1` 与 `AI_API_KEY` 非空）：
   ```powershell
-  cd D:\xiuxian-auto-mud; node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/live-smoke.ts --run --max-calls 12
+  # 在仓库根目录执行
+  node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/live-smoke.ts --run --max-calls 12
   ```
   结果脱敏写入 `docs/live-smoke-report.json`（已 `.gitignore`，不含 Key/Authorization）。
 
@@ -94,18 +107,21 @@ AI_PROXY_SLOTS=narrative
 ## 开发与目录
 
 ```
-D:\xiuxian-auto-mud
+xiuxian-auto-mud
 ├─ server/             Fastify + node:sqlite 服务端（阶段 1 抽取 + 阶段 2/3 扩展）
 │  └─ src/
-│     ├─ game/         runtime / host-runner / free-encounter / reward-service / ai-*.ts
+│     ├─ game/         runtime / host-runner / free-encounter / reward-service / ai-*.ts / llm-world-engine.ts / personal-letter.ts
 │     ├─ domain/       纯规则内核（抽取优先复用，未重写战斗与记忆公式）
+│     │  └─ data/      规则内容数据（已纳入 Git，改动前请先看 CONTRIBUTING.md）
 │     ├─ db/           schema.sql / driver.ts / repositories
 │     ├─ routes/       game / auth / health / extensions / host
 │     └─ shared/       config.ts（PORT/DB/AI 全配置）
 ├─ web/                Vite + TypeScript 单页（14 个旧 Vue 组件保留在 src/components 作参考）
-├─ scripts/            verify-all.ts 自动验收脚本
-├─ docs/               extraction-manifest.md / architecture-and-anti-hallucination.md
-├─ .env.example
+├─ scripts/            verify-all.ts / verify-world-engine.ts / verify-world-stories.ts / live-smoke.ts
+├─ docs/               extraction-manifest.md / architecture-and-anti-hallucination.md / player-life-design.md 等
+├─ .env.example        环境变量模板（真实 .env 不提交）
+├─ .editorconfig / .gitattributes
+├─ CONTRIBUTING.md     协作开发指南（分支、提交规范、禁止提交的文件、验证命令）
 ├─ start.ps1 / start.bat
 └─ data/               SQLite 运行时目录（git 忽略）
 ```
@@ -113,12 +129,13 @@ D:\xiuxian-auto-mud
 ## 验证命令
 
 ```powershell
-cd D:\xiuxian-auto-mud\server; npx tsc --noEmit
-cd D:\xiuxian-auto-mud\web;   npx tsc --noEmit; npm run build
-cd D:\xiuxian-auto-mud; node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-all.ts
+# 在仓库根目录分别执行
+cd server; npx tsc --noEmit
+cd web;    npx tsc --noEmit; npm run build
+node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-all.ts
 ```
 
-`scripts/verify-all.ts` 使用独立临时数据库，不会污染正式 `data/xiuxian.db`；保留 69 项基线并包含世界引擎与多步故事专项回归（当前 112 项功能断言，另加源目录只读复核），JSON 结果见 `docs/verify-report.json`。详细闸门与属性激活表见 `docs/architecture-and-anti-hallucination.md`，抽取边界见 `docs/extraction-manifest.md`。
+`scripts/verify-all.ts` 使用独立临时数据库，不会污染正式 `data/xiuxian.db`；保留 69 项基线并包含世界引擎与多步故事专项回归（当前 112 项功能断言，另加源目录只读复核；同事机器上没有旧源目录 `D:\weixin-mud` 时会自动跳过该复核，也可用 `XIUXIAN_SOURCE_ROOT` 指定），JSON 结果见 `docs/verify-report.json`。详细闸门与属性激活表见 `docs/architecture-and-anti-hallucination.md`，抽取边界见 `docs/extraction-manifest.md`。
 
 > 真模型冒烟脚本 `scripts/live-smoke.ts` 已验证：不传 `--run` 零网络；使用本机 mock 完整试跑 12/12 物理调用硬上限、5 次提案 + 5 次润色 + 1 次短超时故障回退与脱敏（报告不含 Key/Bearer）。真实模型调用需你填好 `.env` 后自行执行。
 

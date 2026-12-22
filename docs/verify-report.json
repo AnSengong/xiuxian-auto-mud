@@ -1,13 +1,13 @@
 {
-  "at": "2026-12-22T08:41:43.669Z",
-  "passed": 112,
-  "failed": 1,
-  "total": 113,
+  "at": "2026-12-22T09:20:47.348Z",
+  "passed": 116,
+  "failed": 0,
+  "total": 116,
   "results": [
     {
       "name": "托管闭环：自动推进 20 回合",
       "ok": true,
-      "detail": "steps=20 actions=move,explore,move,explore,move,explore,move,move,explore,move,explore,move,explore,move,move,explore"
+      "detail": "steps=20 actions=move,explore,move,explore,move,explore,move,explore,move,explore,move,explore,move,move,explore"
     },
     {
       "name": "托管闭环：赶路与探索交替",
@@ -17,7 +17,7 @@
     {
       "name": "托管闭环：未触发异常熔断",
       "ok": true,
-      "detail": "paused=free_encounter"
+      "detail": "paused=free_encounter,encounter"
     },
     {
       "name": "托管断点：当前地点无可用固定奇遇定义，跳过强制奇遇",
@@ -37,7 +37,7 @@
     {
       "name": "重复提交：幂等发奖只发一次",
       "ok": true,
-      "detail": "stones=47"
+      "detail": "stones=32"
     },
     {
       "name": "满包：物品进入待领收据",
@@ -61,12 +61,12 @@
     {
       "name": "幻觉 1：拒收调用已记 ai_usage",
       "ok": true,
-      "detail": "rows 4->5"
+      "detail": "rows 5->6"
     },
     {
       "name": "可观测性：ai_usage 记录槽位/trace/快照哈希",
       "ok": true,
-      "detail": "{\"slot\":\"judge\",\"snapshot_hash\":\"3f7003dcd28cc33e\",\"trace_id\":\"34a3-1q\"}"
+      "detail": "{\"slot\":\"judge\",\"snapshot_hash\":\"3f7003dcd28cc33e\",\"trace_id\":\"da73-1w\"}"
     },
     {
       "name": "幻觉 2：guardPolishedText 拦截中文数字与强动词",
@@ -102,7 +102,7 @@
     {
       "name": "满包：腾出格后可领取",
       "ok": true,
-      "detail": "{\"ok\":true,\"claimed\":{\"id\":2,\"playerId\":\"30989107-5c6b-4e26-8ed6-413d8027e980\",\"kind\":\"item\",\"itemName\":\"鹰羽\",\"quantity\":1,\"reason\":\"满包拒收测试\",\"idempotencyKey\":\"verify-full-1797928884617\",\"status\":\"claimed\",\"createdAtTick\":0}}"
+      "detail": "{\"ok\":true,\"claimed\":{\"id\":2,\"playerId\":\"e62aba64-a217-49c4-a00e-24f3c96c7a9d\",\"kind\":\"item\",\"itemName\":\"鹰羽\",\"quantity\":1,\"reason\":\"满包拒收测试\",\"idempotencyKey\":\"verify-full-1797931227553\",\"status\":\"claimed\",\"createdAtTick\":0}}"
     },
     {
       "name": "满包：领取只入账一次",
@@ -163,7 +163,7 @@
     {
       "name": "故障降级：超时回退且流程不卡死",
       "ok": true,
-      "detail": "elapsedMs=3221"
+      "detail": "elapsedMs=3234"
     },
     {
       "name": "长循环：连续 30 回合移动后 DB 与快照一致",
@@ -429,6 +429,11 @@
       "detail": ""
     },
     {
+      "name": "世界引擎：状态视图提供涉事人物展示名与旧池可用标记",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "世界引擎：成功援手留下本人可追溯的线索，临时人物不注册进世界",
       "ok": true,
       "detail": ""
@@ -539,14 +544,24 @@
       "detail": ""
     },
     {
-      "name": "验收中断",
-      "ok": false,
-      "detail": "源目录：只读清单和索引与测试前一致: files=685183 changed=1 .code-graph/*.db-wal"
+      "name": "源目录：只读清单和索引与测试前一致",
+      "ok": true,
+      "detail": "files=685183 changed=0 "
+    },
+    {
+      "name": "源目录：server/src 内容哈希未变",
+      "ok": true,
+      "detail": "941 files"
+    },
+    {
+      "name": "全部验收项通过",
+      "ok": true,
+      "detail": "通过 115 项"
     }
   ],
   "source": {
     "filesBefore": 941,
     "digestBefore": "e5ab0bb84840ff6abd1c7bf762cb6ec09d67290fc351febd863dabc3249bf808",
-    "mockCalls": 22
+    "mockCalls": 24
   }
 }
