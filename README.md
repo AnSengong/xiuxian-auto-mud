@@ -118,7 +118,7 @@ xiuxian-auto-mud
 │     └─ shared/       config.ts（PORT/DB/AI 全配置）
 ├─ web/                Vite + TypeScript 单页（14 个旧 Vue 组件保留在 src/components 作参考）
 ├─ scripts/            verify-all.ts / verify-world-engine.ts / verify-world-stories.ts / live-smoke.ts
-├─ docs/               extraction-manifest.md / architecture-and-anti-hallucination.md / player-life-design.md 等
+├─ docs/               extraction-manifest.md / architecture-and-anti-hallucination.md / player-life-design.md / PROGRESS.md（进度记录）等
 ├─ .env.example        环境变量模板（真实 .env 不提交）
 ├─ .editorconfig / .gitattributes
 ├─ CONTRIBUTING.md     协作开发指南（分支、提交规范、禁止提交的文件、验证命令）
@@ -135,7 +135,7 @@ cd web;    npx tsc --noEmit; npm run build
 node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-all.ts
 ```
 
-`scripts/verify-all.ts` 使用独立临时数据库，不会污染正式 `data/xiuxian.db`；保留 69 项基线并包含世界引擎与多步故事专项回归（当前 112 项功能断言，另加源目录只读复核；同事机器上没有旧源目录 `D:\weixin-mud` 时会自动跳过该复核，也可用 `XIUXIAN_SOURCE_ROOT` 指定），JSON 结果见 `docs/verify-report.json`。详细闸门与属性激活表见 `docs/architecture-and-anti-hallucination.md`，抽取边界见 `docs/extraction-manifest.md`。
+`scripts/verify-all.ts` 使用独立临时数据库，不会污染正式 `data/xiuxian.db`；当前 **116/116 通过**（含原 69 项基线、世界引擎与多步故事专项回归、源目录只读复核；同事机器上没有旧源目录 `D:\weixin-mud` 时会自动跳过该复核，也可用 `XIUXIAN_SOURCE_ROOT` 指定），最近一次结果见 `docs/verify-report.json`。详细闸门与属性激活表见 `docs/architecture-and-anti-hallucination.md`，抽取边界见 `docs/extraction-manifest.md`。每次修改的进度记录见 `docs/PROGRESS.md`（提交前必须追加）。
 
 > 真模型冒烟脚本 `scripts/live-smoke.ts` 已验证：不传 `--run` 零网络；使用本机 mock 完整试跑 12/12 物理调用硬上限、5 次提案 + 5 次润色 + 1 次短超时故障回退与脱敏（报告不含 Key/Bearer）。真实模型调用需你填好 `.env` 后自行执行。
 
@@ -146,3 +146,6 @@ node --experimental-strip-types --experimental-sqlite --disable-warning=Experime
 - Commit 3：Fate 转正、`check` 五档检定、持久状态 `statuses[]`、`deriveStats` 收口、五维性情权重、NPC 生命周期、前台托管调度器
 - Commit 4：单页三栏界面（规则事实/AI 演绎分标）、模型与预算弹窗、底部决策坞、单端口 3100 托管
 - Commit 5：自动验收脚本、防幻觉/析构文档与交付报告
+- 阶段 6（`c1b53a6`）：LLM 世界引擎、故人来信、多步事件链与规则内容数据入库（`verify-all.ts` 116/116）
+- 阶段 7（`fef620f`）：协作指南与格式规范、`verify-all.ts` 便携化、首个 GitHub 仓库推送
+- 进度记录：`docs/PROGRESS.md`（每次修改必须追加；当前「进行中」的稀缺资源竞争裁定尚未提交）
