@@ -97,7 +97,7 @@ game/reward-service.ts（幂等奖励、背包容量转待领、唯一道具 ins
 右栏增加志向、机缘进度、修仙纪和书信。点击交谈可建立真实关系。来信由规则生成，不依赖 AI。`POST /api/host/letter/open` 按玩家与条目编号更新已读状态，未拆正文不随状态返回。
 
 - `web/` 是独立 Vite + TypeScript 单页（`web/src/main.ts`、`style.css`、`api/client.ts`、`index.html`）；三栏：左侧属性/命格/五维/状态/背包/待领/待办，中间叙事流（规则事实与 AI 演绎用不同标签样式），右侧托管状态/路线/三槽位/预算/今日用量，底部决策坞（奇遇提案选项含风险/代价/检定提示、固定奇遇、战斗选项、待领确认、快捷动作与去处）。
-- 旧 14 个 Vue 组件原样保留在 `web/src/components/` 作为接口与样式参考，不参与当前构建（`web/tsconfig.json` 只检查 `main.ts/api/client.ts`），避免缺依赖阻塞。
+- 旧 14 个 Vue 组件已移至 `web/legacy-vue/` 作为接口与样式历史参考（见该目录 `README.md`），不参与当前构建（`web/tsconfig.json` 只检查 `main.ts/api/client.ts`），避免缺依赖阻塞。
 - 后端 `app.ts` 同时挂根路径与 `/api` 前缀，并在单端口 3100 托管 `web/dist/index.html` 与 `/assets/*`；dev 模式 Vite 5174 代理 `/api` 到 3100。
 - 启动脚本：`start.ps1`（自动补 `.env`、建 `data/`、安装依赖、构建前端、启动 3100）、`start.bat` 双击入口。
 

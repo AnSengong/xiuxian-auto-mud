@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "仙途自衍单页前端（Vite + TypeScript；旧 Vue 组件保留在 components 作参考）",
+  "description": "仙途自衍单页前端（Vite + TypeScript；旧 Vue 组件移至 legacy-vue 作历史参考）",
   "scripts": {
     "dev": "vite --port 5174",
     "build": "vite build",

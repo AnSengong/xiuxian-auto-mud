@@ -87,7 +87,7 @@ cd web && npm run dev           # http://localhost:5174，/api 自动代理到 3
 - 缩进 2 空格、UTF-8、LF 换行（Windows 脚本 `.bat` / `.ps1` 为 CRLF），详见 `.editorconfig` 与 `.gitattributes`。
 - 规则内核放在 `server/src/domain/`，内容数据放在 `server/src/domain/data/`（已纳入版本管理，改动面较大时先沟通）。
 - 运行期调度 / AI 网关 / 托管 / 奖励等领域编排放在 `server/src/game/`；路由在 `server/src/routes/`。
-- 前端保持单页三栏结构，`web/src/components/` 下的旧 Vue 组件仅作参考，不再扩展。
+- 前端保持单页三栏结构，`web/legacy-vue/` 下的旧 Vue 组件仅作历史参考、不参与构建，不再扩展。
 - AI 输出必须经过现有防幻觉闸门（`guardPolishedText`、白名单、JSON 校验与回退），不要绕过。
 - 所有玩家动作统一走 `runAction`，不要绕开权威状态与事务另外写库。
 

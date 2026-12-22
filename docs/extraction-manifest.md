@@ -24,7 +24,7 @@
 |---|---|---|
 | 第三章及后期内容 | `domain/data/ch3-foundation.ts`, `ch3-golden.ts`, `nascent.ts`, `deity.ts`, `domain/forging.ts`(PGX) 等 | 文件因静态 import 闭包仍保留在仓库，但**不在默认路由/UI 暴露**，并受既有 `CH3_*`/`POST_GOLDEN*`/`PGX*` 开关与角色境界门控；默认新角色从炼气起步，不进入这些流程。未改其公式。 |
 | 经营/多人/后台 | `auction-*`, `*creations*`, `party-*`, `private-world-*`, `routes/admin*.ts`, `content-*_drafts/releases` 页面 | **未搬运 UI**（web 仅保留 14 参考组件 + 自写单页）；`routes/admin*` 文件存在但 `app.ts` 不注册；无新增内容编辑/拍卖/创建/多人入口。 |
-| 未搬运前端 | 原 `web` 81 组件、大 store、old routes | 仅复制基础配置、`api/client.ts`(已替换为新封装)、`components/` 14 个参考组件；不参与构建；新页面独立实现。 |
+| 未搬运前端 | 原 `web` 81 组件、大 store、old routes | 仅复制基础配置、`api/client.ts`(已替换为新封装)、`legacy-vue/` 14 个参考组件（原 `components/`，后移至 `web/legacy-vue/`）；不参与构建；新页面独立实现。 |
 
 > 当前阶段没有需要补的 “typed stub”：未导出模块均在保留闭包内，因此没有凭空伪造接口；新增能力的路径/签名均为真实源码核对后的实现。
 

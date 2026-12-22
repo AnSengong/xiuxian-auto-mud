@@ -7,6 +7,7 @@ interface LogEntry { key: string; kind: 'fact' | 'ai' | 'break' | 'summary'; tag
 const app = document.getElementById('app')!;
 let status: Rec = {};
 let ai: Rec = {};
+let scarceItems: Rec[] = [];
 let logs: LogEntry[] = [];
 const seenLogKeys = new Set<string>();
 let modalOpen = false;
@@ -75,7 +76,7 @@ function appendHostLogs(): void {
 
 async function refresh(): Promise<void> {
   if (!getToken()) { if (!(await ensureLogin())) { render(); return; } }
-  const [h, a] = await Promise.all([api.hostStatus(), api.aiStatus()]);
+  const [h, a, sc] = await Promise.all([api.hostStatus(), api.aiStatus(), api.scarceList()]);
   if (h.status === 401) {
     clearToken();
     if (await ensureLogin()) return refresh();
@@ -84,6 +85,7 @@ async function refresh(): Promise<void> {
   if (h.ok && h.data) { status = rec(h.data); appendHostLogs(); }
   else if (h.error) { showToast('状态刷新失败：' + h.error, true); }
   if (a.ok && a.data) { ai = rec(a.data); }
+  if (sc.ok && sc.data) { scarceItems = arr(sc.data.items).map(rec); }
   const snap = rec(status.snapshot);
   const cfg = rec(status.config);
   if (!pathDirty) pathDraft = arr(cfg.path).map(x => String(x)).join(',');
@@ -188,6 +190,23 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     const r = await api.pendingDiscard(id); if (!r.ok) showToast('放弃失败：' + (r.error ?? ''), true);
     else pushLog('summary', '待领确认', `已放弃待领物品 #${id}。`, `discard:${id}:${Date.now()}`);
   }); },
+  'scarce-bid': (el) => {
+    const resourceId = el.dataset.id ?? '';
+    if (!resourceId) return;
+    void withBusy(async () => {
+      const r = await api.scarceBid(resourceId);
+      const d = rec(r.data);
+      if (Array.isArray(d.items)) scarceItems = arr(d.items).map(rec);
+      const msg = str(d.message) || str(d.resolutionReason) || str(d.error) || '未完成操作';
+      if (r.ok && d.ok) {
+        pushLog('fact', '稀缺竞夺', msg, `scarce:${resourceId}:${Date.now()}`);
+        showToast(msg);
+      } else {
+        pushLog('summary', '稀缺裁定', msg, `scarce-miss:${resourceId}:${Date.now()}`);
+        showToast(msg, true);
+      }
+    }, '正在核验归属…');
+  },
   'inquire': el => {
     void withBusy(async()=>{
       const r=await api.action({type:'talk',id:el.dataset.id,name:el.dataset.name});
@@ -323,6 +342,31 @@ function renderLife(engine:Rec):string {
   </section>`;
 }
 
+function renderScarce(): string {
+  if (!scarceItems.length) return '';
+  return `<section class="scarce">
+    <div class="section-title">稀缺机缘 · 争锋</div>
+    ${scarceItems.slice(0, 4).map(it => {
+      const open = it.status === 'open';
+      const claimed = it.status === 'claimed';
+      const mine = rec(it.myClaim);
+      const mineLabel = mine.status === 'won' ? '已夺得' : mine.status === 'lost' ? '竞夺失利' : mine.status === 'missed' ? '来迟错过' : mine.status === 'pending' ? '已报名待裁定' : '';
+      const modeLabel = it.mode === 'instant' ? '先到先得' : '竞夺裁定';
+      const btn = open && !mine.status
+        ? `<button class="btn small ${bool(it.isAtLocation) ? 'good' : ''}" data-act="scarce-bid" data-id="${esc(str(it.resourceId))}" ${bool(it.isAtLocation) ? '' : 'disabled'}>${bool(it.isAtLocation) ? (it.mode === 'instant' ? '先手夺取' : '参与竞夺') : `需至${esc(str(it.locName))}`}</button>`
+        : '';
+      return `<div class="scarce-card ${open ? '' : 'closed'}">
+        <div class="kv"><strong>${esc(str(it.title))}</strong><span class="chip ${open ? 'world' : claimed ? 'fact' : 'host'}">${open ? modeLabel : claimed ? '已归属' : '已过期'}</span></div>
+        <div class="small muted">${esc(str(it.locName))} · ${esc(str(it.rewardSummary))}${open ? ` · 截止第 ${num(it.expiresTick)} 刻 · ${num(it.bidCount)} 人参与` : ''}</div>
+        ${mineLabel ? `<div class="small ${mine.status === 'won' ? 'ok' : 'warn'}">${esc(mineLabel)}</div>` : ''}
+        ${!open && str(it.resolutionReason) ? `<div class="small">${esc(str(it.resolutionReason))}</div>` : ''}
+        ${!bool(it.isWinner) && str(it.fallbackHint) ? `<div class="small muted">替代去处 · ${esc(str(it.fallbackLocName))}：${esc(str(it.fallbackHint))}</div>` : ''}
+        ${btn ? `<div style="margin-top:4px">${btn}</div>` : ''}
+      </div>`;
+    }).join('')}
+  </section>`;
+}
+
 function renderRight(host: Rec, ai: Rec): string {
   const cfg = rec(host.config);
   const slots = rec(ai.slots);
@@ -336,6 +380,7 @@ function renderRight(host: Rec, ai: Rec): string {
   };
   return `<aside class="panel sidebar">
     ${renderLife(rec(host.worldEngine))}
+    ${renderScarce()}
     <div class="section-title">托管状态</div>
     <div class="kv"><span class="k">状态</span><span>${stateLabel}</span></div>
     <div class="kv"><span class="k">步数</span><span>${num(host.steps)}</span></div>

@@ -116,7 +116,7 @@ xiuxian-auto-mud
 │     ├─ db/           schema.sql / driver.ts / repositories
 │     ├─ routes/       game / auth / health / extensions / host
 │     └─ shared/       config.ts（PORT/DB/AI 全配置）
-├─ web/                Vite + TypeScript 单页（14 个旧 Vue 组件保留在 src/components 作参考）
+├─ web/                Vite + TypeScript 单页（legacy-vue/ 为 14 个旧 Vue 组件，仅历史参考、不参与构建）
 ├─ scripts/            verify-all.ts / verify-world-engine.ts / verify-world-stories.ts / live-smoke.ts
 ├─ docs/               extraction-manifest.md / architecture-and-anti-hallucination.md / player-life-design.md / PROGRESS.md（进度记录）等
 ├─ .env.example        环境变量模板（真实 .env 不提交）
@@ -135,7 +135,7 @@ cd web;    npx tsc --noEmit; npm run build
 node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-all.ts
 ```
 
-`scripts/verify-all.ts` 使用独立临时数据库，不会污染正式 `data/xiuxian.db`；当前 **116/116 通过**（含原 69 项基线、世界引擎与多步故事专项回归、源目录只读复核；同事机器上没有旧源目录 `D:\weixin-mud` 时会自动跳过该复核，也可用 `XIUXIAN_SOURCE_ROOT` 指定），最近一次结果见 `docs/verify-report.json`。详细闸门与属性激活表见 `docs/architecture-and-anti-hallucination.md`，抽取边界见 `docs/extraction-manifest.md`。每次修改的进度记录见 `docs/PROGRESS.md`（提交前必须追加）。
+`scripts/verify-all.ts` 使用独立临时数据库，不会污染正式 `data/xiuxian.db`；最近一次 **117/117 通过**（以 `docs/verify-report.json` 为准；含原 69 项基线、世界引擎与多步故事专项回归、源目录只读复核；同事机器上没有旧源目录 `D:\weixin-mud` 时会自动跳过该复核，也可用 `XIUXIAN_SOURCE_ROOT` 指定）。详细闸门与属性激活表见 `docs/architecture-and-anti-hallucination.md`，抽取边界见 `docs/extraction-manifest.md`。每次修改的进度记录见 `docs/PROGRESS.md`（提交前必须追加）。
 
 > 真模型冒烟脚本 `scripts/live-smoke.ts` 已验证：不传 `--run` 零网络；使用本机 mock 完整试跑 12/12 物理调用硬上限、5 次提案 + 5 次润色 + 1 次短超时故障回退与脱敏（报告不含 Key/Bearer）。真实模型调用需你填好 `.env` 后自行执行。
 

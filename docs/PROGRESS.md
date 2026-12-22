@@ -11,9 +11,9 @@
 | 仓库 | https://github.com/AnSengong/xiuxian-auto-mud （分支 `master`） |
 | 最近提交 | 以 `git log --oneline` 为准（本文件随每次修改同步更新） |
 | 服务端 / 前端类型检查 | 主干通过（`npx tsc --noEmit`） |
-| 全量自动验收 | `scripts/verify-all.ts` 116/116 通过（2026-12-22，见 `docs/verify-report.json`） |
+| 全量自动验收 | `scripts/verify-all.ts` 117/117 通过（2026-12-22，见 `docs/verify-report.json`） |
 | 世界引擎专项 | `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）48/48 通过 |
-| 进行中（未提交） | 多人稀缺资源竞争裁定（见下方「进行中」，`tsc` 尚有 1 处类型错误待修） |
+| 进行中（未提交） | 无（P0 已提交；下一档 P1 待启动） |
 
 ## 变更记录
 
@@ -82,13 +82,37 @@
 - 验证：纯文档改动；沿用前次 `verify-all.ts` 116/116 与 `tsc --noEmit` 通过结果。
 - 备注：并行开发中的「多人稀缺资源竞争裁定」仍未提交，已在下方登记。
 
+### 2026-12-22 · feat: 多人稀缺资源竞争裁定（本次提交）
+
+- 内容：
+  - 新增纯规则、SQLite 事务原子结算的稀缺资源竞争：`instant` 先到先得；`contested` 报名期内多人提交，到期或显式裁定时按确定性全序裁出唯一胜者。
+  - 满包奖励经 `grantInTransaction` 幂等进入 `pending_rewards` 待领收据；失利者收到明确归属、裁定说明与替代去处；公开视图不泄露胜者内部 ID、评分与私有记忆；到期无人报名自动 `expired`。
+  - 接入 `GET /api/scarce-resources`、`POST /api/scarce-resources/bid`、`POST /api/scarce-resources/resolve`，前端接入轻量展示与竞夺入口。
+- 涉及文件：新增 `server/src/game/scarce-resources.ts`、`scripts/verify-scarce-resources.ts`；修改 `server/src/db/driver.ts`、`server/src/db/schema.sql`、`server/src/routes/extensions.ts`、`web/src/api/client.ts`、`web/src/main.ts`、`web/src/style.css`、`docs/codex-task-llm-random-world-engine.md`。
+- 收尾修复：
+  - `sanitizeReward` 对可选字段 `RewardItem.n` 做显式类型收窄，修复 `TS18048: 'it.n' is possibly 'undefined'`（行为等价：非正整数的物品数量仍整体拒绝）。
+  - 同分同 tick 的并列排序由随机 `player_id ASC` 改为报名顺序 `rowid ASC`，使「分数并列时先报名者胜出」可复现；同步更新函数头注释。
+  - 专项验收夹具补齐 `Fate.grade`（原先会被读档白名单丢弃而回落到按随机 ID 派生的 `legacyBirth`），并用 c 气运补 5 分与 b 构造真实同分（71:71）验证先手规则。
+- 验证：前后端 `tsc --noEmit` 通过；`verify-scarce-resources.ts` 连续 6 次均 16/16 通过；`verify-all.ts` 117/117 通过。
+- 备注：无。
+
+### 2026-12-22 · docs/chore: P0 清理（本次提交）
+
+**P0 范围与验收标准**：① 隔离会误导新人的失效旧 Vue 组件；② 处理未提交的稀缺资源代码并修掉类型错误与偶发测试失败；③ 清理启动日志旧项目名与过时文档数字。
+
+- 内容：
+  1. 失效旧 Vue 组件隔离：`web/src/components/` 的 14 个 `.vue` 迁至 `web/legacy-vue/`，新增 `web/legacy-vue/README.md` 说明不参与构建、缺少依赖且不能直接运行；同步更新 `README.md`、`CONTRIBUTING.md`、`docs/architecture-and-anti-hallucination.md`、`docs/extraction-manifest.md` 与 `web/package.json` 描述。
+  2. 启动横幅改为「仙途自衍」：`server/src/index.ts` 的启动日志不再使用旧项目名。
+  3. 收尾并提交「多人稀缺资源竞争裁定」：见上一条记录（类型错误修复 + 排序确定性修复 + 测试夹具修复）。
+  4. 文档同步：`README.md` 验收数字改为以 `docs/verify-report.json` 为准（最近一次 117/117）；`docs/verify-report.json` 更新为本次运行结果；本文件状态总览与记录更新。
+- 验收：`web/src` 下不再有 `.vue` 文件；前后端 `tsc --noEmit` 通过；`web` 的 `npm run build` 通过；`verify-scarce-resources.ts` 16/16；`verify-all.ts` 117/117。
+- 遗留/备注：
+  - 后台管理页面标题与部分内容数据中仍保留抽取来源的旧名「天道无常」（属原文/历史文案），本档未改，留待 P1/P2 评估是否统一品牌。
+  - P1（工程化与文档体系：根脚本入口、架构文档/文档导航、脚本索引、注释补齐）与 P2（CI、许可与治理）尚未开始。
+
 ## 进行中（未提交，不在主干）
 
-### 多人稀缺资源竞争裁定（`scarce-resources`）
-
-- 文件：`server/src/game/scarce-resources.ts`、`scripts/verify-scarce-resources.ts`；另有 `server/src/db/driver.ts`、`server/src/db/schema.sql`、`server/src/routes/extensions.ts`、`web/src/api/client.ts`、`web/src/main.ts`、`web/src/style.css`、`docs/codex-task-llm-random-world-engine.md` 的未提交修改。
-- 当前进度：`scripts/verify-scarce-resources.ts` 专项验收 16/16 通过；但服务端 `npx tsc --noEmit` 报 `server/src/game/scarce-resources.ts(127,125): error TS18048: 'it.n' is possibly 'undefined'`，尚未提交。
-- 下一步：修复该类型错误 → 复跑服务端 `tsc --noEmit`、`verify-scarce-resources.ts`、`verify-all.ts` → 按本文件与 `CONTRIBUTING.md` 追加记录并提交。
+当前无未提交的进行中改动。下一档从 **P1** 开始。
 
 ## 记录模板（追加到本文件末尾）
 

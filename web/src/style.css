@@ -5,6 +5,8 @@
 .life-row:hover, .life-row[aria-expanded=true] { background:var(--paper-2); }
 .life-row.sealed { border-left:3px solid var(--accent); background:#f8ebd3; color:var(--accent); }
 .letter { padding:12px; line-height:1.85; white-space:pre-wrap; background:var(--paper); overflow-wrap:anywhere; }
+.scarce-card { border:1px solid var(--line); border-radius:5px; padding:6px 8px; margin-bottom:6px; background:#fffaf0; }
+.scarce-card.closed { background:#f2ece0; opacity:.9; }
 :root {
   --ink: #1d1a16;
   --ink-soft: #4a443a;

@@ -498,11 +498,12 @@ CREATE TABLE IF NOT EXISTS llm_world_state (
 
 ## 7. 验收与测试
 
-### 第二阶段进展与摸底记录 · 2026-12-22
+### 第二/三阶段进展与摸底记录 · 2026-12-22
 
 - 已在工作区落盘：`server/src/domain/data/event-archetypes.ts`、`server/src/game/world-event-options.ts`、`server/src/game/world-event-settlement.ts`、`server/src/game/world-inquiry.ts`、`scripts/verify-world-stories.ts`，并在 `personal-letter.ts`、`llm-world-engine.ts`、`free-encounter.ts`、`runtime.ts`、`web/src/main.ts` 接入重逢、5 类机会、多效果 V2 与打听入口。
 - 摸底发现并已修复两处小问题：`world-event-settlement.ts` 续链推进时保留 `prior.informed`（避免已打听药师在下一步失忆）；`llm-world-state-repo.ts` 的 `recentDecisions` 用 `(event_type IS NULL OR event_type<>'reunion')` 规避 SQLite `NULL <>` 漏行。
-- 自动化复核：前后端 `tsc --noEmit` 与 Vite 构建通过；`verify-all.ts` 全部 112 项功能断言通过，唯一失败为外部进程在 `D:\weixin-mud\.code-graph\index.db-wal` 产生写入导致目录清单检查中断（`index.lock` 自 `2026-12-18` 存在，非本工程写入）。
+- 已补齐 Phase 3 状态与展示项：`worldEngine.legacyFallbackAvailable`（纯读 `hasLegacyFallback`）、`pendingFree.involvedPeople`（裁剪展示名，不透传内部来源键）、决策坞 `AI 世界事件` 徽标 / 事件类型 / 氛围 / 涉事人物、右栏引擎状态与最近事件类型徽标、叙事流线索取得/延续/了结/失效提示、`live-smoke.ts` 的 `schemaVersion` 与 `eventTypeDistribution` 统计。
+- 自动化复核：前后端 `tsc --noEmit` 与 Vite 构建通过；`verify-world-engine.ts`（含 `verify-world-stories.ts`）48/48 通过；`live-smoke.ts` 默认零网络通过；此前 `verify-all.ts` 全部 112 项功能断言通过，唯一失败为外部进程写入 `D:\weixin-mud\.code-graph\index.db-wal`（`index.lock` 自 `2026-12-18` 存在，非本工程写入）。
 
 ### 第一阶段验收记录 · 2026-12-22
 

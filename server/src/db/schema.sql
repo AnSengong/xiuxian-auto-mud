@@ -1103,4 +1103,40 @@ CREATE TABLE IF NOT EXISTS free_encounters (
   resolved_tick INTEGER
 );
 
+-- ============ 独立项目：多人稀缺资源竞争裁定（纯规则原子结算） ============
+CREATE TABLE IF NOT EXISTS scarce_resources (
+  resource_id       TEXT PRIMARY KEY,
+  title             TEXT NOT NULL,
+  kind              TEXT NOT NULL CHECK(kind IN ('herb','relic','cache')),
+  mode              TEXT NOT NULL CHECK(mode IN ('instant','contested')),
+  loc               TEXT NOT NULL,
+  reward_json       TEXT NOT NULL CHECK(json_valid(reward_json)),
+  fallback_loc      TEXT NOT NULL,
+  fallback_hint     TEXT NOT NULL,
+  status            TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','claimed','expired')),
+  winner_id         TEXT,
+  winner_name       TEXT,
+  winner_score      INTEGER,
+  resolution_reason TEXT,
+  created_tick      INTEGER NOT NULL,
+  expires_tick      INTEGER NOT NULL,
+  resolved_tick     INTEGER,
+  fact_event_id     INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_scarce_resources_status ON scarce_resources(status, expires_tick);
+
+CREATE TABLE IF NOT EXISTS scarce_claims (
+  resource_id  TEXT NOT NULL,
+  player_id    TEXT NOT NULL,
+  player_name  TEXT NOT NULL,
+  loc_at_bid   TEXT NOT NULL,
+  bid_tick     INTEGER NOT NULL,
+  score        INTEGER NOT NULL,
+  status       TEXT NOT NULL CHECK(status IN ('pending','won','lost','missed')),
+  reason       TEXT NOT NULL,
+  receipt_key  TEXT,
+  PRIMARY KEY (resource_id, player_id)
+);
+CREATE INDEX IF NOT EXISTS idx_scarce_claims_resource ON scarce_claims(resource_id, status, score DESC, bid_tick ASC);
+
 

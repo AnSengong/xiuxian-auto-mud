@@ -11,6 +11,9 @@ import {
 } from '../game/free-encounter.ts';
 import { listPendingRewards, claimPendingReward, discardPendingReward } from '../game/reward-service.ts';
 import { setHostActivity } from '../game/host-runner.ts';
+import {
+  listScarceResources, bidScarceResource, resolveScarceContention
+} from '../game/scarce-resources.ts';
 import { aiSettingsView, saveAiSettings } from '../game/ai-settings.ts';
 import {
   AI_PROXY, AI_NO_PROXY, AI_PROXY_SLOTS, AI_FALLBACK_MODEL, AI_SLOT_FAST_MODEL, AI_SLOT_NARRATIVE_MODEL, AI_SLOT_JUDGE_MODEL,
@@ -78,6 +81,30 @@ export function registerExtensions(app: FastifyInstance): void {
     const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
     const id = (req.body as {event_id?:unknown})?.event_id;
     return { ok: discardFreeEncounter(p.id,typeof id==='string'?id:undefined) };
+  });
+
+  /* ---------------- 多人稀缺资源竞争裁定 ---------------- */
+  app.get('/scarce-resources', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return { ok: true, items: listScarceResources(p.id, { seedDefaults: true }) };
+  });
+  app.post('/scarce-resources/bid', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const resourceId = (req.body as { resource_id?: unknown } | undefined)?.resource_id;
+    if (typeof resourceId !== 'string' || !resourceId.trim()) { reply.code(400); return { ok: false, error: 'bad_resource_id' }; }
+    const r = bidScarceResource(p.id, resourceId.trim());
+    return {
+      ...r,
+      items: listScarceResources(p.id),
+      ...(r.ok ? { snapshot: snapshotOf(p.id), pendingRewards: listPendingRewards(p.id) } : {})
+    };
+  });
+  app.post('/scarce-resources/resolve', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const resourceId = (req.body as { resource_id?: unknown } | undefined)?.resource_id;
+    if (typeof resourceId !== 'string' || !resourceId.trim()) { reply.code(400); return { ok: false, error: 'bad_resource_id' }; }
+    const r = resolveScarceContention(resourceId.trim());
+    return { ...r, items: listScarceResources(p.id), snapshot: snapshotOf(p.id), pendingRewards: listPendingRewards(p.id) };
   });
 
   /* ---------------- AI 模型/三槽位/预算 只读状态 ---------------- */

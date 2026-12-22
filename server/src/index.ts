@@ -19,7 +19,7 @@ async function main(): Promise<void> {
   // Reject invalid opt-in before bootstrap can migrate or write the world.
   const simulationEnabled = readNpcSimulationPilotEnabled();
   const simulationPlansEnabled=readNpcSimulationAiPlansEnabled();
-  console.log('[boot] 《天道无常 H5 Alpha》server v' + VERSION);
+  console.log('[boot] 仙途自衍 server v' + VERSION);
   console.log('[boot] node ' + process.version);
 
   /* 顺序严格：先建库 + 初始化世界，再起 HTTP，
