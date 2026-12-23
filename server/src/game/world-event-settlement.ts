@@ -152,7 +152,8 @@ export function settleWorldChoice({p,proposal,choice,eventId,source,check,afterC
       ...(prior?.informed?.length?{informed:[...prior.informed]}:{})};
   } else if(prior) state.chain=null;
   saveProgress(p.id,tick,state);
-  rememberEntry(p.id,{id:eventId,tick,day:w.day,title:proposal.title,body:ruleText,factId:factEventId,eventType:proposal.event_type});
+  rememberEntry(p.id,{id:eventId,tick,day:w.day,title:proposal.title,body:ruleText,factId:factEventId,
+    subjectId:witnessIds[0],eventType:proposal.event_type});
   savePlayer(p);
   const result={ok:true,ruleText,narration:ruleText,factEventId,choiceId:choice.id,check,event_id:eventId,aiUsed:false,applied};
   const changed=db.prepare(`UPDATE free_encounters SET status='resolved',result_json=?,resolved_tick=?

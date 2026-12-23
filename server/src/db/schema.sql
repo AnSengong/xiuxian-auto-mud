@@ -1088,11 +1088,13 @@ CREATE TABLE IF NOT EXISTS player_chronicle (
   event_type TEXT,
   fact_id INTEGER NOT NULL,
   sender_id TEXT,
+  subject_id TEXT,
   opened INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(player_id,entry_id),
   UNIQUE(player_id, sender_id, day)
 );
 CREATE INDEX IF NOT EXISTS ix_chronicle_player ON player_chronicle(player_id,tick DESC);
+CREATE INDEX IF NOT EXISTS ix_chronicle_person ON player_chronicle(player_id,subject_id,tick DESC);
 
 CREATE TABLE IF NOT EXISTS free_encounters (
   player_id     TEXT PRIMARY KEY,

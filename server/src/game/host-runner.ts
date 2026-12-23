@@ -330,7 +330,7 @@ export function hostPause(playerId: string): { ok: boolean; status: ReturnType<t
 
 export function hostDiscardFree(playerId: string, eventId?:string): boolean {
   const st = ensureState(playerId);
-  const ok = discardFreeEncounter(playerId,eventId);
+  const ok = discardFreeEncounter(playerId,eventId,'discarded');
   if (ok && st.paused && st.pauseReason === 'free_encounter') { st.paused = false; st.pauseReason = undefined; }
   return ok;
 }

@@ -7,6 +7,13 @@
 .letter { padding:12px; line-height:1.85; white-space:pre-wrap; background:var(--paper); overflow-wrap:anywhere; }
 .scarce-card { border:1px solid var(--line); border-radius:5px; padding:6px 8px; margin-bottom:6px; background:#fffaf0; }
 .scarce-card.closed { background:#f2ece0; opacity:.9; }
+.bio-modal { width:min(760px, 95vw); }
+.bio-filters { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:8px; margin-bottom:8px; }
+.bio-filters select { width:100%; margin-top:3px; padding:4px 6px; border:1px solid var(--line); border-radius:4px; background:#fffdf8; }
+.bio-list { max-height:52vh; overflow:auto; border:1px solid var(--line); border-radius:5px; background:#fffaf0; }
+.bio-item { border-bottom:1px solid #e6dcc8; }
+.bio-item:last-child { border-bottom:0; }
+.bio-fact { margin-top:8px; padding:7px 9px; border-left:3px solid var(--gold); background:#f5eddd; font-size:12px; color:#4f3f26; }
 :root {
   --ink: #1d1a16;
   --ink-soft: #4a443a;

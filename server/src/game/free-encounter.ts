@@ -6,7 +6,7 @@ import { relationOf, relationBand } from '../domain/relations.ts';
 import { isNpcAliveAt } from '../domain/personality.ts';
 import { chainView, knowsChain } from './llm-world-engine.ts';
 import { randomUUID } from 'node:crypto';
-import { ASPIRATIONS, progressOf, recentDecisions } from '../db/repositories/llm-world-state-repo.ts';
+import { ASPIRATIONS, progressOf, recentDecisions, rememberEntryOnce } from '../db/repositories/llm-world-state-repo.ts';
 import { otherBreakpoint, publicSource, selectSource, spendSlot, stillValid, type EventSource } from './llm-world-engine.ts';
 /**
  * 大模型主力随机奇遇（独立项目新增）。
@@ -420,13 +420,40 @@ export function releaseInvalidProposal(p:Player):boolean {
   if(!parsed?.event_id) return false;
   if(stillValid(p,parsed.proposal.involved_location_id,peopleOf(parsed.proposal),parsed.source) &&
     inspectFreeEncounterProposal(parsed.proposal,worldContext(p,parsed.source).env).ok) return false;
-  return discardFreeEncounter(p.id,parsed.event_id);
+  return discardFreeEncounter(p.id,parsed.event_id,'expired');
 }
 
-export function discardFreeEncounter(playerId:string,eventId?:string):boolean {
-  return getDb().prepare(`UPDATE free_encounters SET status='discarded',resolved_tick=?
+export function discardFreeEncounter(playerId:string,eventId?:string,recordReason?:'discarded'|'expired'):boolean {
+  const db = getDb();
+  const prev = recordReason && eventId
+    ? db.prepare("SELECT * FROM free_encounters WHERE player_id=? AND status='pending' AND json_extract(body,'$.event_id') IS ?")
+        .get(playerId, eventId) as Record<string, unknown> | undefined
+    : undefined;
+  const w = world();
+  const changed = db.prepare(`UPDATE free_encounters SET status='discarded',resolved_tick=?
     WHERE player_id=? AND status='pending' AND json_extract(body,'$.event_id') IS ?`)
-    .run(world().tick,playerId,eventId ?? null).changes===1;
+    .run(w.tick,playerId,eventId ?? null).changes===1;
+  if (changed && recordReason && eventId && prev) {
+    const parsed = pendingRowOf(prev);
+    if (parsed?.event_id) {
+      const locId = parsed.proposal.involved_location_id;
+      const locName = LOCATIONS[locId]?.name ?? locId;
+      const title = recordReason === 'expired' ? `散去 · ${parsed.proposal.title}` : `放弃 · ${parsed.proposal.title}`;
+      const body = recordReason === 'expired'
+        ? `地点：${locName}；人事已变，奇遇「${parsed.proposal.title}」已散，未能成行。`
+        : `地点：${locName}；你选择先不理会奇遇「${parsed.proposal.title}」。`;
+      const factId = appendEventsWithIds(w, [{
+        t: 'sys', actor: playerId, loc: locId, audience: 'self', memo: true, text: body
+      }]).ids[0] ?? 0;
+      rememberEntryOnce(playerId, {
+        id: `${recordReason === 'expired' ? 'exp' : 'disc'}_${eventId}`,
+        tick: w.tick, day: w.day, title, body, factId,
+        subjectId: peopleOf(parsed.proposal)[0],
+        eventType: recordReason
+      });
+    }
+  }
+  return changed;
 }
 
 const MAG_INDEX: Record<FreeMagnitude, 1 | 2 | 3> = { small: 1, medium: 2, large: 3 };
@@ -450,7 +477,7 @@ export async function resolveFreeEncounter(playerId: string, choiceId: string, e
       if (!p) return { ok: false, error: 'player_not_found' };
       const tick = world().tick;
       if (eventId && !stillValid(p,parsed.proposal.involved_location_id,peopleOf(parsed.proposal),parsed.source)) {
-        discardFreeEncounter(playerId,eventId);
+        discardFreeEncounter(playerId,eventId,'expired');
         return {ok:false,error:'stale_context'};
       }
       if (eventId && otherBreakpoint(p)) return {ok:false,error:'pending'};
@@ -459,7 +486,7 @@ export async function resolveFreeEncounter(playerId: string, choiceId: string, e
       if ('effects' in choice) {
         if (!eventId || !('schema_version' in parsed.proposal)) return {ok:false,error:'pending_corrupt'};
         if (!inspectFreeEncounterProposal(parsed.proposal,worldContext(p,parsed.source).env).ok) {
-          discardFreeEncounter(playerId,eventId);
+          discardFreeEncounter(playerId,eventId,'expired');
           return {ok:false,error:'stale_context'};
         }
         return settleWorldChoice({p,proposal:parsed.proposal,choice,eventId,source:parsed.source,check,afterCommit});

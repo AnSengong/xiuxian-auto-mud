@@ -80,7 +80,7 @@ export function registerExtensions(app: FastifyInstance): void {
   app.post('/free-encounter/discard', async (req, reply) => {
     const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
     const id = (req.body as {event_id?:unknown})?.event_id;
-    return { ok: discardFreeEncounter(p.id,typeof id==='string'?id:undefined) };
+    return { ok: discardFreeEncounter(p.id,typeof id==='string'?id:undefined,'discarded') };
   });
 
   /* ---------------- 多人稀缺资源竞争裁定 ---------------- */

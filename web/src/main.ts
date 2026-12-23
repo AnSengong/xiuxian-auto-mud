@@ -11,6 +11,11 @@ let scarceItems: Rec[] = [];
 let logs: LogEntry[] = [];
 const seenLogKeys = new Set<string>();
 let modalOpen = false;
+let bioOpen = false;
+let bioFilter: { kind: string; person: string; fromDay: string; toDay: string } = { kind: 'all', person: '', fromDay: '', toDay: '' };
+let bioData: Rec = { entries: [], facets: { people: [], periods: [], counts: {} } };
+let bioSelected = '';
+let bioFact: Rec | null = null;
 let readingEntry = '';
 let busy = false;
 let busyText = '处理中…';
@@ -116,6 +121,25 @@ function eventTypeLabel(t: string): string {
   return map[t] ?? '';
 }
 
+function chronicleTag(e: Rec): string {
+  const sealed = e.kind === 'letter' && !num(e.opened);
+  if (sealed) return '未拆';
+  if (e.kind === 'letter') return '书信';
+  const et = str(e.event_type);
+  if (et === 'reunion') return '重逢';
+  if (et === 'scarce_win') return '夺得';
+  if (et === 'scarce_loss') return '失利';
+  if (et === 'discarded') return '放弃';
+  if (et === 'expired') return '散去';
+  return '抉择';
+}
+
+async function loadBiography(): Promise<void> {
+  const r = await api.chronicle(bioFilter);
+  if (r.ok && r.data) bioData = rec(r.data);
+  else showToast('传记读取失败：' + (r.error ?? 'unknown'), true);
+}
+
 const handlers: Record<string, (el: HTMLElement) => void> = {
   'host-start': () => { void withBusy(async () => {
     const r = await api.hostStart({ strategy: str(rec(status.config).strategy, 'travel'), intervalMs: num(rec(status.config).intervalMs, 1500), verbosity: str(rec(status.config).verbosity, 'brief') });
@@ -171,6 +195,39 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     if (rec(r.data).ok) pushLog('summary','托管','已放弃本次奇遇提案。');
     else showToast('这张奇遇已过期，请查看当前决策。',true);
   }); },
+  'open-bio': () => {
+    bioOpen = true; bioSelected = ''; bioFact = null;
+    void loadBiography().then(() => render());
+  },
+  'bio-kind': (el) => {
+    bioFilter.kind = el.dataset.kind ?? 'all'; bioSelected = ''; bioFact = null;
+    void loadBiography().then(() => render());
+  },
+  'bio-open-letter': (el) => {
+    const id = el.dataset.id ?? '';
+    if (!id) return;
+    void withBusy(async () => {
+      const r = await api.openLetter(id);
+      if (rec(r.data).ok) { bioSelected = id; bioFact = null; await loadBiography(); }
+      else showToast('这封信已不在行囊中。', true);
+    }, '正在拆信…');
+  },
+  'bio-select': (el) => {
+    const id = el.dataset.id ?? '';
+    bioSelected = bioSelected === id ? '' : id;
+    bioFact = null;
+    render();
+  },
+  'bio-trace': (el) => {
+    const id = el.dataset.id ?? '';
+    if (!id) return;
+    void (async () => {
+      const r = await api.chronicleFact(id);
+      if (r.ok && r.data) bioFact = rec(r.data);
+      else showToast('无法追溯该条目事实', true);
+      render();
+    })();
+  },
   'read-entry': el => {
     const id = el.dataset.id ?? '';
     if (readingEntry === id) { readingEntry=''; render(); return; }
@@ -330,12 +387,12 @@ function renderLife(engine:Rec):string {
     <div class="small muted">续查地点 · ${esc(arr(chain.destinations).join(' 或 '))} · 第 ${num(chain.expire_tick)} 刻前</div>`:''}
     ${inquiry.id?`<button class="btn small" data-act="inquire" data-id="${esc(str(inquiry.id))}" data-name="${esc(str(inquiry.name))}">向药师打听采药客</button>`:''}
     ${clues.length?'<div class="section-title">手中线索</div>'+clues.map(c=>`<div class="small">${esc(str(c.title))} · ${esc(str(c.hint))} · 第 ${num(c.expiresAt)} 刻前</div>`).join(''):''}
-    <div class="section-title">修仙纪 · 尺素</div>
+    <div class="section-title" style="display:flex;justify-content:space-between;align-items:center"><span>修仙纪 · 尺素</span><button class="btn small" data-act="open-bio">翻阅传记</button></div>
     ${entries.length ? `<div class="life-list">${entries.map(e=>{
       const sealed=e.kind==='letter' && !num(e.opened);
       const selected=readingEntry===e.id;
       return `<button class="life-row ${sealed?'sealed':''}" data-act="read-entry" data-id="${esc(str(e.id))}" data-sealed="${sealed?'yes':'no'}" aria-expanded="${selected}">
-        <small>第 ${num(e.day)} 日 · ${sealed?'未拆':e.kind==='letter'?'书信':e.event_type==='reunion'?'重逢':'抉择'}</small>
+        <small>第 ${num(e.day)} 日 · ${chronicleTag(e)}</small>
         <strong>${esc(str(e.title))}</strong></button>
         ${selected && !sealed ? `<article class="letter">${esc(str(e.body))}</article>` : ''}`;
     }).join('')}</div>` : '<p class="small muted">拍板后的经历会记在这里。与人结交后，异地歇息或静修时可能收到故人来信。</p>'}
@@ -530,6 +587,70 @@ function renderModal(): string {
   </div>`;
 }
 
+function renderBioModal(): string {
+  if (!bioOpen) return '';
+  const entries = arr(bioData.entries).map(rec);
+  const facets = rec(bioData.facets);
+  const counts = rec(facets.counts);
+  const people = arr(facets.people).map(rec);
+  const periods = arr(facets.periods).map(rec);
+  const tabs: Array<[string, string]> = [
+    ['all', '全部'], ['decision', '抉择'], ['letter', '书信'],
+    ['reunion', '重逢'], ['scarce', '争锋'], ['missed', '错过与放弃']
+  ];
+  const tracedFact = bioFact ? rec(bioFact.fact) : null;
+  const tracedSealed = bioFact ? bool(bioFact.sealed) : false;
+  return `<div class="modal-mask" data-mask="bio">
+    <div class="modal bio-modal">
+      <h2>修仙纪 · 人生传记</h2>
+      <div class="chips" style="margin-bottom:8px">${tabs.map(([k, label]) =>
+        `<button class="btn small ${bioFilter.kind === k ? 'primary' : ''}" data-act="bio-kind" data-kind="${k}">${label}（${num(counts[k])}）</button>`).join('')}</div>
+      <div class="bio-filters">
+        <label class="small">关联人物
+          <select data-bio-filter="person">
+            <option value="">全部人物</option>
+            ${people.map(p => `<option value="${esc(str(p.id))}" ${bioFilter.person === str(p.id) ? 'selected' : ''}>${esc(str(p.name))}（${num(p.count)}）</option>`).join('')}
+          </select>
+        </label>
+        <label class="small">起始日
+          <select data-bio-filter="fromDay">
+            <option value="">不限</option>
+            ${periods.map(p => `<option value="${num(p.day)}" ${bioFilter.fromDay === String(num(p.day)) ? 'selected' : ''}>第 ${num(p.day)} 日</option>`).join('')}
+          </select>
+        </label>
+        <label class="small">截止日
+          <select data-bio-filter="toDay">
+            <option value="">不限</option>
+            ${periods.map(p => `<option value="${num(p.day)}" ${bioFilter.toDay === String(num(p.day)) ? 'selected' : ''}>第 ${num(p.day)} 日</option>`).join('')}
+          </select>
+        </label>
+      </div>
+      <div class="bio-list">
+        ${entries.length ? entries.map(e => {
+          const id = str(e.id);
+          const sealed = e.kind === 'letter' && !num(e.opened);
+          const selected = bioSelected === id;
+          return `<div class="bio-item ${sealed ? 'sealed' : ''}">
+            <button class="life-row ${sealed ? 'sealed' : ''}" data-act="${sealed ? 'bio-open-letter' : 'bio-select'}" data-id="${esc(id)}" aria-expanded="${selected}">
+              <small>第 ${num(e.day)} 日 · 刻 ${num(e.tick)} · ${chronicleTag(e)}${str(e.personName) ? ' · ' + esc(str(e.personName)) : ''}</small>
+              <strong>${esc(str(e.title))}</strong>
+            </button>
+            ${selected && !sealed ? `<article class="letter">${esc(str(e.body))}
+              <div style="margin-top:8px"><button class="btn small" data-act="bio-trace" data-id="${esc(id)}">追溯原始事实</button></div>
+              ${bioFact && rec(bioFact.entry).id === id ? (tracedSealed
+                ? '<div class="small muted" style="margin-top:6px">此信未拆封。</div>'
+                : tracedFact && num(tracedFact.id) > 0
+                  ? `<div class="bio-fact"><b>权威事实 #${num(tracedFact.id)}</b> · 第 ${num(tracedFact.tick)} 刻${str(tracedFact.locName) ? ' · ' + esc(str(tracedFact.locName)) : ''}${tracedFact.causeEventId ? ` · 溯源 #${num(tracedFact.causeEventId)}` : ''}<div>${esc(str(tracedFact.text))}</div></div>`
+                  : '<div class="small muted" style="margin-top:6px">未找到对应公开或本人原始事实。</div>') : ''}
+            </article>` : ''}
+          </div>`;
+        }).join('') : '<p class="small muted">当前筛选条件下暂无记录。</p>'}
+      </div>
+      <div class="foot"><button class="btn" data-act="close-bio">关闭</button></div>
+    </div>
+  </div>`;
+}
+
 function render(): void {
   const panes = '.sidebar, .life-list';
   const scroll = Array.from(app.querySelectorAll(panes), el=>el.scrollTop);
@@ -585,6 +706,7 @@ function render(): void {
     </div>
     ${renderDock(snap, status)}
     ${renderModal()}
+    ${renderBioModal()}
     ${toastMsg ? `<div class="toast ${toastBad ? 'bad' : ''}">${esc(toastMsg)}</div>` : ''}
   `;
   app.querySelectorAll(panes).forEach((el,i)=>{ el.scrollTop=scroll[i] ?? 0; });
@@ -597,10 +719,12 @@ document.addEventListener('click', (ev) => {
   const target = ev.target as HTMLElement | null;
   if (!target) return;
   if (target.dataset.mask === '1') { modalOpen = false; render(); return; }
+  if (target.dataset.mask === 'bio') { bioOpen = false; render(); return; }
   const el = target.closest('[data-act]') as HTMLElement | null;
   if (!el) return;
   const act = el.dataset.act ?? '';
   if (act === 'close-modal') { modalOpen = false; render(); return; }
+  if (act === 'close-bio') { bioOpen = false; render(); return; }
   if (act === 'open-config') { modalOpen = true; render(); return; }
   if (act === 'apply-path') {
     pathDirty = false;
@@ -615,6 +739,13 @@ document.addEventListener('change', (ev) => {
   const target = ev.target as HTMLElement | null;
   if (!target) return;
   if (target.id === 'path-input') { pathDraft = (target as HTMLInputElement).value; pathDirty = true; return; }
+  const bioKey = target.dataset.bioFilter as keyof typeof bioFilter | undefined;
+  if (bioKey) {
+    bioFilter[bioKey] = (target as HTMLSelectElement).value;
+    bioSelected = ''; bioFact = null;
+    void loadBiography().then(() => render());
+    return;
+  }
   const key = target.dataset.cfg;
   if (!key) return;
   const value = (target as HTMLSelectElement).value;
@@ -630,6 +761,6 @@ document.addEventListener('input', (ev) => {
 async function boot(): Promise<void> {
   await ensureLogin();
   await refresh();
-  setInterval(() => { if (!busy && !modalOpen && document.activeElement?.tagName !== 'SELECT') void refresh(); }, 2600);
+  setInterval(() => { if (!busy && !modalOpen && !bioOpen && document.activeElement?.tagName !== 'SELECT') void refresh(); }, 2600);
 }
 void boot();

@@ -1,4 +1,4 @@
-import { openLetter } from '../db/repositories/llm-world-state-repo.ts';
+import { openLetter, queryChronicle, traceChronicleFact, type ChronicleFilterKind } from '../db/repositories/llm-world-state-repo.ts';
 /**
  * 托管调度器 REST 接口（独立项目）。所有回合仍由 runAction 规则结算。
  */
@@ -54,5 +54,24 @@ export function registerHost(app: FastifyInstance): void {
     const p=requirePlayer(req,reply); if(!p) return {ok:false,error:'no_session'};
     const id = bodyObj(req).id;
     return {ok:typeof id==='string' && openLetter(p.id,id)};
+  });
+  app.get('/host/chronicle', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const q = (req.query ?? {}) as Record<string, unknown>;
+    const kind = typeof q.kind === 'string' && ['all', 'letter', 'decision', 'reunion', 'scarce', 'missed'].includes(q.kind)
+      ? q.kind as ChronicleFilterKind : 'all';
+    const person = typeof q.person === 'string' && q.person.trim() ? q.person.trim() : undefined;
+    const fromDay = q.fromDay !== undefined && q.fromDay !== '' && Number.isFinite(Number(q.fromDay)) ? Number(q.fromDay) : undefined;
+    const toDay = q.toDay !== undefined && q.toDay !== '' && Number.isFinite(Number(q.toDay)) ? Number(q.toDay) : undefined;
+    const limit = q.limit !== undefined && q.limit !== '' && Number.isFinite(Number(q.limit)) ? Number(q.limit) : 40;
+    return { ok: true, ...queryChronicle(p.id, { kind, person, fromDay, toDay, limit }) };
+  });
+  app.get('/host/chronicle/:entryId/fact', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const entryId = String((req.params as { entryId?: unknown }).entryId ?? '').trim();
+    if (!entryId) { reply.code(400); return { ok: false, error: 'bad_entry_id' }; }
+    const traced = traceChronicleFact(p.id, entryId);
+    if (!traced) { reply.code(404); return { ok: false, error: 'not_found' }; }
+    return { ok: true, ...traced };
   });
 }

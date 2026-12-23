@@ -55,5 +55,5 @@ export function recordReunion(p:Player,w:WorldState,id:string,event:GameEvent,fa
     .get(p.id,event.causeEventId!);
   if(!row || !factId) throw Error('missing_reunion_evidence');
   rememberEntry(p.id,{id:'reunion_'+row.entry_id,tick:w.tick,day:w.day,title:'重逢 · '+npcDefOf(w,id)!.name,
-    body:event.text,eventType:'reunion',factId});
+    body:event.text,eventType:'reunion',subjectId:id,factId});
 }

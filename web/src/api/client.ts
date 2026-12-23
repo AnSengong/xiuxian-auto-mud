@@ -59,6 +59,17 @@ export const api = {
   freeRoll: () => request<Record<string, unknown>>('POST', '/free-encounter/roll', {}),
   freeResolve: (choiceId: string, event_id?: string) => request<Record<string, unknown>>('POST', '/free-encounter/resolve', { choiceId, event_id }),
   openLetter: (id:string) => request<Record<string, unknown>>('POST', '/host/letter/open', { id }),
+  chronicle: (params: { kind?: string; person?: string; fromDay?: string; toDay?: string; limit?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.kind) qs.set('kind', params.kind);
+    if (params.person) qs.set('person', params.person);
+    if (params.fromDay) qs.set('fromDay', params.fromDay);
+    if (params.toDay) qs.set('toDay', params.toDay);
+    if (params.limit) qs.set('limit', String(params.limit));
+    const q = qs.toString();
+    return request<Record<string, unknown>>('GET', '/host/chronicle' + (q ? '?' + q : ''));
+  },
+  chronicleFact: (entryId: string) => request<Record<string, unknown>>('GET', `/host/chronicle/${encodeURIComponent(entryId)}/fact`),
   freeDiscard: (event_id?: string) => request<Record<string, unknown>>('POST', '/host/free-encounter/discard', { event_id }),
   pendingClaim: (id: number) => request<Record<string, unknown>>('POST', '/pending-rewards/claim', { id }),
   pendingDiscard: (id: number) => request<Record<string, unknown>>('POST', '/pending-rewards/discard', { id }),

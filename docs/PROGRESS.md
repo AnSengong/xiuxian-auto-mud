@@ -11,9 +11,10 @@
 | 仓库 | https://github.com/AnSengong/xiuxian-auto-mud （分支 `master`） |
 | 最近提交 | 以 `git log --oneline` 为准（本文件随每次修改同步更新） |
 | 服务端 / 前端类型检查 | 主干通过（`npx tsc --noEmit`） |
-| 全量自动验收 | `scripts/verify-all.ts` 117/117 通过（2026-12-22，见 `docs/verify-report.json`） |
+| 全量自动验收 | `scripts/verify-all.ts` 117/117 通过（2026-12-23，见 `docs/verify-report.json`） |
 | 世界引擎专项 | `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）48/48 通过 |
-| 进行中（未提交） | 无（P0 已提交；下一档 P1 待启动） |
+| 传记 / 稀缺专项 | `verify-chronicle.ts` 17/17、`verify-scarce-resources.ts` 16/16 通过 |
+| 进行中（未提交） | 无 |
 
 ## 变更记录
 
@@ -110,9 +111,26 @@
   - 后台管理页面标题与部分内容数据中仍保留抽取来源的旧名「天道无常」（属原文/历史文案），本档未改，留待 P1/P2 评估是否统一品牌。
   - P1（工程化与文档体系：根脚本入口、架构文档/文档导航、脚本索引、注释补齐）与 P2（CI、许可与治理）尚未开始。
 
+### 2026-12-23 · feat: 修仙纪 / 人生传记升级（本次提交）
+
+- 内容：
+  - `player_chronicle` 新增可空列 `subject_id` 与索引 `ix_chronicle_person`（登记于 `REQUIRED_COLUMNS`），仅用于关联人物归类，绝不污染 `sender_id` 与寄信规则 `maySendLetter`。
+  - 补齐「放弃 / 散去」留档：`discardFreeEncounter` 支持显式记录 `discarded` / `expired`（写入权威 `world_events` 与 `rememberEntryOnce`）；`recordReunion` 与 `world-event-settlement.ts` 写入 `subjectId`；`recentDecisions` 排除 `reunion / scarce_win / scarce_loss / discarded / expired`，避免污染模型 `recent_event_types`。
+  - 新增 `queryChronicle`（支持按类型 `all/letter/decision/reunion/scarce/missed`、关联人物、世界日时期筛选，返回 facets 计数）与 `traceChronicleFact`（严格校验本人权限、未拆信不泄密、联查 `world_events` 时限定本人或公开事件）。
+  - 接入 `GET /api/host/chronicle` 与 `GET /api/host/chronicle/:entryId/fact`；前端右栏「修仙纪 · 尺素」新增「翻阅传记」弹窗，支持多维筛选、就地拆信与「追溯原始事实」。
+- 涉及文件：新增 `scripts/verify-chronicle.ts`；修改 `server/src/db/schema.sql`、`server/src/db/driver.ts`、`server/src/db/repositories/llm-world-state-repo.ts`、`server/src/game/personal-letter.ts`、`server/src/game/world-event-settlement.ts`、`server/src/game/free-encounter.ts`、`server/src/game/host-runner.ts`、`server/src/routes/extensions.ts`、`server/src/routes/host.ts`、`web/src/api/client.ts`、`web/src/main.ts`、`web/src/style.css`、`docs/verify-report.json`。
+- 验证：
+  - `scripts/verify-all.ts`：117/117 通过（含源目录 685183 文件清单与 941 源码哈希零变动）
+  - `scripts/verify-chronicle.ts`：17/17 通过
+  - `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）：48/48 通过
+  - `scripts/verify-scarce-resources.ts`：16/16 通过
+  - `server` `tsc --noEmit`：通过（exit 0）
+  - `web` `tsc --noEmit` + Vite 构建：通过（280ms）
+- 遗留/备注：无。
+
 ## 进行中（未提交，不在主干）
 
-当前无未提交的进行中改动。下一档从 **P1** 开始。
+当前无未提交的进行中改动。
 
 ## 记录模板（追加到本文件末尾）
 
