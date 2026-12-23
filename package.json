@@ -2,6 +2,7 @@
   "name": "xiuxian-auto-mud",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "description": "仙途自衍：托管决策 + 活世界 NPC + 多模型防幻觉的文字修仙（Fastify + node:sqlite + Vite）",
   "scripts": {
     "dev": "npm --prefix server run dev",
@@ -13,6 +14,10 @@
     "verify:scarce": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-scarce-resources.ts",
     "verify:chronicle": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-chronicle.ts",
     "verify:summary": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-return-summary.ts",
+    "verify:aspiration": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-aspiration-lens.ts",
+    "verify:policy": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-host-policy.ts",
+    "verify:bonds": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-npc-bonds.ts",
+    "verify:features": "npm run verify:scarce && npm run verify:chronicle && npm run verify:summary && npm run verify:aspiration && npm run verify:policy && npm run verify:bonds",
     "smoke": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/live-smoke.ts"
   },
   "engines": {

@@ -234,8 +234,10 @@ async function hostStepCore(playerId: string, st: HostState): Promise<HostStepRe
       if (claimedAny) {
         const afterClaim = loadPlayerById(playerId);
         if (afterClaim && !detectBreakpoint(afterClaim)) {
+          st.steps++;
+          st.consecutiveErrors = 0;
           st.paused = false; st.pauseReason = undefined;
-          p = afterClaim;
+          return { ok: true, paused: false, logs: st.logs, snapshot: buildSnapshot(afterClaim) };
         } else {
           if (!st.paused || st.pauseReason !== bp) pause(st, bp);
           return { ok: true, paused: true, pauseReason: bp, logs: st.logs, snapshot: buildSnapshot(afterClaim ?? p) };

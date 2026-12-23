@@ -67,7 +67,7 @@ try {
 
   const g = (await call('auth/guest')).json();
   const p = players.loadPlayerById(g.player.id)!;
-  p.loc = 'guandao'; p.stones = 10; players.savePlayer(p);
+  p.loc = 'guandao'; p.stones = 10; p.items = []; players.savePlayer(p);
   const token = g.token as string;
 
   // 1) 默认三项授权全关
@@ -143,6 +143,15 @@ try {
   const normStep = await host.hostStep(p.id);
   check(!normStep.paused && players.loadPlayerById(p.id)!.items.some(i => i.name === '灵芝草'),
     '普通待领物在背包有空位且开启授权时自动领取');
+
+  // 6b) 背包满时即使开启授权也暂停于 pending_reward
+  const fullP = players.loadPlayerById(p.id)!;
+  fullP.items = [{ name: '蛇胆', n: 1 }, { name: '鹰羽', n: 1 }];
+  players.savePlayer(fullP);
+  db.prepare(`INSERT INTO pending_rewards (player_id,kind,item_name,quantity,reason,idempotency_key,instance_id,chronicle_json,status,created_tick)
+    VALUES (?,?,?,?,?,?,NULL,NULL,'pending',?)`).run(p.id, 'item', '灵芝草', 1, '满包测试', 'full-1', w.tick);
+  const fullPause = await host.hostStep(p.id);
+  check(fullPause.paused && fullPause.pauseReason === 'pending_reward', '背包已满时停止自动领取并暂停确认');
 
   // 7) 持久化不污染其他进度列
   repo.saveProgress(p.id, w.tick, { ...repo.progressOf(p.id, w.tick), gauge: 2, cooldown: 1, aspiration: 'trade' });

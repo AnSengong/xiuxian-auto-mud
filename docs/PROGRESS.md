@@ -13,7 +13,7 @@
 | 服务端 / 前端类型检查 | 主干通过（`npx tsc --noEmit`） |
 | 全量自动验收 | `scripts/verify-all.ts` 117/117 通过（2026-12-23，见 `docs/verify-report.json`） |
 | 世界引擎专项 | `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）50/50 通过 |
-| 专项验收（合计） | `verify-chronicle.ts` 17/17、`verify-scarce-resources.ts` 16/16、`verify-return-summary.ts` 10/10、`verify-aspiration-lens.ts` 10/10、`verify-host-policy.ts` 8/8、`verify-npc-bonds.ts` 10/10 通过 |
+| 专项验收（合计） | `npm run verify:features` 72/72 通过（`scarce` 16、`chronicle` 17、`summary` 10、`aspiration` 10、`policy` 9、`bonds` 10） |
 | 进行中（未提交） | 无 |
 
 ## 变更记录
@@ -219,6 +219,21 @@
   - `scripts/verify-world-engine.ts`：50/50 通过
   - `server` `tsc --noEmit` & `web` `tsc --noEmit` + Vite 构建：通过
 - 遗留/备注：「玩家的一生」文档规划的七项核心体验现已全部拥有可运行、可验证的第一版实现。
+
+### 2026-12-23 · chore/ci/docs: 补齐根脚本与文档索引、新增 CI 工作流并修复待领单步偶发（本次提交）
+
+- 内容：
+  1. 根 `package.json`：补充 `"type": "module"`（消除直接跑 `scripts/*.ts` 时的 `MODULE_TYPELESS_PACKAGE_JSON` 警告），补齐 `verify:aspiration`、`verify:policy`、`verify:bonds` 及汇总命令 `verify:features`。
+  2. 新增 `.github/workflows/ci.yml`：在 push / PR 上自动运行 `npm run check`、`npm run build`、`npm run verify`、`npm run verify:features` 与默认零网络 `npm run smoke`。
+  3. 同步更新 `scripts/README.md`、`docs/ARCHITECTURE.md`、`docs/player-life-design.md`、`docs/codex-task-llm-random-world-engine.md` 的模块地图、脚本清单与状态口径。
+  4. 顺手修复 `npm run verify:features` 实测暴露的两处稳定性问题：`host-runner.ts` 自动领取普通待领物后当步直接返回（不与同一步移动/遇敌混叠）；`scripts/verify-host-policy.ts` 显式清空初始背包并补充满包暂停断言（9/9）。
+- 涉及文件：新增 `.github/workflows/ci.yml`；修改 `package.json`、`scripts/README.md`、`docs/ARCHITECTURE.md`、`docs/player-life-design.md`、`docs/codex-task-llm-random-world-engine.md`、`server/src/game/host-runner.ts`、`scripts/verify-host-policy.ts`。
+- 验证：
+  - `npm run check`：通过（server + web `tsc --noEmit`）
+  - `npm run build`：通过（197ms）
+  - `npm run verify:features`：72/72 全绿（零 ESM 警告）
+  - `npm run smoke`：默认零网络通过
+- 遗留/备注：`LICENSE`（属内部协作仓库法律选型）与后台管理旧名「天道无常」的统一评估留待团队人工拍板；真模型 `live-smoke.ts --run` 与 `3100` 真人浏览器交互走查按需执行。
 
 ## 进行中（未提交，不在主干）
 

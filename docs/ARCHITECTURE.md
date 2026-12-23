@@ -45,11 +45,14 @@
 | `server/src/index.ts` | 启动顺序：建库/引导世界 → HTTP listen → 起世界时钟与闲置冻结 → 优雅退出 | 不要把起钟提前到 `bootstrap()`（测试会反复调） |
 | `server/src/app.ts` | Fastify 装配、CORS、审计钩子、`/` 与 `/api` 双前缀挂载核心路由、静态单页 | 当前只挂 health / auth / game / extensions / host + 单页；`admin.ts` 等精简版未挂载 |
 | `server/src/routes/game.ts` | 核心玩法接口：`/action`、`/world`、`/events`、`/chat`、`/rumors`、`/presence` 等 | 新动作优先在 `domain/actions.ts` 注册，路由只做转发与视图 |
-| `server/src/routes/host.ts` | 托管、信件、纪事（档案）与回归摘要接口 `/host/*` | 所有回合仍经 `runAction` |
+| `server/src/routes/host.ts` | 托管、信件、传记/事实追溯、回归摘要与只读羁绊视图接口 `/host/*` | 所有回合仍经 `runAction`；绝不开放前端直接改好感写接口 |
 | `server/src/routes/extensions.ts` | 待领奖励、自由奇遇、稀缺资源、AI 状态/配置接口 | 绝不下发任何 API Key 明文 |
 | `server/src/routes/auth.ts` / `health.ts` | 游客/注册/登录/角色命名；健康检查 | — |
 | `server/src/game/runtime.ts` | 世界状态入口 `world()`、`bootstrap()`、`evolveWorldOnce()`、`runAction()`、时钟/闲置接线 | **超大文件（抽取遗留）**：新功能不要继续往里堆，优先拆到独立模块后从 runtime 调用 |
-| `server/src/game/host-runner.ts` | 前台托管调度器：自动 move/explore/rest/cultivate，异常与关键节点暂停 | 修改前先看 `verify-all.ts` 里的托管断言 |
+| `server/src/game/host-runner.ts` + `domain/host-policy.ts` | 前台托管调度器与低风险授权边界（默认全关，红线永不放行） | 修改前先看 `verify-all.ts` 托管段与 `npm run verify:policy` |
+| `server/src/game/return-summary.ts` | 离线 / 久别回归摘要（纯规则、零 LLM、停走不补造年月、严守投递可见范围） | 专测 `npm run verify:summary` |
+| `server/src/game/npc-bonds.ts` | 故人深化与宿敌成长：沿用 `world_npcs.relation`，台账 `npc_bond_ledger` 绑定真实 `fact_event_id`，跨档写入修仙纪 | 专测 `npm run verify:bonds` |
+| `server/src/domain/aspiration-lens.ts` | 志向差异化解法：7 种志向门径与 V2 奇遇 `ASP` 专属解法、透明检定加值 | 专测 `npm run verify:aspiration` |
 | `server/src/game/ai-gateway.ts` + `ai-provider.ts` + `ai-router.ts` / `ai-budget.ts` / `ai-slots.ts` / `ai-proxy-policy.ts` | AI 唯一入口：用途校验、三槽位路由、代理策略、预算、单次故障切换、URL/日志脱敏 | Key 只允许在服务端；不要绕过网关直接发请求 |
 | `server/src/game/free-encounter.ts` + `world-event-options.ts` + `world-event-settlement.ts` + `world-inquiry.ts` + `personal-letter.ts` + `llm-world-engine.ts` | 随机奇遇与「活世界」扩展：V2 多效果提案、8 类临时原型 NPC、最多 3 步事件链、5 类公开/在场机会、药铺打听、故人来信与重逢 | 失败必须能回退到固定 21 条奇遇池；改动后跑 `npm run verify:world` |
 | `server/src/game/reward-service.ts` | 幂等发奖、背包满转待领、唯一道具实例与来源履历 | 禁止绕过它直接改玩家数值/物品 |
@@ -118,8 +121,9 @@ POST /api/scarce-resources/resolve    显式裁定（到期也会由 resolveDueS
 | 新动作/改动作效果 | `domain/types.ts`（Action）、`domain/actions.ts`、`domain/actions/<动作>.ts`、`routes/game.ts`、`verify-all.ts` 对应断言 |
 | 改数值/物品/功法/文案数据 | `server/src/domain/data/`（见该目录 README）、`domain/world-data.ts`；改完跑 `npm run check` + `npm run verify` |
 | 改 AI 提示词/校验/防幻觉 | `game/free-encounter.ts`、`game/ai-gateway.ts`、`game/ai-provider.ts`、`shared/text-scrub.ts`、`docs/architecture-and-anti-hallucination.md` |
-| 改托管策略/暂停条件 | `game/host-runner.ts`、`game/llm-world-engine.ts`、`verify-all.ts` 托管段 |
-| 改世界引擎/奇遇链 | `game/llm-world-engine.ts`、`world-event-*.ts`、`world-inquiry.ts`、`personal-letter.ts`、`domain/data/event-archetypes.ts`、`scripts/verify-world-*.ts` |
+| 改托管策略/授权边界 | `game/host-runner.ts`、`domain/host-policy.ts`、`game/llm-world-engine.ts`、`scripts/verify-host-policy.ts` |
+| 改世界引擎/志向解法 | `game/llm-world-engine.ts`、`domain/aspiration-lens.ts`、`world-event-*.ts`、`world-inquiry.ts`、`personal-letter.ts`、`domain/data/event-archetypes.ts`、`scripts/verify-world-*.ts` |
+| 改传记/久别摘要/羁绊 | `db/repositories/llm-world-state-repo.ts`、`game/return-summary.ts`、`game/npc-bonds.ts`、`routes/host.ts` |
 | 改奖励/待领/背包 | `game/reward-service.ts`、`db/schema.sql`（待领/纪事表）、`routes/extensions.ts` |
 | 改稀缺资源 | `game/scarce-resources.ts`、`db/schema.sql`（`scarce_resources/scarce_claims`）、`routes/extensions.ts`、`scripts/verify-scarce-resources.ts` |
 | 改数据库结构 | `db/schema.sql`（只追加幂等 DDL）、`db/driver.ts`、相关 `db/repositories/*`；补迁移/持久化验收 |
@@ -143,6 +147,10 @@ POST /api/scarce-resources/resolve    显式裁定（到期也会由 resolveDueS
 | `npm run verify:scarce` | `scripts/verify-scarce-resources.ts` | 稀缺资源竞争与持久化专项 |
 | `npm run verify:chronicle` | `scripts/verify-chronicle.ts` | 修仙纪 / 人生传记筛选、权限隔离与事实追溯专项 |
 | `npm run verify:summary` | `scripts/verify-return-summary.ts` | 离线 / 久别回归摘要：隐私隔离、未拆信保护、确认幂等与重载一致 |
+| `npm run verify:aspiration` | `scripts/verify-aspiration-lens.ts` | 志向差异化解法：7 志向 `ASP` 选项、检定加值与切换保留旧经历 |
+| `npm run verify:policy` | `scripts/verify-host-policy.ts` | 托管低风险授权边界：默认全关与全部硬红线拦截 |
+| `npm run verify:bonds` | `scripts/verify-npc-bonds.ts` | 故人深化与宿敌成长：限幅、幂等、行程同步与事务回滚 |
+| `npm run verify:features` | 串行执行以上 6 个专项 | 一键回归全部新增玩法专项（72 项） |
 | `npm run smoke` | `scripts/live-smoke.ts` | 真模型冒烟（默认零网络，`-- --run` 才发真实请求） |
 
 ## 8. 开发纪律（改代码前必看）

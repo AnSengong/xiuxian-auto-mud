@@ -12,11 +12,15 @@
 | 脚本 | npm 命令 | 用途 | 预期结果 | 备注 |
 | --- | --- | --- | --- | --- |
 | `verify-all.ts` | `npm run verify` | 全量自动验收：鉴权、动作、世界、防幻觉、托管循环、奖励/待领、奇遇与世界引擎子集、源目录只读复核 | 最近一次 117/117 通过，末行输出 `{"passed":117,"failed":0,"total":117}`（以实际输出为准） | 会覆盖 `docs/verify-report.json`；本机无 `D:\weixin-mud` 时自动跳过源目录复核（可用 `XIUXIAN_SOURCE_ROOT` 指定旧源目录） |
-| `verify-world-engine.ts` | `npm run verify:world` | 世界引擎专项：提案/多效果 V2、多步事件链、人物/机会筛选、打听线索、旧模式回退等 | 输出 `WORLD_REPORT [...]`，全部 `ok:true`（48 项） | 内部会运行 `verify-world-stories.ts`；`verify-all.ts` 也会调用它并汇总结果 |
-| `verify-world-stories.ts` | （无独立 npm 命令） | 多步故事链 / 故人来信与重逢等专项用例 | 由 `verify-world-engine.ts` 调用并汇总通过 | 通常无需单独执行 |
+| `verify-world-engine.ts` | `npm run verify:world` | 世界引擎专项：提案/多效果 V2、多步事件链、人物/机会筛选、打听线索、迟到演绎防串卡、过期卡释放、旧模式回退等 | 输出 `WORLD_REPORT [...]`，全部 `ok:true`（50 项） | 内部会运行 `verify-world-stories.ts`；`verify-all.ts` 也会调用它并汇总结果 |
+| `verify-world-stories.ts` | （无独立 npm 命令） | 多步故事链 / 故人来信与重逢 / 迟到演绎与过期卡释放等专项用例 | 由 `verify-world-engine.ts` 调用并汇总通过 | 通常无需单独执行 |
 | `verify-scarce-resources.ts` | `npm run verify:scarce` | 多人稀缺资源竞争：instant 先到先得、contested 报名与确定性裁定、回滚、隐私裁剪、到期自动处理、重开库持久化 | 末尾 `SCARCE_REPORT PASSED 16/16` | 连续多次运行结果应稳定一致（排序规则含 `rowid ASC` 先报名优先） |
 | `verify-chronicle.ts` | `npm run verify:chronicle` | 修仙纪 / 人生传记：多维筛选、权限隔离、事实追溯、放弃/过期留档 | 末尾 `CHRONICLE_REPORT PASSED 17/17` | 使用独立临时库与本地 mock，零网络 |
 | `verify-return-summary.ts` | `npm run verify:summary` | 离线 / 久别回归摘要：世界停走不补造年月、私有与异地事件隔离、未拆信不泄密、确认不污染调度与重载一致 | 末尾 `RETURN_REPORT PASSED 10/10` | 纯规则零 LLM；使用独立临时库 |
+| `verify-aspiration-lens.ts` | `npm run verify:aspiration` | 志向差异化解法：7 种志向专属 `ASP` 选项、剑修/丹修同卡不同解、透明检定加值、切换志向不改写旧经历 | 末尾 `ASPIRATION_REPORT PASSED 10/10` | 使用独立临时库与本地 mock，零网络 |
+| `verify-host-policy.ts` | `npm run verify:policy` | 托管低风险授权边界：默认全关、红线（战斗/交情/事件链/消耗/检定/唯一战利品）永不放行、满包暂停与持久化 | 末尾 `HOST_POLICY_REPORT PASSED 9/9` | 使用独立临时库与本地 mock，零网络 |
+| `verify-npc-bonds.ts` | `npm run verify:bonds` | 故人深化与宿敌成长：单步限幅、幂等、挚友/宿敌隔离、NPC 真实位置同步、奇遇事务原子回滚与重载一致 | 末尾 `BONDS_REPORT PASSED 10/10` | 使用独立临时库与本地 mock，零网络 |
+| （汇总命令） | `npm run verify:features` | 串行执行以上 6 个功能专项脚本 | 全部 72 项通过 | 适合提交前快速回归新玩法模块 |
 | `live-smoke.ts` | `npm run smoke` | 真模型冒烟：三槽位调用、提案/润色、超时故障回退、物理调用上限与脱敏检查 | 默认零网络通过；加 `--run` 才发真实请求并写 `docs/live-smoke-report.json`（已 git 忽略） | `--run` 要求本机 `.env` 中 `AI_ENABLED=1` 且 `AI_API_KEY` 非空；报告不含 Key/Bearer |
 
 ## 直接运行（示例）
