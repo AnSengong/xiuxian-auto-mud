@@ -127,7 +127,7 @@ export function renderUpdatePage(info: UpdatePageInfo): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>版本更新 · 天道无常</title>
+<title>版本更新 · 仙途自衍</title>
 <style>
   :root { --ink:#2b2620; --ink2:#6b6257; --line:#e2d9c9; --paper:#fbf8f2; --cinnabar:#a4342a; --jade:#2f6b52; }
   * { box-sizing:border-box; }
@@ -187,7 +187,7 @@ export function renderUpdatePage(info: UpdatePageInfo): string {
 <body>
 <div class="wrap">
   <h1>版本更新</h1>
-  <p class="sub">天道无常 · 测试服版本记录页 · 只读</p>
+  <p class="sub">仙途自衍 · 测试服版本记录页 · 只读</p>
 
   <fieldset>
     <legend>当前版本与服务信息</legend>
@@ -218,7 +218,7 @@ export function renderUpdatePage(info: UpdatePageInfo): string {
     </div>
   </fieldset>
 
-  <p class="foot">天道无常 · 版本更新记录</p>
+  <p class="foot">仙途自衍 · 版本更新记录</p>
 </div>
 </body>
 </html>`;

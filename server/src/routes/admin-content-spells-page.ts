@@ -1,6 +1,6 @@
 /** Public empty shell. All catalog and draft operations use admin authentication. */
 export const ADMIN_CONTENT_SPELLS_PAGE_HTML = String.raw`<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>法术编辑 · 天道无常</title>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>法术编辑 · 仙途自衍</title>
 <style>
 
 :root{font-family:system-ui,"Microsoft YaHei",sans-serif;color:#302d27;background:#f5f2ea;--line:#ddd7ca;--muted:#736e61;--green:#32694f;--red:#a13930}
@@ -10,7 +10,7 @@ header{background:#fffdf8;border-bottom:1px solid var(--line);padding:22px max(2
 
 .effect-row{border:1px solid var(--line);border-radius:6px;padding:14px;margin:12px 0}.effect-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}.effect-head{display:flex;gap:12px;align-items:center}.effect-head select{flex:1}.effect-head button{flex:none}.roots{display:flex;gap:10px;flex-wrap:wrap}.roots label{display:flex;align-items:center;gap:5px}#preview{max-height:500px;overflow:auto}@media(max-width:760px){.effect-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style></head><body>
-<header><div class="header-row"><div><div class="eyebrow">天道无常 / 内容工坊</div><h1>法术编辑</h1><p class="muted">定一卷法诀，让学到它的人真能施展。</p></div><a href="../../">返回后台总览</a></div><nav class="tabs" aria-label="编辑器"><a href="items">物品</a><strong>法术</strong><a href="monsters">怪物</a><a href="npcs">NPC</a></nav></header>
+<header><div class="header-row"><div><div class="eyebrow">仙途自衍 / 内容工坊</div><h1>法术编辑</h1><p class="muted">定一卷法诀，让学到它的人真能施展。</p></div><a href="../../">返回后台总览</a></div><nav class="tabs" aria-label="编辑器"><a href="items">物品</a><strong>法术</strong><a href="monsters">怪物</a><a href="npcs">NPC</a></nav></header>
 <main><section class="auth"><label for="token">管理令牌<input id="token" type="password" autocomplete="off" placeholder="输入现有后台管理令牌"></label><button id="load" class="primary">载入内容</button><span id="revision">尚未载入</span></section><div id="status" role="status" aria-live="polite">填入令牌后载入法术。草稿不会影响游戏。</div>
 <div class="layout"><aside class="panel"><div class="list-head"><h2>法术目录 <span id="count" class="count"></span></h2><button id="new" disabled>＋ 新建</button></div><label for="search">搜索法术<input id="search" type="search" placeholder="名称、标识或说明" disabled></label><div id="list"><div class="empty">等待载入法术目录</div></div><details class="bottom" open><summary>草稿 <span id="draft-count" class="count"></span></summary><div id="drafts">暂无草稿</div></details></aside>
 <div><section class="panel"><div class="list-head"><h2 id="editor-title">创建一门法术</h2><span id="editor-mode" class="count">选择模板或新建</span></div><p class="note">法术与战斗效果一起发布。先在<a href="items" target="_blank" rel="noopener">物品编辑器</a>创建普通材料书册并安排来源，再在这里绑定。新法术标识以 custom_spell_ 开头；已有标识、书册与战斗标识固定。专用规则法术只读。</p>

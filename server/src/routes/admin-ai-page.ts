@@ -43,7 +43,7 @@ export const AI_ADMIN_PAGE_HTML: string = `<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>AI 配置 · 天道无常</title>
+<title>AI 配置 · 仙途自衍</title>
 <style>
   :root { --ink:#2b2620; --ink2:#6b6257; --line:#e2d9c9; --paper:#fbf8f2; --cinnabar:#a4342a; --jade:#2f6b52; }
   * { box-sizing:border-box; }
