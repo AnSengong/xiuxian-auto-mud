@@ -45,13 +45,14 @@ export function attrValueOf(p: Player, attr: CheckAttr): number {
   }
 }
 
-/** 同一 seed 必须得到同一结果（确定性）。 */
-export function checkAttr(p: Player, attr: CheckAttr, dc: number, seed: string): CheckResult {
+/** 同一 seed 必须得到同一结果（确定性）。bonusMod 用于志向等受限规则加值。 */
+export function checkAttr(p: Player, attr: CheckAttr, dc: number, seed: string, bonusMod = 0): CheckResult {
   const safeDc = Number.isFinite(dc) ? Math.max(1, Math.min(50, Math.round(dc))) : 12;
   const value = attrValueOf(p, attr);
   const realmBonus = Math.max(0, Math.min(20, Math.floor((Number.isFinite(p.realm) ? p.realm : 0) * 1.5)));
+  const extra = Number.isFinite(bonusMod) ? Math.max(-5, Math.min(5, Math.round(bonusMod))) : 0;
   const roll = 1 + (fnv1a(seed + ':' + attr + ':' + safeDc) % 20);
-  const bonus = Math.floor(value / 10) + realmBonus;
+  const bonus = Math.floor(value / 10) + realmBonus + extra;
   const total = roll + bonus;
   const margin = total - safeDc;
   let outcome: CheckOutcome;

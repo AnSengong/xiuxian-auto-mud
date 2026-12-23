@@ -13,7 +13,7 @@
 | 服务端 / 前端类型检查 | 主干通过（`npx tsc --noEmit`） |
 | 全量自动验收 | `scripts/verify-all.ts` 117/117 通过（2026-12-23，见 `docs/verify-report.json`） |
 | 世界引擎专项 | `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）48/48 通过 |
-| 传记 / 稀缺 / 摘要专项 | `verify-chronicle.ts` 17/17、`verify-scarce-resources.ts` 16/16、`verify-return-summary.ts` 10/10 通过 |
+| 传记 / 稀缺 / 摘要 / 志向专项 | `verify-chronicle.ts` 17/17、`verify-scarce-resources.ts` 16/16、`verify-return-summary.ts` 10/10、`verify-aspiration-lens.ts` 10/10 通过 |
 | 进行中（未提交） | 无 |
 
 ## 变更记录
@@ -166,6 +166,20 @@
   - P2（CI、LICENSE 与治理、后台旧品牌文案统一评估）尚未开始。
   - 本档基于并行开发已提交的 `ff90e69`（传记升级）与 `67e838a`（久别回归摘要）之上，未改动其代码；根快捷命令与脚本索引已把新增专项脚本一并纳入。
   - 本机工作区另有并行开发中的未提交改动（如 `aspiration-lens`），不属于本档，未纳入本提交、仅在本地保留。
+
+### 2026-12-23 · feat: 志向差异化解法（本次提交）
+
+- 内容：
+  - 新增 `server/src/domain/aspiration-lens.ts`（纯函数、零 IO、不激活休眠属性）：为 7 种志向定义 `preferredAttr / preferredIntents / hint / checkBonus`，并确定性生成同一张 V2 奇遇卡上的志向专属选项 `ASP`（严格受限于当下真实条件：无药材池不 `item_roll`、无在场真实 NPC 不 `relation_delta`）。
+  - `checkAttr` 增加可选 `bonusMod` 参数，透明计入 `bonus` 与 `total`。
+  - `free-encounter.ts` 在 `worldContext` 快照注入 `aspiration_lens`；在 `resolveFreeEncounter` 支持 `choiceId='ASP'`（服务端现场重算，不信前端参数，规则事实明确写入「志向『…』契合（检定 +2）」，与 A–D 完全共用 `settleWorldChoice` 原子事务与幂等键）。
+  - `hostStatus.pendingFree` 实时投影 `aspirationChoice`；切换志向仅刷新当前/后续专属选项，绝不改写 `player_chronicle` 旧经历。前端决策坞高亮渲染「志向 · …」按钮。
+- 涉及文件：新增 `server/src/domain/aspiration-lens.ts`、`scripts/verify-aspiration-lens.ts`；修改 `server/src/domain/check.ts`、`server/src/game/world-event-settlement.ts`、`server/src/game/free-encounter.ts`、`server/src/game/host-runner.ts`、`web/src/main.ts`、`web/src/style.css`。
+- 验证：
+  - `scripts/verify-aspiration-lens.ts`：10/10 通过
+  - `scripts/verify-world-engine.ts`：48/48 通过
+  - `server` `tsc --noEmit` & `web` `tsc --noEmit` + Vite 构建：通过
+- 遗留/备注：无。
 
 ## 进行中（未提交，不在主干）
 

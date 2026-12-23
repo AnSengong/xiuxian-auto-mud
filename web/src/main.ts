@@ -492,6 +492,7 @@ function renderDock(snap: Rec, host: Rec): string {
   const pendingFree = rec(host.pendingFree);
   if (Object.keys(pendingFree).length) {
     const choices = arr(pendingFree.choices).map(rec);
+    const aspChoice = rec(pendingFree.aspirationChoice);
     const source=rec(pendingFree.source);
     const label=source.mode==='chain'?'旧事再起':source.mode==='opportunity'?'当地变故':source.mode==='ambient'?'偶然相遇':'随机奇遇';
     const typeLabel = eventTypeLabel(str(pendingFree.event_type));
@@ -521,7 +522,21 @@ function renderDock(snap: Rec, host: Rec): string {
         return `<button class="choice" data-act="free-choice" data-event="${eventId}" data-choice="${esc(str(c.id))}">
           <span class="label">${esc(str(c.id))} · ${esc(str(c.label))}</span>
           <span class="hint">风险 ${({low:'低',medium:'中',high:'高'} as Record<string,string>)[str(c.risk_level)]??'未知'} · ${esc(str(c.cost_hint))} · ${chk} · ${effects}</span></button>`;
-      }).join('')}</div>
+      }).join('')}
+        ${Object.keys(aspChoice).length ? (() => {
+          const req = rec(aspChoice.check_req);
+          const effects = arr(aspChoice.effects).map(rec).map(mag => {
+            const names: Record<string, string> = {
+              cult_gain: '修为', stones_gain: '灵石', mp_cost: '耗灵力', item_roll: '寻物',
+              relation_delta: '结交', clue_add: '记下线索'
+            };
+            return esc(names[str(mag.type)] ?? '未知') + (str(mag.type) === 'clue_add' ? '' : '（' + (mag.magnitude === 'medium' ? '中' : '小') + '）');
+          }).join('、');
+          return `<button class="choice asp-choice" data-act="free-choice" data-event="${eventId}" data-choice="ASP">
+            <span class="label"><span class="chip fact">志向 · ${esc(str(aspChoice.aspirationLabel))}</span> ${esc(str(aspChoice.label))}</span>
+            <span class="hint">检定 ${esc(str(req.attr))} DC ${num(req.dc)}（契合 +${num(aspChoice.checkBonus)}） · ${esc(str(aspChoice.cost_hint))} · ${effects}</span></button>`;
+        })() : ''}
+      </div>
       <div style="margin-top:8px"><button class="btn small" data-act="free-discard" data-event="${eventId}">先不理会（放弃提案）</button></div>
     </div>`);
   }

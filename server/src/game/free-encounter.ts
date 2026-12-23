@@ -1,5 +1,6 @@
 import { settleWorldChoice } from './world-event-settlement.ts';
-import { limitsFor, WORLD_EFFECTS } from './world-event-options.ts';
+import { itemPool, limitsFor, WORLD_EFFECTS } from './world-event-options.ts';
+import { ASPIRATION_LENSES, aspirationChoiceOf, type AspirationChoice } from '../domain/aspiration-lens.ts';
 import { ALLOWED_EVENT_STATUS_IDS, EVENT_ARCHETYPES, eventCast } from '../domain/data/event-archetypes.ts';
 import { activeStatuses } from '../domain/status.ts';
 import { relationOf, relationBand } from '../domain/relations.ts';
@@ -341,6 +342,7 @@ function worldContext(p:Player,source:EventSource) {
       realm_name:playerStageName(p),aspiration:ASPIRATIONS[state.aspiration],time:{day:w.day,hour:w.hour},
       recent_statuses:activeStatuses(p,w.tick).map(s=>s.name).slice(-5),
       recent_event_titles:recent.map(x=>x.title),recent_event_types:recent.map(x=>x.event_type)},
+    aspiration_lens:ASPIRATION_LENSES[state.aspiration],
     source:publicSource(source),present_npcs:npcs,active_chain:chain?chainView(chain):null,
     clues:state.clues.map(({title,hint})=>({title,hint})),
     available_archetypes:limits.cast.map(a=>a.id),archetype_labels:Object.fromEntries(limits.cast.map(a=>[a.id,a.label])),
@@ -413,6 +415,21 @@ export function getPendingFreeEncounter(playerId:string):PendingFreeEncounter|nu
     ...(parsed.event_id ? {source:publicSource(parsed.source)} : {})};
 }
 
+/** 根据角色当下志向、在场人物与当地资源池，为 V2 奇遇实时计算可选的志向专属解法（纯读）。 */
+export function aspirationChoiceFor(p: Player, proposal: Proposal): AspirationChoice | null {
+  if (!('schema_version' in proposal)) return null;
+  const w = world();
+  const state = progressOf(p.id, w.tick);
+  const realNpcId = proposal.involved_npcs.flatMap(n =>
+    n.kind === 'npc' && isNpcAliveAt(w, n.id, p.loc) && !w.npc[n.id]?.departed ? [n.id] : [])[0];
+  return aspirationChoiceOf(state.aspiration, {
+    realNpcId,
+    hasItemPool: itemPool(p).length > 0,
+    hasClueRoom: state.clues.length < 12,
+    eventType: proposal.event_type
+  });
+}
+
 /** 仅在主动继续托管时清理过期卡，状态轮询无副作用。 */
 export function releaseInvalidProposal(p:Player):boolean {
   const row=getDb().prepare("SELECT * FROM free_encounters WHERE player_id=? AND status='pending'").get(p.id);
@@ -471,25 +488,29 @@ export async function resolveFreeEncounter(playerId: string, choiceId: string, e
       if (!parsed) return { ok: false, error: 'pending_corrupt' };
       if (parsed.event_id !== eventId) return {ok:false,error:'stale_event'};
       if (parsed.status !== 'pending') return { ok: false, error: 'already_resolved' };
-      const choice = parsed.proposal.choices.find(c => c.id === choiceId);
-      if (!choice) return { ok: false, error: 'unknown_choice' };
       const p = loadPlayerById(playerId);
       if (!p) return { ok: false, error: 'player_not_found' };
       const tick = world().tick;
+      const isAsp = choiceId === 'ASP';
+      const aspChoice = isAsp && 'schema_version' in parsed.proposal ? aspirationChoiceFor(p, parsed.proposal) : null;
+      const choice = isAsp ? aspChoice : parsed.proposal.choices.find(c => c.id === choiceId);
+      if (!choice) return { ok: false, error: 'unknown_choice' };
       if (eventId && !stillValid(p,parsed.proposal.involved_location_id,peopleOf(parsed.proposal),parsed.source)) {
         discardFreeEncounter(playerId,eventId,'expired');
         return {ok:false,error:'stale_context'};
       }
       if (eventId && otherBreakpoint(p)) return {ok:false,error:'pending'};
       const seed = `${playerId}:${eventId ?? parsed.createdTick}:${choiceId}`;
-      const check = choice.check_req ? checkAttr(p, choice.check_req.attr, choice.check_req.dc, seed) : null;
+      const bonusMod = aspChoice ? aspChoice.checkBonus : 0;
+      const check = choice.check_req ? checkAttr(p, choice.check_req.attr, choice.check_req.dc, seed, bonusMod) : null;
       if ('effects' in choice) {
         if (!eventId || !('schema_version' in parsed.proposal)) return {ok:false,error:'pending_corrupt'};
         if (!inspectFreeEncounterProposal(parsed.proposal,worldContext(p,parsed.source).env).ok) {
           discardFreeEncounter(playerId,eventId,'expired');
           return {ok:false,error:'stale_context'};
         }
-        return settleWorldChoice({p,proposal:parsed.proposal,choice,eventId,source:parsed.source,check,afterCommit});
+        const note = aspChoice ? `志向「${aspChoice.aspirationLabel}」契合（检定 +${aspChoice.checkBonus}）` : undefined;
+        return settleWorldChoice({p,proposal:parsed.proposal,choice,eventId,source:parsed.source,check,note,afterCommit});
       }
       const effect=choice.outcome;
       const passed = !check || check.outcome === 'success' || check.outcome === 'crit_success' || check.outcome === 'partial';

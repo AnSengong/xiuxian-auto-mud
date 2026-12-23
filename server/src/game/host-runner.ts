@@ -7,7 +7,7 @@ import { legacyFallback, slotDue, spendSlot, tickEventGauge, worldEventStatus, o
  */
 import { loadPlayerById } from '../db/repositories/player-repo.ts';
 import { runAction, buildSnapshot, world } from './runtime.ts';
-import { releaseInvalidProposal, getPendingFreeEncounter, requestFreeProposal, discardFreeEncounter, proposing } from './free-encounter.ts';
+import { aspirationChoiceFor, releaseInvalidProposal, getPendingFreeEncounter, requestFreeProposal, discardFreeEncounter, proposing } from './free-encounter.ts';
 import { listPendingRewards } from './reward-service.ts';
 import { isAiEnabled } from './ai-gateway.ts';
 import { playerWeights } from '../domain/personality.ts';
@@ -420,6 +420,7 @@ export function hostStatus(playerId: string) {
     logs: st.logs.slice(-50),
     snapshot: buildSnapshot(p),
     pendingFree: pendingFree ? { ...pendingFree.proposal, involvedPeople: pendingPeopleOf(p, pendingFree.proposal),
+      aspirationChoice: aspirationChoiceFor(p, pendingFree.proposal),
       event_id:pendingFree.event_id, source:pendingFree.source, createdTick:pendingFree.createdTick } : null,
     pendingRewards,
     offers,

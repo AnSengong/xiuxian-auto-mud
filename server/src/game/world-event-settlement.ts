@@ -16,14 +16,18 @@ import type { GameEvent, Player } from '../domain/types.ts';
 import type { EventSource } from './llm-world-engine.ts';
 import type { FreeResolveResult, WorldProposal } from './free-encounter.ts';
 
-type Choice=WorldProposal['choices'][number];
+type Choice={id:string;label:string;intent_tag:WorldProposal['choices'][number]['intent_tag'];
+  risk_level:WorldProposal['choices'][number]['risk_level'];cost_hint:string;
+  check_req:WorldProposal['choices'][number]['check_req'];
+  effects:WorldProposal['choices'][number]['effects'];
+  chain_next?:WorldProposal['choices'][number]['chain_next']};
 type Input={
   p:Player; proposal:WorldProposal; choice:Choice; eventId:string; source:EventSource;
-  check:FreeResolveResult['check']; afterCommit:Array<()=>void>;
+  check:FreeResolveResult['check']; note?:string; afterCommit:Array<()=>void>;
 };
 
 /** 已在 BEGIN IMMEDIATE 内。角色由本次事务单独加载，世界里的 NPC 只在提交成功后更新。 */
-export function settleWorldChoice({p,proposal,choice,eventId,source,check,afterCommit}:Input) {
+export function settleWorldChoice({p,proposal,choice,eventId,source,check,note,afterCommit}:Input) {
   const w=world(), tick=w.tick, db=getDb(), state=progressOf(p.id,tick);
   const prior=source.mode==='chain'?state.chain:null;
   const success=!check || check.outcome==='success' || check.outcome==='crit_success';
@@ -31,6 +35,7 @@ export function settleWorldChoice({p,proposal,choice,eventId,source,check,afterC
   const facts:string[]=[], events:GameEvent[]=[];
   const applied:NonNullable<FreeResolveResult['applied']>={};
   const loc=LOCATIONS[p.loc]!.name;
+  if(note) facts.push(note);
   if(check) facts.push(({crit_fail:'检定大失败',fail:'检定失败',partial:'检定勉强',success:'检定成功',crit_success:'检定大成功'})[check.outcome]);
   const temporary=proposal.involved_npcs.find(n=>n.kind==='archetype');
   const archetype=prior?.archetype_id??temporary?.archetype_id;
