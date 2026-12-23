@@ -1,3 +1,4 @@
+/** 组队界面视图投影：把队伍、成员与在线状态裁剪为前端可读结构，并统一错误文案。 */
 import type {Player,WorldState,GameState} from '../domain/types.ts';
 import type {PartyControl,PartyUiView} from '../shared/party-view.ts';
 import {partyEnabled} from './party-runtime.ts';

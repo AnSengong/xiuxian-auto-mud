@@ -1,3 +1,7 @@
+/**
+ * 私人创作编排：校验玩家所在位置的创作权限、生成指纹与上下文，读写创作草稿/版本仓储。
+ * 默认受 LIVING_WORLD_CREATIONS_ENABLED 门控（见 routes/private-creations.ts）。
+ */
 import {createHash,randomUUID} from 'node:crypto';
 import type {Player} from '../domain/types.ts';
 import {LOCATIONS} from '../domain/world-data.ts';

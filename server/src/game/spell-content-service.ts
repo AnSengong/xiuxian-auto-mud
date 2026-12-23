@@ -1,3 +1,4 @@
+/** 法术/功法内容服务：把内容工坊维护的法术数据合并进战斗与功法规则表，并提供查询入口。 */
 import { ITEMS, ROOTS } from '../domain/world-data.ts';
 import { GONGFA } from '../domain/data/gongfa.ts';
 import type { GongfaDef } from '../domain/data/gongfa.ts';

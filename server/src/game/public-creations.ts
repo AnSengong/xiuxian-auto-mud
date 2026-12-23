@@ -1,3 +1,7 @@
+/**
+ * 公开创作编排：发布/撤回输入校验、指纹去重、上下文构建与「我的发布」视图。
+ * 默认受 LIVING_WORLD_PUBLIC_CREATIONS_ENABLED 门控（见 routes/public-creations.ts）。
+ */
 import {createHash,randomUUID} from 'node:crypto';
 import type {Player} from '../domain/types.ts';
 import {LOCATIONS} from '../domain/world-data.ts';

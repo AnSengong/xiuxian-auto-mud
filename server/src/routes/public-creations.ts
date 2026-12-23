@@ -1,3 +1,7 @@
+/**
+ * 公开创作（发布/撤回/浏览）接口，由 routes/game.ts 注册。
+ * 默认门控：受 LIVING_WORLD_PUBLIC_CREATIONS_ENABLED 控制；规则在 domain/public-creations.ts。
+ */
 import type {FastifyInstance} from 'fastify';
 import {currentPlayer} from './auth.ts';
 import {LOCATIONS} from '../domain/world-data.ts';

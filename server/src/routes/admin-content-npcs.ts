@@ -1,3 +1,7 @@
+/**
+ * 后台「内容工坊」NPC 编辑管理接口（草稿/发布/审计）。
+ * 由 routes/admin.ts 在配置 ADMIN_TOKEN 时挂载；独立项目精简版的 app.ts 默认不注册 admin 路由。
+ */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { NpcContentError } from '../domain/npc-content.ts';
 import { npcContentService } from '../game/npc-content-service.ts';

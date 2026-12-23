@@ -1,3 +1,4 @@
+/** 后金阶段前端视图类型（动作按钮、分区、总览），由服务端投影生成，前端只读。 */
 import type {PgxIdentityRequest} from '../domain/sect-affiliation.ts';
 export interface PgxActionView {
   key:string;label:string;enabled:boolean;reason:string|null;

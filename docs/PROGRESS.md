@@ -142,6 +142,31 @@
   - `server` `tsc --noEmit` & `web` `tsc --noEmit` + Vite 构建：通过
 - 遗留/备注：待提交/推送前未重跑全量 `verify-all.ts`（本批未改动 `verify-all.ts` 覆盖的旧规则内核与 AI 网关）。
 
+### 2026-12-23 · docs/chore: P1 工程化与文档体系（本次提交）
+
+**P1 范围与验收标准**：① 根目录统一 npm 快捷命令与跨平台启动脚本；② 补齐新人上手 / 架构 / 文档导航 / 脚本索引 / 内容数据目录说明；③ 为重点缺失注释的服务端文件补文件头并写入注释约定。验收：根命令全部可跑、文档齐全、`npm run check` / `npm run build` / `npm run verify` 通过。
+
+- 内容：
+  1. 根 `package.json`：`dev`、`dev:web`、`build`、`check`、`verify`、`verify:world`、`verify:scarce`、`verify:chronicle`、`verify:summary`、`smoke`；新增 `start.sh`（macOS / Linux，支持 `--no-build` / `--reinstall`，与 `start.ps1` 行为对齐）。
+  2. 文档体系：
+     - 新增 `docs/README.md`（文档导航与阅读顺序）、`docs/ONBOARDING.md`（新人上手、验收、第一批任务与 PR 清单）、`docs/ARCHITECTURE.md`（分层、关键数据流、模块地图、验收地图）。
+     - 新增 `scripts/README.md`（7 个验收 / 冒烟脚本的用途、命令、预期结果与约定）与 `server/src/domain/data/README.md`（内容数据目录约定与常见文件速查）。
+     - 更新 `README.md`、`CONTRIBUTING.md`：补充 `start.sh`、根 npm 命令、注释约定、目录速览与文档入口。
+  3. 重点文件头注释：为 21 个缺少顶部说明的服务端文件补一句话职责注释，覆盖 `game/runtime.ts`、`game/llm-world-engine.ts`、`world-event-options.ts`、`ch3-mentor-guidance-runner.ts`、`monster/spell-content-service.ts`、`party-view.ts`、`private/public-creations.ts`、`task-confirmation.ts`，`routes/` 的管理内容与自建/公开创作路由，以及 `shared/` 的 auction-fair / post-golden / task-confirmation 视图与请求契约。
+- 验证：
+  - `npm run check`：在 `67e838a` 基线上通过（server + web `tsc --noEmit`；本档只改注释/文档/配置，不影响类型）
+  - `npm run build`：通过
+  - `npm run verify`：117/117 通过（首次运行遇源目录 `.code-graph/*.db-wal` 被外部进程写入导致只读复核失败；重跑通过，与 P0 基线一致）
+  - `npm run verify:world`：48/48 通过
+  - `npm run verify:scarce`：16/16 通过
+  - `npm run verify:chronicle`：17/17 通过
+  - `npm run verify:summary`：10/10 通过
+  - `bash -n start.sh` 与 `bash start.sh --help`：通过
+- 遗留/备注：
+  - P2（CI、LICENSE 与治理、后台旧品牌文案统一评估）尚未开始。
+  - 本档基于并行开发已提交的 `ff90e69`（传记升级）与 `67e838a`（久别回归摘要）之上，未改动其代码；根快捷命令与脚本索引已把新增专项脚本一并纳入。
+  - 本机工作区另有并行开发中的未提交改动（如 `aspiration-lens`），不属于本档，未纳入本提交、仅在本地保留。
+
 ## 进行中（未提交，不在主干）
 
 当前无未提交的进行中改动。

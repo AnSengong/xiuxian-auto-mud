@@ -1,3 +1,4 @@
+/** 决策坞待确认卡片投影：汇总待接受的委托/支线/请教/宗门差事等需要玩家拍板的事项。 */
 import type { Player, WorldState } from '../domain/types.ts';
 import { questLogViewOf, offerViewForSnapshot } from './quest-runner.ts';
 import { sectViewOf } from '../domain/sect-view.ts';

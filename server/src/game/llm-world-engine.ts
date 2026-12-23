@@ -1,3 +1,7 @@
+/**
+ * 「活世界」引擎核心状态机：事件源筛选、机缘槽位与冷却、断点判断、事件链视图与旧模式回退。
+ * 纯规则 + 只读世界状态；LLM 提案与结算分别在 free-encounter.ts / world-event-settlement.ts。
+ */
 import { inquiryFor } from './world-inquiry.ts';
 import { PROMOTE_RELATION_SCORE } from '../domain/npc-promotion.ts';
 import { activeIncident } from '../domain/incident.ts';

@@ -1,3 +1,4 @@
+/** 第三章 · 师长指引 AI Runner：调用 ai-gateway 生成指引，失败或校验不过时回退规则文本。 */
 import type { MentorGuidanceView } from '../domain/ai-view.ts';
 import { validateMentorGuidance,renderMentorGuidance,type MentorGuidance } from '../domain/ch3-mentor-guidance.ts';
 import { requestAi,aiBudget,type AiResult,type AiRequest } from './ai-gateway.ts';

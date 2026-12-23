@@ -1,3 +1,7 @@
+/**
+ * 私人创作（自建场景文本）接口，由 routes/game.ts 注册。
+ * 默认门控：仅当 LIVING_WORLD_CREATIONS_ENABLED=1 时开放生效；校验在 domain/private-creations.ts。
+ */
 import type {FastifyInstance} from 'fastify';
 import {currentPlayer} from './auth.ts';
 import {LIVING_WORLD_CREATIONS_ENABLED} from '../shared/config.ts';

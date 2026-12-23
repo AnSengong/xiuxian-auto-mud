@@ -1,3 +1,7 @@
+/**
+ * 世界事件提案的合法选项表：效果枚举、可用怪物/物品池、临时原型 NPC 与可选效果上限。
+ * 供 free-encounter 的 Validator 与 settlement 共用，纯规则只读。
+ */
 import { EVENT_ARCHETYPES, eventCast } from '../domain/data/event-archetypes.ts';
 import { BEASTS, ITEMS, LOCATIONS } from '../domain/world-data.ts';
 import { pgxRegisteredEnemy } from '../domain/post-golden-content.ts';

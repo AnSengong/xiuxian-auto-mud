@@ -1,3 +1,4 @@
+/** 怪物内容服务：把内容工坊新增/修改的怪物数据合并进规则表，为战斗层提供查询入口。 */
 import { BEASTS, ITEMS, LOCATIONS } from '../domain/world-data.ts';
 import { ENEMY_BATTLE } from '../domain/data/enemy-battle.ts';
 import type { EnemyTemplate } from '../domain/data/enemy-battle.ts';

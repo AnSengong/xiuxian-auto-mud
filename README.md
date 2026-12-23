@@ -2,17 +2,20 @@
 
 独立项目，从旧版只读 MUD 工程抽取规则内核，并新增托管调度、五维性情、三维模型路由、防幻觉闸门与单页 HTML 界面。本工程自带独立 Git、独立端口（后端 **3100** / 前端开发 **5174**）与全新 SQLite `data/xiuxian.db`。
 
-> 团队协作前请先读 [CONTRIBUTING.md](CONTRIBUTING.md)（分支、提交规范、禁止提交的文件、验证命令）。
+> 团队协作：先读 [docs/ONBOARDING.md](docs/ONBOARDING.md)（新人上手 + 第一项任务）与 [CONTRIBUTING.md](CONTRIBUTING.md)（分支、提交规范、禁止提交的文件、验证命令）；全部文档索引见 [docs/README.md](docs/README.md)。
 
 ## 快速开始（克隆后）
 
 ```powershell
 git clone <仓库地址> xiuxian-auto-mud
 cd xiuxian-auto-mud
-.\start.ps1
+.\start.ps1           # Windows
+# ./start.sh          # macOS / Linux（首次可先 chmod +x start.sh）
 ```
 
-`start.ps1` 会自动从 `.env.example` 生成 `.env`（已存在则不覆盖）、创建 `data/`、安装依赖并构建 `web/dist`，然后启动服务；浏览器打开 **http://localhost:3100** 即可游玩。
+`start.ps1` / `start.sh` 会自动从 `.env.example` 生成 `.env`（已存在则不覆盖）、创建 `data/`、安装依赖并构建 `web/dist`，然后启动服务；浏览器打开 **http://localhost:3100** 即可游玩。
+
+根目录提供统一 npm 快捷命令（在仓库根执行）：`npm run dev`（服务端）、`npm run dev:web`（前端热更新）、`npm run build`、`npm run check`、`npm run verify`、`npm run verify:world`、`npm run verify:scarce`、`npm run verify:chronicle`、`npm run verify:summary`、`npm run smoke`；详见 [scripts/README.md](scripts/README.md)。
 
 ## 一键启动（Windows）
 
@@ -108,32 +111,38 @@ AI_PROXY_SLOTS=narrative
 
 ```
 xiuxian-auto-mud
+├─ package.json        根快捷命令（dev / build / check / verify / verify:world / verify:scarce / smoke）
 ├─ server/             Fastify + node:sqlite 服务端（阶段 1 抽取 + 阶段 2/3 扩展）
 │  └─ src/
-│     ├─ game/         runtime / host-runner / free-encounter / reward-service / ai-*.ts / llm-world-engine.ts / personal-letter.ts
+│     ├─ game/         runtime / host-runner / free-encounter / reward-service / ai-*.ts / llm-world-engine.ts / personal-letter.ts / scarce-resources.ts
 │     ├─ domain/       纯规则内核（抽取优先复用，未重写战斗与记忆公式）
-│     │  └─ data/      规则内容数据（已纳入 Git，改动前请先看 CONTRIBUTING.md）
+│     │  └─ data/      规则内容数据（已纳入 Git；说明见该目录 README.md）
 │     ├─ db/           schema.sql / driver.ts / repositories
 │     ├─ routes/       game / auth / health / extensions / host
-│     └─ shared/       config.ts（PORT/DB/AI 全配置）
+│     └─ shared/       config.ts（PORT/DB/AI 全配置）与 view/contract 类型
 ├─ web/                Vite + TypeScript 单页（legacy-vue/ 为 14 个旧 Vue 组件，仅历史参考、不参与构建）
-├─ scripts/            verify-all.ts / verify-world-engine.ts / verify-world-stories.ts / live-smoke.ts
-├─ docs/               extraction-manifest.md / architecture-and-anti-hallucination.md / player-life-design.md / PROGRESS.md（进度记录）等
+├─ scripts/            验收 / 冒烟脚本（索引见 scripts/README.md）
+├─ docs/               README.md（导航）/ ONBOARDING.md / ARCHITECTURE.md / PROGRESS.md / 设计与提取文档
 ├─ .env.example        环境变量模板（真实 .env 不提交）
 ├─ .editorconfig / .gitattributes
-├─ CONTRIBUTING.md     协作开发指南（分支、提交规范、禁止提交的文件、验证命令）
-├─ start.ps1 / start.bat
+├─ CONTRIBUTING.md     协作开发指南（分支、提交规范、禁止提交的文件、验证命令、进度记录）
+├─ start.ps1 / start.bat / start.sh
 └─ data/               SQLite 运行时目录（git 忽略）
 ```
 
 ## 验证命令
 
 ```powershell
-# 在仓库根目录分别执行
-cd server; npx tsc --noEmit
-cd web;    npx tsc --noEmit; npm run build
-node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-all.ts
+# 在仓库根目录执行
+npm run check          # 服务端 + 前端 tsc --noEmit
+npm run build          # 前端构建（web → dist）
+npm run verify           # 全量自动验收 verify-all.ts（独立临时库）
+npm run verify:world     # 世界引擎专项（含多步故事链）
+npm run verify:scarce    # 稀缺资源专项
+npm run verify:chronicle # 修仙纪 / 传记专项
 ```
+
+> 也可直接运行 `node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/<脚本名>.ts`；各脚本用途与预期结果见 [scripts/README.md](scripts/README.md)。
 
 `scripts/verify-all.ts` 使用独立临时数据库，不会污染正式 `data/xiuxian.db`；最近一次 **117/117 通过**（以 `docs/verify-report.json` 为准；含原 69 项基线、世界引擎与多步故事专项回归、源目录只读复核；同事机器上没有旧源目录 `D:\weixin-mud` 时会自动跳过该复核，也可用 `XIUXIAN_SOURCE_ROOT` 指定）。详细闸门与属性激活表见 `docs/architecture-and-anti-hallucination.md`，抽取边界见 `docs/extraction-manifest.md`。每次修改的进度记录见 `docs/PROGRESS.md`（提交前必须追加）。
 
@@ -148,4 +157,6 @@ node --experimental-strip-types --experimental-sqlite --disable-warning=Experime
 - Commit 5：自动验收脚本、防幻觉/析构文档与交付报告
 - 阶段 6（`c1b53a6`）：LLM 世界引擎、故人来信、多步事件链与规则内容数据入库（`verify-all.ts` 116/116）
 - 阶段 7（`fef620f`）：协作指南与格式规范、`verify-all.ts` 便携化、首个 GitHub 仓库推送
-- 进度记录：`docs/PROGRESS.md`（每次修改必须追加；当前「进行中」的稀缺资源竞争裁定尚未提交）
+- 阶段 8（`a778bc6`）：P0 清理——稀缺资源竞争裁定收尾、旧 Vue 组件迁入 `web/legacy-vue/`、启动横幅与文档同步
+- 阶段 9：P1 工程化与文档体系——根 `package.json` 快捷命令、`start.sh`、`docs/ONBOARDING.md` / `docs/ARCHITECTURE.md` / `docs/README.md` 文档导航、`scripts/README.md`、`server/src/domain/data/README.md`、重点文件头注释
+- 进度记录：`docs/PROGRESS.md`（每次修改必须追加）

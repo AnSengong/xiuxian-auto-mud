@@ -20,16 +20,22 @@ cd xiuxian-auto-mud
 `start.ps1` 会自动完成：从 `.env.example` 生成 `.env`（已存在则不覆盖）、创建 `data/`、安装
 `server/` 与 `web/` 依赖、构建 `web/dist`、启动后端并监听 `http://localhost:3100`。
 
-手工启动（macOS / Linux 或调试用）：
+macOS / Linux 可直接：
+
+```bash
+chmod +x start.sh && ./start.sh
+```
+
+或手工启动（调试用）：
 
 ```bash
 cp .env.example .env
 mkdir -p data
 cd server && npm install && cd ..
 cd web && npm install && npm run build && cd ..
-cd server && npm run dev        # http://localhost:3100
+npm run dev            # 根目录：服务端 http://localhost:3100
 # 前端热更新另开终端：
-cd web && npm run dev           # http://localhost:5174，/api 自动代理到 3100
+npm run dev:web        # http://localhost:5174，/api 自动代理到 3100
 ```
 
 默认 `AI_ENABLED=0`，纯规则即可游玩；需要接大模型时再编辑本机 `.env`（配置方式见 `README.md` 第 2 节）。
@@ -90,32 +96,38 @@ cd web && npm run dev           # http://localhost:5174，/api 自动代理到 3
 - 前端保持单页三栏结构，`web/legacy-vue/` 下的旧 Vue 组件仅作历史参考、不参与构建，不再扩展。
 - AI 输出必须经过现有防幻觉闸门（`guardPolishedText`、白名单、JSON 校验与回退），不要绕过。
 - 所有玩家动作统一走 `runAction`，不要绕开权威状态与事务另外写库。
+- **注释约定**：新增或重点修改的服务端文件，在**文件顶部**用一句话写清职责与关键不变量；涉及 AI/防幻觉、事务、排序确定性等约束时写明原因，不要只写「做什么」。内容数据约定见 `server/src/domain/data/README.md`。
+- 模块地图与数据流见 `docs/ARCHITECTURE.md`；第一次参与请先按 `docs/ONBOARDING.md` 走一遍。
 
 ## 6. 验证命令（提交前必跑）
 
+在仓库根目录执行（根 `package.json` 已封装）：
+
 ```powershell
-# 服务端类型检查
-cd server; npx tsc --noEmit
-
-# 前端类型检查 + 构建
-cd web; npx tsc --noEmit; npm run build
-
-# 全量自动验收（使用独立临时库，不污染 data/xiuxian.db）
-cd <仓库根目录>
-node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-all.ts
+npm run check            # 服务端 + 前端 tsc --noEmit
+npm run build            # 前端构建 web → dist
+npm run verify           # 全量自动验收 verify-all.ts（独立临时库，不污染 data/xiuxian.db）
+npm run verify:world     # 世界引擎专项（含多步故事链；改世界引擎时跑）
+npm run verify:scarce    # 稀缺资源专项（改稀缺资源时跑）
+npm run verify:chronicle # 修仙纪 / 传记专项（改档案/事件查询时跑）
+npm run verify:summary   # 久别回归摘要专项（改摘要/回归提示时跑）
 ```
 
-- `verify-all.ts` 会生成 `docs/verify-report.json`（初始提交中包含一份基线报告）。
+也可以直接运行脚本：`node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-all.ts`；各脚本用途与预期结果见 `scripts/README.md`。
+
+- `verify-all.ts` 会生成 `docs/verify-report.json`（基线报告已入库；验收结果以最近一次运行为准）。
 - 其中「源目录零污染复核」默认检查本机 `D:\weixin-mud`（原只读抽取源）；如果该目录不存在会自动跳过，也可以用环境变量 `XIUXIAN_SOURCE_ROOT` 指定路径。
-- 真模型冒烟脚本 `scripts/live-smoke.ts` 默认零网络；只有显式加 `--run` 且 `.env` 已开启 AI 时才会发真实请求。
+- 真模型冒烟脚本 `npm run smoke` 默认零网络；只有 `npm run smoke -- --run --max-calls 12` 且 `.env` 已开启 AI 时才会发真实请求。
 
 ## 7. 目录速览
 
 ```
 server/      Fastify + node:sqlite 服务端（domain 规则内核 / game 编排 / db 仓储 / routes 接口）
-web/         Vite + TypeScript 单页
-scripts/     自动验收与冒烟脚本
-docs/        设计文档、提取清单、验收报告（其中 D:\ 路径为原开发机历史记录）
+web/         Vite + TypeScript 单页（legacy-vue/ 仅历史参考、不参与构建）
+scripts/     验收 / 冒烟脚本（索引见 scripts/README.md）
+docs/        文档导航 docs/README.md、ONBOARDING、ARCHITECTURE、PROGRESS 与设计/提取文档
 data/        运行时 SQLite 目录（git 忽略）
 .env.example 环境变量模板
+package.json 根快捷命令（dev / build / check / verify / verify:world / verify:scarce / smoke）
+start.ps1 / start.bat / start.sh
 ```

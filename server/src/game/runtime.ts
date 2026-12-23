@@ -1,3 +1,8 @@
+/**
+ * 核心运行时：`world()` 世界状态入口、`bootstrap()` 建库与恢复、`evolveWorldOnce()` 世界演化、
+ * `runAction()` 唯一玩家动作入口，以及世界时钟 / 闲置冻结 / 私人世界的接线。
+ * ⚠️ 抽取遗留的大文件：新逻辑优先拆到独立模块后从本文件调用，不要继续往里堆。
+ */
 import {parseFortuneAction} from '../domain/hidden-fortune.ts';
 import { isNpcAliveAt } from '../domain/personality.ts';
 import { pruneStatuses } from '../domain/status.ts';
