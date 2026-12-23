@@ -18,6 +18,8 @@ let bioSelected = '';
 let bioFact: Rec | null = null;
 let summaryOpen = false;
 let summaryData: Rec = {};
+let bondsOpen = false;
+let bondsData: Rec[] = [];
 let readingEntry = '';
 let busy = false;
 let busyText = '处理中…';
@@ -208,6 +210,10 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
       if (r.ok) { summaryOpen = false; showToast('已记下当前世事进度'); }
       else showToast('标记失败：' + (r.error ?? 'unknown'), true);
     });
+  },
+  'open-bonds': () => {
+    bondsOpen = true;
+    void api.bonds().then(r => { if (r.ok && r.data) bondsData = arr(r.data.bonds).map(rec); render(); });
   },
   'open-bio': () => {
     bioOpen = true; bioSelected = ''; bioFact = null;
@@ -401,7 +407,7 @@ function renderLife(engine:Rec):string {
     <div class="small muted">续查地点 · ${esc(arr(chain.destinations).join(' 或 '))} · 第 ${num(chain.expire_tick)} 刻前</div>`:''}
     ${inquiry.id?`<button class="btn small" data-act="inquire" data-id="${esc(str(inquiry.id))}" data-name="${esc(str(inquiry.name))}">向药师打听采药客</button>`:''}
     ${clues.length?'<div class="section-title">手中线索</div>'+clues.map(c=>`<div class="small">${esc(str(c.title))} · ${esc(str(c.hint))} · 第 ${num(c.expiresAt)} 刻前</div>`).join(''):''}
-    <div class="section-title" style="display:flex;justify-content:space-between;align-items:center"><span>修仙纪 · 尺素</span><button class="btn small" data-act="open-bio">翻阅传记</button></div>
+    <div class="section-title" style="display:flex;justify-content:space-between;align-items:center;gap:4px"><span>修仙纪 · 尺素</span><span><button class="btn small" data-act="open-bonds">故人与宿敌</button> <button class="btn small" data-act="open-bio">翻阅传记</button></span></div>
     ${entries.length ? `<div class="life-list">${entries.map(e=>{
       const sealed=e.kind==='letter' && !num(e.opened);
       const selected=readingEntry===e.id;
@@ -722,6 +728,28 @@ function renderSummaryModal(): string {
   </div>`;
 }
 
+function renderBondsModal(): string {
+  if (!bondsOpen) return '';
+  return `<div class="modal-mask" data-mask="bonds">
+    <div class="modal bio-modal">
+      <h2>故人与宿敌</h2>
+      <div class="bio-list">
+        ${bondsData.length ? bondsData.map(b => {
+          const hist = arr(b.history).map(rec);
+          const tier = str(b.bondTier);
+          const chipCls = tier === 'sworn' || tier === 'close' ? 'good' : tier === 'rival' || tier === 'nemesis' ? 'bad' : 'host';
+          const lifeText = b.lifeStatus === 'dead' ? '已故' : bool(b.departed) ? '已离场' : bool(b.isHere) ? '此刻在场' : `身处${str(b.locName)}`;
+          return `<div class="bio-item" style="padding:8px 10px">
+            <div class="kv"><span><strong>${esc(str(b.npcName))}</strong> <span class="chip ${chipCls}">${esc(str(b.bondLabel))}</span></span><span class="small muted">${esc(lifeText)} · 交情 ${num(b.score)}</span></div>
+            ${hist.length ? hist.map(h => `<div class="small muted" style="margin-top:3px">第 ${num(h.day)} 日 · ${esc(str(h.kindLabel))}（${num(h.delta) >= 0 ? '+' : ''}${num(h.delta)}）· ${esc(str(h.reason))} · 事实 #${num(h.factEventId)}</div>`).join('') : '<div class="small muted" style="margin-top:3px">暂无明细台账。</div>'}
+          </div>`;
+        }).join('') : '<p class="small muted" style="padding:10px">尚未与人结下深交或恩怨。</p>'}
+      </div>
+      <div class="foot"><button class="btn" data-act="close-bonds">关闭</button></div>
+    </div>
+  </div>`;
+}
+
 function render(): void {
   const panes = '.sidebar, .life-list';
   const scroll = Array.from(app.querySelectorAll(panes), el=>el.scrollTop);
@@ -780,6 +808,7 @@ function render(): void {
     ${renderModal()}
     ${renderBioModal()}
     ${renderSummaryModal()}
+    ${renderBondsModal()}
     ${toastMsg ? `<div class="toast ${toastBad ? 'bad' : ''}">${esc(toastMsg)}</div>` : ''}
   `;
   app.querySelectorAll(panes).forEach((el,i)=>{ el.scrollTop=scroll[i] ?? 0; });
@@ -794,12 +823,14 @@ document.addEventListener('click', (ev) => {
   if (target.dataset.mask === '1') { modalOpen = false; render(); return; }
   if (target.dataset.mask === 'bio') { bioOpen = false; render(); return; }
   if (target.dataset.mask === 'summary') { summaryOpen = false; render(); return; }
+  if (target.dataset.mask === 'bonds') { bondsOpen = false; render(); return; }
   const el = target.closest('[data-act]') as HTMLElement | null;
   if (!el) return;
   const act = el.dataset.act ?? '';
   if (act === 'close-modal') { modalOpen = false; render(); return; }
   if (act === 'close-bio') { bioOpen = false; render(); return; }
   if (act === 'close-summary') { summaryOpen = false; render(); return; }
+  if (act === 'close-bonds') { bondsOpen = false; render(); return; }
   if (act === 'open-config') { modalOpen = true; render(); return; }
   if (act === 'apply-path') {
     pathDirty = false;
@@ -842,6 +873,6 @@ document.addEventListener('input', (ev) => {
 async function boot(): Promise<void> {
   await ensureLogin();
   await refresh();
-  setInterval(() => { if (!busy && !modalOpen && !bioOpen && !summaryOpen && document.activeElement?.tagName !== 'SELECT') void refresh(); }, 2600);
+  setInterval(() => { if (!busy && !modalOpen && !bioOpen && !summaryOpen && !bondsOpen && document.activeElement?.tagName !== 'SELECT') void refresh(); }, 2600);
 }
 void boot();

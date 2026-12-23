@@ -4,6 +4,7 @@ import { appendEventsWithIds } from '../db/repositories/event-repo.ts';
 import { progressOf, saveProgress, rememberEntry } from '../db/repositories/llm-world-state-repo.ts';
 import { savePlayer } from '../db/repositories/player-repo.ts';
 import { grantInTransaction, type RewardRequest } from './reward-service.ts';
+import { recordBondLedgerInTx, type BondEventKind } from './npc-bonds.ts';
 import { world } from './runtime.ts';
 import { beastPool, itemPool } from './world-event-options.ts';
 import { beginEncounter } from '../domain/actions/fight.ts';
@@ -51,6 +52,7 @@ export function settleWorldChoice({p,proposal,choice,eventId,source,check,note,a
   if(success && choice.intent_tag==='help' && !willFight && !choice.effects.some(e=>e.type==='retreat'))
     facts.push('已出手相助'+(people[0]??''));
   let clue=false, rumor=false;
+  const pendingBonds:Array<{npcId:string;eventKind:BondEventKind;delta:number;scoreBefore:number;scoreAfter:number;reason:string;key:string}>=[];
   for(const [index,e] of choice.effects.entries()) {
     const mag={small:1,medium:2,large:3}[e.magnitude];
     const key=['world_event',eventId,choice.id,index,e.type].join(':');
@@ -117,6 +119,14 @@ export function settleWorldChoice({p,proposal,choice,eventId,source,check,note,a
           throw Error('missing_npc');
         afterCommit.push(()=>{npc.relation=relation;});
         const diff=next.score-old.score;
+        if(diff!==0) {
+          pendingBonds.push({
+            npcId:id, eventKind:choice.intent_tag==='threaten'?'threat':'coop',
+            delta:diff, scoreBefore:old.score, scoreAfter:next.score,
+            reason:'奇遇「'+proposal.title+'」· '+choice.label,
+            key:['bond',eventId,choice.id,index].join(':')
+          });
+        }
         facts.push('与'+displayNameOf(w,p,id)+'的交情'+(diff>0?'加深':diff<0?'转淡':'未变'));
         break;
       }
@@ -159,6 +169,10 @@ export function settleWorldChoice({p,proposal,choice,eventId,source,check,note,a
   saveProgress(p.id,tick,state);
   rememberEntry(p.id,{id:eventId,tick,day:w.day,title:proposal.title,body:ruleText,factId:factEventId,
     subjectId:witnessIds[0],eventType:proposal.event_type});
+  for(const b of pendingBonds) {
+    recordBondLedgerInTx(w,{playerId:p.id,npcId:b.npcId,eventKind:b.eventKind,delta:b.delta,
+      scoreBefore:b.scoreBefore,scoreAfter:b.scoreAfter,reason:b.reason,factEventId,idempotencyKey:b.key});
+  }
   savePlayer(p);
   const result={ok:true,ruleText,narration:ruleText,factEventId,choiceId:choice.id,check,event_id:eventId,aiUsed:false,applied};
   const changed=db.prepare(`UPDATE free_encounters SET status='resolved',result_json=?,resolved_tick=?

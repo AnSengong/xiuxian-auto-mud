@@ -1144,4 +1144,20 @@ CREATE TABLE IF NOT EXISTS scarce_claims (
 );
 CREATE INDEX IF NOT EXISTS idx_scarce_claims_resource ON scarce_claims(resource_id, status, score DESC, bid_tick ASC);
 
+-- ============ 独立项目：故人深化与宿敌成长（可追溯关系事件台账） ============
+CREATE TABLE IF NOT EXISTS npc_bond_ledger (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  player_id       TEXT NOT NULL,
+  npc_id          TEXT NOT NULL,
+  event_kind      TEXT NOT NULL CHECK(event_kind IN ('coop','promise_kept','betray','rival_clash','gift','threat','reunion')),
+  delta           INTEGER NOT NULL,
+  score_after     INTEGER NOT NULL,
+  reason          TEXT NOT NULL,
+  fact_event_id   INTEGER NOT NULL,
+  tick            INTEGER NOT NULL,
+  day             INTEGER NOT NULL,
+  idempotency_key TEXT UNIQUE
+);
+CREATE INDEX IF NOT EXISTS idx_npc_bond_player_npc ON npc_bond_ledger(player_id, npc_id, tick DESC);
+
 

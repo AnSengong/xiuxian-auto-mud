@@ -13,7 +13,7 @@
 | 服务端 / 前端类型检查 | 主干通过（`npx tsc --noEmit`） |
 | 全量自动验收 | `scripts/verify-all.ts` 117/117 通过（2026-12-23，见 `docs/verify-report.json`） |
 | 世界引擎专项 | `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）50/50 通过 |
-| 传记 / 稀缺 / 摘要 / 志向 / 授权专项 | `verify-chronicle.ts` 17/17、`verify-scarce-resources.ts` 16/16、`verify-return-summary.ts` 10/10、`verify-aspiration-lens.ts` 10/10、`verify-host-policy.ts` 8/8 通过 |
+| 专项验收（合计） | `verify-chronicle.ts` 17/17、`verify-scarce-resources.ts` 16/16、`verify-return-summary.ts` 10/10、`verify-aspiration-lens.ts` 10/10、`verify-host-policy.ts` 8/8、`verify-npc-bonds.ts` 10/10 通过 |
 | 进行中（未提交） | 无 |
 
 ## 变更记录
@@ -205,6 +205,20 @@
   - `server` `tsc --noEmit`：通过（exit 0）
   - `scripts/verify-all.ts`：115 项功能断言与 50/50 世界引擎专项全部通过；末尾源目录只读复核因外部进程写入 `D:\weixin-mud\.code-graph\index.db-wal` 触发 `failed=1`（`total=116`，非本工程写入；未修改校验脚本排除规则，未用红报告覆盖基线 `docs/verify-report.json`）。
 - 遗留/备注：如希望排除 `.code-graph` 后刷新 `docs/verify-report.json`（预计 119/119），确认后可调整 `scripts/verify-all.ts`。
+
+### 2026-12-23 · feat: 故人深化与宿敌成长（本次提交）
+
+- 内容：
+  - 新增 `npc_bond_ledger` 表（登记于 `REQUIRED_TABLES`），沿用 `world_npcs.relation` 作为唯一关系权威分数，不另造第二套好感系统；每条变动强制绑定真实 `world_events.id`、单步限幅 `-10..+10`、幂等键防重放。
+  - 新增 `server/src/game/npc-bonds.ts`：`bondTierOf` 区分「生死之交 / 故人知己 / 相熟之人 / 萍水相逢 / 心存芥蒂 / 结怨对手 / 宿敌死对头」；跨入关键档位自动写入 `player_chronicle`（`bond_ally` / `bond_rival`，仅写 `subject_id` 不碰 `sender_id`）；`listNpcBonds` 同步返回对方真实所在位置与存活/离场状态，严防跨玩家泄露。
+  - 与 `world-event-settlement.ts`（`relation_delta` 同事务原子提交与回滚）及 `personal-letter.ts`（重逢留档 `delta=0`）联动；暴露只读接口 `GET /api/host/bonds`（绝不开放前端直接改好感的写接口）。
+  - 前端右栏「修仙纪 · 尺素」旁新增「故人与宿敌」按钮与弹窗，展示身份档位、真实位置、交情分及每条可追溯事件与 `#factEventId`。
+- 涉及文件：新增 `server/src/game/npc-bonds.ts`、`scripts/verify-npc-bonds.ts`；修改 `server/src/db/schema.sql`、`server/src/db/driver.ts`、`server/src/game/world-event-settlement.ts`、`server/src/game/personal-letter.ts`、`server/src/routes/host.ts`、`web/src/api/client.ts`、`web/src/main.ts`。
+- 验证：
+  - `scripts/verify-npc-bonds.ts`：10/10 通过（含限幅、幂等、挚友/宿敌隔离、NPC 真实移动同步、事务原子回滚与重载一致）
+  - `scripts/verify-world-engine.ts`：50/50 通过
+  - `server` `tsc --noEmit` & `web` `tsc --noEmit` + Vite 构建：通过
+- 遗留/备注：「玩家的一生」文档规划的七项核心体验现已全部拥有可运行、可验证的第一版实现。
 
 ## 进行中（未提交，不在主干）
 

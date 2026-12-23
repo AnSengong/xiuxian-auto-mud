@@ -8,6 +8,7 @@ import {
   hostStart, hostPause, hostStep, hostStatus, hostConfigure, hostDiscardFree
 } from '../game/host-runner.ts';
 import { buildReturnSummary, acknowledgeReturnSummary } from '../game/return-summary.ts';
+import { listNpcBonds } from '../game/npc-bonds.ts';
 
 function requirePlayer(req: FastifyRequest, reply: FastifyReply) {
   const p = currentPlayer(req);
@@ -84,5 +85,9 @@ export function registerHost(app: FastifyInstance): void {
   app.post('/host/return-summary/ack', async (req, reply) => {
     const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
     return { ok: true, ...acknowledgeReturnSummary(p.id) };
+  });
+  app.get('/host/bonds', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return { ok: true, bonds: listNpcBonds(p.id) };
   });
 }

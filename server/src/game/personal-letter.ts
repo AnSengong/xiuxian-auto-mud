@@ -6,6 +6,7 @@ import { knowsNpc } from '../domain/acquaintance.ts';
 import { npcDefOf } from '../domain/npc-registry.ts';
 import { relationOf } from '../domain/relations.ts';
 import { isNpcAliveAt } from '../domain/personality.ts';
+import { recordBondLedgerInTx } from './npc-bonds.ts';
 import type { GameEvent, Player, WorldState } from '../domain/types.ts';
 
 // 书信是规则生成的私人事件。只承认实际交谈和已有交情，不编造到访、临终或赠礼。
@@ -56,4 +57,7 @@ export function recordReunion(p:Player,w:WorldState,id:string,event:GameEvent,fa
   if(!row || !factId) throw Error('missing_reunion_evidence');
   rememberEntry(p.id,{id:'reunion_'+row.entry_id,tick:w.tick,day:w.day,title:'重逢 · '+npcDefOf(w,id)!.name,
     body:event.text,eventType:'reunion',subjectId:id,factId});
+  const score=relationOf(w.npc[id]!,p.id).score;
+  recordBondLedgerInTx(w,{playerId:p.id,npcId:id,eventKind:'reunion',delta:0,scoreBefore:score,scoreAfter:score,
+    reason:'拆信后重逢',factEventId:factId,idempotencyKey:'bond_reunion_'+row.entry_id});
 }
