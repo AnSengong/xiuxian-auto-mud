@@ -1,5 +1,6 @@
 import { getDb } from '../driver.ts';
 import { LOCATIONS, NPCS } from '../../domain/world-data.ts';
+import { DEFAULT_AUTO_POLICY, normalizeAutoPolicy, type HostAutoPolicy } from '../../domain/host-policy.ts';
 
 export const ASPIRATIONS = {
   wander: '游历天下', cultivate: '潜修破境', sword: '磨砺剑道', alchemy: '寻药炼丹',
@@ -222,6 +223,26 @@ export function traceChronicleFact(playerId: string, entryId: string) {
       causeEventId: factRow.causeEventId === null ? null : Number(factRow.causeEventId)
     } : null
   };
+}
+
+export function autoPolicyOf(playerId: string): HostAutoPolicy {
+  const row = getDb().prepare('SELECT auto_policy_json FROM llm_world_state WHERE player_id=?')
+    .get(playerId) as { auto_policy_json?: string | null } | undefined;
+  if (!row?.auto_policy_json) return { ...DEFAULT_AUTO_POLICY };
+  try {
+    return normalizeAutoPolicy(JSON.parse(row.auto_policy_json)) ?? { ...DEFAULT_AUTO_POLICY };
+  } catch {
+    return { ...DEFAULT_AUTO_POLICY };
+  }
+}
+
+export function saveAutoPolicy(playerId: string, policy: HostAutoPolicy, tick: number): void {
+  getDb().prepare(`INSERT INTO llm_world_state (player_id, auto_policy_json, updated_tick)
+    VALUES (?, ?, ?)
+    ON CONFLICT(player_id) DO UPDATE SET
+      auto_policy_json = excluded.auto_policy_json,
+      updated_tick = excluded.updated_tick`)
+    .run(playerId, JSON.stringify(policy), tick);
 }
 
 export function openLetter(id: string, entryId: string): boolean {

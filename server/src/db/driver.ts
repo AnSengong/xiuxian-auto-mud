@@ -241,6 +241,7 @@ const REQUIRED_COLUMNS: Array<[string, string, string]> = [
   ['player_chronicle','subject_id','ALTER TABLE player_chronicle ADD COLUMN subject_id TEXT'],
   ['llm_world_state','last_seen_tick','ALTER TABLE llm_world_state ADD COLUMN last_seen_tick INTEGER NOT NULL DEFAULT 0'],
   ['llm_world_state','last_seen_day','ALTER TABLE llm_world_state ADD COLUMN last_seen_day INTEGER NOT NULL DEFAULT 1'],
+  ['llm_world_state','auto_policy_json','ALTER TABLE llm_world_state ADD COLUMN auto_policy_json TEXT'],
   ['auction_fairs','projected_slot','ALTER TABLE auction_fairs ADD COLUMN projected_slot INTEGER NOT NULL DEFAULT 0'],
   ['auction_fairs','projected_at_utc','ALTER TABLE auction_fairs ADD COLUMN projected_at_utc INTEGER NOT NULL DEFAULT 0'],
   ['world_events', 'speaker', 'ALTER TABLE world_events ADD COLUMN speaker TEXT'],

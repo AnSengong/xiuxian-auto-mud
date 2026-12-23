@@ -14,6 +14,7 @@
 .bio-item { border-bottom:1px solid #e6dcc8; }
 .bio-item:last-child { border-bottom:0; }
 .bio-fact { margin-top:8px; padding:7px 9px; border-left:3px solid var(--gold); background:#f5eddd; font-size:12px; color:#4f3f26; }
+.policy-row { display:flex; align-items:center; gap:6px; font-size:12px; padding:2px 0; cursor:pointer; }
 :root {
   --ink: #1d1a16;
   --ink-soft: #4a443a;

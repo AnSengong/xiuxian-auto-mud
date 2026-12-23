@@ -1074,6 +1074,7 @@ CREATE TABLE IF NOT EXISTS llm_world_state (
   active_chain_json TEXT CHECK(active_chain_json IS NULL OR json_valid(active_chain_json)),
   clues_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(clues_json)),
   seen_sources_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(seen_sources_json)),
+  auto_policy_json TEXT CHECK(auto_policy_json IS NULL OR json_valid(auto_policy_json)),
   last_event_tick INTEGER NOT NULL DEFAULT 0,
   last_seen_tick INTEGER NOT NULL DEFAULT 0,
   last_seen_day INTEGER NOT NULL DEFAULT 1,

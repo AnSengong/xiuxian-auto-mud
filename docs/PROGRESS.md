@@ -13,7 +13,7 @@
 | 服务端 / 前端类型检查 | 主干通过（`npx tsc --noEmit`） |
 | 全量自动验收 | `scripts/verify-all.ts` 117/117 通过（2026-12-23，见 `docs/verify-report.json`） |
 | 世界引擎专项 | `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）48/48 通过 |
-| 传记 / 稀缺 / 摘要 / 志向专项 | `verify-chronicle.ts` 17/17、`verify-scarce-resources.ts` 16/16、`verify-return-summary.ts` 10/10、`verify-aspiration-lens.ts` 10/10 通过 |
+| 传记 / 稀缺 / 摘要 / 志向 / 授权专项 | `verify-chronicle.ts` 17/17、`verify-scarce-resources.ts` 16/16、`verify-return-summary.ts` 10/10、`verify-aspiration-lens.ts` 10/10、`verify-host-policy.ts` 8/8 通过 |
 | 进行中（未提交） | 无 |
 
 ## 变更记录
@@ -180,6 +180,20 @@
   - `scripts/verify-world-engine.ts`：48/48 通过
   - `server` `tsc --noEmit` & `web` `tsc --noEmit` + Vite 构建：通过
 - 遗留/备注：无。
+
+### 2026-12-23 · feat: 托管低风险授权边界（本次提交）
+
+- 内容：
+  - 新增纯函数模块 `server/src/domain/host-policy.ts`：默认全关（`allowSafeRetreat / allowSafeObserve / allowSafeClaim` 均为 `false`）。
+  - 确立硬红线：拜师/委托、战斗、交情与恩怨、多步事件链、灵力气血消耗、状态变更、随机/稀缺物品、带检定选项、中高风险选项、以及带 `instanceId / chronicle` 的唯一待领战利品，无论如何开启授权一律强制暂停确认。
+  - `llm_world_state` 新增 `auto_policy_json`（登记于 `REQUIRED_COLUMNS`），`autoPolicyOf / saveAutoPolicy` 与进度/摘要互不覆盖；`host-runner.ts` 按授权执行低风险项或自动领取普通待领物（满包立即暂停），并在 `hostStatus` 暴露 `autoPolicy` 与 `confirmReason`。
+  - 前端右栏新增「托管授权边界」开关组与红线说明；决策坞显示「须本人确认」原因提示。
+- 涉及文件：新增 `server/src/domain/host-policy.ts`、`scripts/verify-host-policy.ts`；修改 `server/src/db/schema.sql`、`server/src/db/driver.ts`、`server/src/db/repositories/llm-world-state-repo.ts`、`server/src/game/host-runner.ts`、`web/src/main.ts`、`web/src/style.css`。
+- 验证：
+  - `scripts/verify-host-policy.ts`：8/8 通过（含默认全关、安全观察/退避放行、全部硬红线强制暂停、唯一战利品强制确认、普通待领自动领取与重载一致）
+  - `scripts/verify-world-engine.ts`：48/48 通过
+  - `server` `tsc --noEmit` & `web` `tsc --noEmit` + Vite 构建：通过
+- 遗留/备注：待下一批补齐 Codex 卡住的迟到回复不串卡专项断言，并跑全量 `verify-all.ts` 刷新验收报告。
 
 ## 进行中（未提交，不在主干）
 

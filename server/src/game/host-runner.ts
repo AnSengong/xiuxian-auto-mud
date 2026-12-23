@@ -7,8 +7,10 @@ import { legacyFallback, slotDue, spendSlot, tickEventGauge, worldEventStatus, o
  */
 import { loadPlayerById } from '../db/repositories/player-repo.ts';
 import { runAction, buildSnapshot, world } from './runtime.ts';
-import { aspirationChoiceFor, releaseInvalidProposal, getPendingFreeEncounter, requestFreeProposal, discardFreeEncounter, proposing } from './free-encounter.ts';
-import { listPendingRewards } from './reward-service.ts';
+import { aspirationChoiceFor, releaseInvalidProposal, getPendingFreeEncounter, requestFreeProposal, resolveFreeEncounter, discardFreeEncounter, proposing } from './free-encounter.ts';
+import { listPendingRewards, claimPendingReward } from './reward-service.ts';
+import { autoPolicyOf, saveAutoPolicy } from '../db/repositories/llm-world-state-repo.ts';
+import { evaluateAutoChoice, canAutoClaimReward, normalizeAutoPolicy } from '../domain/host-policy.ts';
 import { isAiEnabled } from './ai-gateway.ts';
 import { playerWeights } from '../domain/personality.ts';
 import { displayNameOf } from '../domain/acquaintance.ts';
@@ -215,8 +217,57 @@ async function hostStepCore(playerId: string, st: HostState): Promise<HostStepRe
   if(releaseInvalidProposal(p)) pushLog(st,'summary','人事已变，旧机缘已散。');
   const bp = detectBreakpoint(p);
   if (bp) {
-    if (!st.paused || st.pauseReason !== bp) pause(st, bp);
-    return { ok: true, paused: true, pauseReason: bp, logs: st.logs, snapshot: buildSnapshot(p) };
+    const policy = autoPolicyOf(playerId);
+    if (bp === 'pending_reward' && policy.allowSafeClaim) {
+      const claimable = listPendingRewards(playerId).filter(r => canAutoClaimReward(r, policy));
+      let claimedAny = false;
+      for (const item of claimable) {
+        const res = claimPendingReward(playerId, item.id);
+        if (res.ok) {
+          claimedAny = true;
+          pushLog(st, 'summary', `已按授权自动领取普通待领物：${item.itemName} ×${item.quantity}`);
+        } else if (res.error === 'bag_full') {
+          pushLog(st, 'summary', `背包已满，停止自动领取：${item.itemName}`);
+          break;
+        }
+      }
+      if (claimedAny) {
+        const afterClaim = loadPlayerById(playerId);
+        if (afterClaim && !detectBreakpoint(afterClaim)) {
+          st.paused = false; st.pauseReason = undefined;
+          p = afterClaim;
+        } else {
+          if (!st.paused || st.pauseReason !== bp) pause(st, bp);
+          return { ok: true, paused: true, pauseReason: bp, logs: st.logs, snapshot: buildSnapshot(afterClaim ?? p) };
+        }
+      } else {
+        if (!st.paused || st.pauseReason !== bp) pause(st, bp);
+        return { ok: true, paused: true, pauseReason: bp, logs: st.logs, snapshot: buildSnapshot(p) };
+      }
+    } else if (bp === 'free_encounter') {
+      const pending = getPendingFreeEncounter(playerId);
+      if (pending?.event_id && 'schema_version' in pending.proposal) {
+        const decision = evaluateAutoChoice(pending.proposal.choices, pending.source?.mode, policy);
+        if (decision.choiceId) {
+          st.activity = 'ai_result';
+          const settled = await resolveFreeEncounter(playerId, decision.choiceId, pending.event_id);
+          st.activity = null;
+          if (settled.ok) {
+            st.steps++;
+            st.consecutiveErrors = 0;
+            st.paused = false; st.pauseReason = undefined;
+            pushLog(st, 'summary', `已按授权自动处理（${decision.reason}）：${settled.ruleText}`);
+            const freshAfter = loadPlayerById(playerId) ?? p;
+            return { ok: true, paused: false, logs: st.logs, snapshot: buildSnapshot(freshAfter) };
+          }
+        }
+      }
+      if (!st.paused || st.pauseReason !== bp) pause(st, bp);
+      return { ok: true, paused: true, pauseReason: bp, logs: st.logs, snapshot: buildSnapshot(p) };
+    } else {
+      if (!st.paused || st.pauseReason !== bp) pause(st, bp);
+      return { ok: true, paused: true, pauseReason: bp, logs: st.logs, snapshot: buildSnapshot(p) };
+    }
   }
   st.paused = false; st.pauseReason = undefined;
 
@@ -368,6 +419,11 @@ export function hostConfigure(playerId: string, patch: Record<string, unknown>):
   const cfg = hostConfigPatch(st.config, patch);
   if (typeof cfg === 'string') return { ok: false, error: cfg };
   if (patch.aspiration !== undefined && !setAspiration(playerId,patch.aspiration)) return {ok:false,error:'bad_aspiration'};
+  if (patch.autoPolicy !== undefined) {
+    const nextPolicy = normalizeAutoPolicy(patch.autoPolicy, autoPolicyOf(playerId));
+    if (!nextPolicy) return { ok: false, error: 'bad_auto_policy' };
+    saveAutoPolicy(playerId, nextPolicy, world().tick);
+  }
   st.config = cfg;
   if (st.running) {
     clearTimer(st);
@@ -394,6 +450,13 @@ export function hostStatus(playerId: string) {
   const p = loadPlayerById(playerId);
   if (!p) return { ok: false, error: 'player_not_found' };
   const pendingFree = getPendingFreeEncounter(playerId);
+  const autoPolicy = autoPolicyOf(playerId);
+  const confirmReason = pendingFree && 'schema_version' in pendingFree.proposal
+    ? (() => {
+        const d = evaluateAutoChoice(pendingFree.proposal.choices, pendingFree.source?.mode, autoPolicy);
+        return d.choiceId === null ? d.blockText : null;
+      })()
+    : pendingFree ? '旧版提案须本人确认。' : null;
   const pendingRewards = listPendingRewards(playerId);
   const offers = {
     offer: p.flags.offer ?? null,
@@ -408,6 +471,8 @@ export function hostStatus(playerId: string) {
     paused: st.paused,
     pauseReason: st.pauseReason ?? null,
     config: cloneConfig(st.config),
+    autoPolicy,
+    confirmReason,
     steps: st.steps,
     routeIndex: st.routeIndex,
     worldEngine: {...worldEventStatus(playerId,p),pendingSource:pendingFree?.source ?? null},

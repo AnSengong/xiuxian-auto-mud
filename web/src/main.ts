@@ -440,6 +440,7 @@ function renderScarce(): string {
 
 function renderRight(host: Rec, ai: Rec): string {
   const cfg = rec(host.config);
+  const policy = rec(host.autoPolicy);
   const slots = rec(ai.slots);
   const usage = rec(ai.usageToday);
   const budgets = rec(ai.budgets);
@@ -458,6 +459,11 @@ function renderRight(host: Rec, ai: Rec): string {
     <div class="kv"><span class="k">策略</span><span>${esc(str(cfg.strategy, 'travel'))}</span></div>
     <div class="kv"><span class="k">节奏</span><span>${num(cfg.intervalMs, 1500)} ms</span></div>
     <div class="kv"><span class="k">详略</span><span>${esc(str(cfg.verbosity, 'brief'))}</span></div>
+    <div class="section-title">托管授权边界</div>
+    <label class="policy-row"><input type="checkbox" data-policy="allowSafeRetreat" ${bool(policy.allowSafeRetreat) ? 'checked' : ''} /> 允许低风险抽身退开</label>
+    <label class="policy-row"><input type="checkbox" data-policy="allowSafeObserve" ${bool(policy.allowSafeObserve) ? 'checked' : ''} /> 允许无检定小收益/线索</label>
+    <label class="policy-row"><input type="checkbox" data-policy="allowSafeClaim" ${bool(policy.allowSafeClaim) ? 'checked' : ''} /> 允许领取普通待领物</label>
+    <div class="small muted">拜师、战斗、结仇、事件链、灵力气血消耗与唯一物品永远强制确认。</div>
     <div class="section-title">游历路线（地点 id，逗号分隔）</div>
     <div class="kv"><span class="k">默认</span><span class="small">zhenzhong,guandao,shanlin</span></div>
     <input id="path-input" value="${esc(pathDraft)}" style="width:100%;padding:4px;border:1px solid var(--line);border-radius:4px;background:#fffdf8" />
@@ -508,6 +514,7 @@ function renderDock(snap: Rec, host: Rec): string {
         <span class="chip host">${label}</span>
       </div>
       <h4>${esc(str(pendingFree.title))}</h4>
+      ${str(host.confirmReason) ? `<div class="small warn">须本人确认 · ${esc(str(host.confirmReason))}</div>` : ''}
       ${source.summary?`<div class="muted small">缘由 · ${esc(str(source.summary))}</div>`:''}
       ${people.length?`<div class="muted small">涉事人物 · ${esc(people.join('、'))}</div>`:''}
       <p>${esc(str(pendingFree.narrative))}</p>
@@ -812,6 +819,12 @@ document.addEventListener('change', (ev) => {
     bioFilter[bioKey] = (target as HTMLSelectElement).value;
     bioSelected = ''; bioFact = null;
     void loadBiography().then(() => render());
+    return;
+  }
+  const policyKey = target.dataset.policy;
+  if (policyKey) {
+    const checked = (target as HTMLInputElement).checked;
+    void withBusy(async () => { await api.hostConfig({ autoPolicy: { [policyKey]: checked } }); });
     return;
   }
   const key = target.dataset.cfg;
