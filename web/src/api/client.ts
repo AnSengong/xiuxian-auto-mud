@@ -70,6 +70,8 @@ export const api = {
     return request<Record<string, unknown>>('GET', '/host/chronicle' + (q ? '?' + q : ''));
   },
   chronicleFact: (entryId: string) => request<Record<string, unknown>>('GET', `/host/chronicle/${encodeURIComponent(entryId)}/fact`),
+  returnSummary: () => request<Record<string, unknown>>('GET', '/host/return-summary'),
+  returnSummaryAck: () => request<Record<string, unknown>>('POST', '/host/return-summary/ack', {}),
   freeDiscard: (event_id?: string) => request<Record<string, unknown>>('POST', '/host/free-encounter/discard', { event_id }),
   pendingClaim: (id: number) => request<Record<string, unknown>>('POST', '/pending-rewards/claim', { id }),
   pendingDiscard: (id: number) => request<Record<string, unknown>>('POST', '/pending-rewards/discard', { id }),

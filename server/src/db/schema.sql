@@ -1075,6 +1075,8 @@ CREATE TABLE IF NOT EXISTS llm_world_state (
   clues_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(clues_json)),
   seen_sources_json TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(seen_sources_json)),
   last_event_tick INTEGER NOT NULL DEFAULT 0,
+  last_seen_tick INTEGER NOT NULL DEFAULT 0,
+  last_seen_day INTEGER NOT NULL DEFAULT 1,
   updated_tick INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS player_chronicle (

@@ -13,7 +13,7 @@
 | 服务端 / 前端类型检查 | 主干通过（`npx tsc --noEmit`） |
 | 全量自动验收 | `scripts/verify-all.ts` 117/117 通过（2026-12-23，见 `docs/verify-report.json`） |
 | 世界引擎专项 | `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）48/48 通过 |
-| 传记 / 稀缺专项 | `verify-chronicle.ts` 17/17、`verify-scarce-resources.ts` 16/16 通过 |
+| 传记 / 稀缺 / 摘要专项 | `verify-chronicle.ts` 17/17、`verify-scarce-resources.ts` 16/16、`verify-return-summary.ts` 10/10 通过 |
 | 进行中（未提交） | 无 |
 
 ## 变更记录
@@ -127,6 +127,20 @@
   - `server` `tsc --noEmit`：通过（exit 0）
   - `web` `tsc --noEmit` + Vite 构建：通过（280ms）
 - 遗留/备注：无。
+
+### 2026-12-23 · feat: 离线 / 久别回归摘要（本次提交）
+
+- 内容：
+  - `llm_world_state` 新增 `last_seen_tick`、`last_seen_day`（登记于 `REQUIRED_COLUMNS`），`saveProgress` 与 `acknowledgeReturnSummary` 互不覆盖。
+  - 新增 `server/src/game/return-summary.ts`（纯规则、零 LLM）：世界时钟未推进时返回 `worldPaused=true` 且不补造任何年月；只汇总本人有权知道的 `world_events`（`actor=本人` / `audience='world'` / 当地 `scene`）、未拆信标题与数量（不泄露正文）、期间新落定的本人稀缺争锋与替代去处、新修仙纪节点与当前待办。
+  - 接入 `GET /api/host/return-summary` 与 `POST /api/host/return-summary/ack`；前端顶栏新增轻量「久别摘要」按钮与角标计数及弹窗。
+- 涉及文件：新增 `server/src/game/return-summary.ts`、`scripts/verify-return-summary.ts`；修改 `server/src/db/schema.sql`、`server/src/db/driver.ts`、`server/src/routes/host.ts`、`web/src/api/client.ts`、`web/src/main.ts`。
+- 验证：
+  - `scripts/verify-return-summary.ts`：10/10 通过（含世界停走不补造年月、他人私有/异地场景严格隔离、未拆信不泄密、`ack` 不污染机缘槽/冷却/志向、重载一致）
+  - `scripts/verify-world-engine.ts`：48/48 通过
+  - `scripts/verify-chronicle.ts`：17/17 通过
+  - `server` `tsc --noEmit` & `web` `tsc --noEmit` + Vite 构建：通过
+- 遗留/备注：待提交/推送前未重跑全量 `verify-all.ts`（本批未改动 `verify-all.ts` 覆盖的旧规则内核与 AI 网关）。
 
 ## 进行中（未提交，不在主干）
 

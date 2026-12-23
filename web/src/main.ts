@@ -16,6 +16,8 @@ let bioFilter: { kind: string; person: string; fromDay: string; toDay: string } 
 let bioData: Rec = { entries: [], facets: { people: [], periods: [], counts: {} } };
 let bioSelected = '';
 let bioFact: Rec | null = null;
+let summaryOpen = false;
+let summaryData: Rec = {};
 let readingEntry = '';
 let busy = false;
 let busyText = '处理中…';
@@ -81,7 +83,7 @@ function appendHostLogs(): void {
 
 async function refresh(): Promise<void> {
   if (!getToken()) { if (!(await ensureLogin())) { render(); return; } }
-  const [h, a, sc] = await Promise.all([api.hostStatus(), api.aiStatus(), api.scarceList()]);
+  const [h, a, sc, rs] = await Promise.all([api.hostStatus(), api.aiStatus(), api.scarceList(), api.returnSummary()]);
   if (h.status === 401) {
     clearToken();
     if (await ensureLogin()) return refresh();
@@ -91,6 +93,7 @@ async function refresh(): Promise<void> {
   else if (h.error) { showToast('状态刷新失败：' + h.error, true); }
   if (a.ok && a.data) { ai = rec(a.data); }
   if (sc.ok && sc.data) { scarceItems = arr(sc.data.items).map(rec); }
+  if (rs.ok && rs.data) { summaryData = rec(rs.data); }
   const snap = rec(status.snapshot);
   const cfg = rec(status.config);
   if (!pathDirty) pathDraft = arr(cfg.path).map(x => String(x)).join(',');
@@ -195,6 +198,17 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     if (rec(r.data).ok) pushLog('summary','托管','已放弃本次奇遇提案。');
     else showToast('这张奇遇已过期，请查看当前决策。',true);
   }); },
+  'open-summary': () => {
+    summaryOpen = true;
+    void api.returnSummary().then(r => { if (r.ok && r.data) summaryData = rec(r.data); render(); });
+  },
+  'ack-summary': () => {
+    void withBusy(async () => {
+      const r = await api.returnSummaryAck();
+      if (r.ok) { summaryOpen = false; showToast('已记下当前世事进度'); }
+      else showToast('标记失败：' + (r.error ?? 'unknown'), true);
+    });
+  },
   'open-bio': () => {
     bioOpen = true; bioSelected = ''; bioFact = null;
     void loadBiography().then(() => render());
@@ -651,6 +665,41 @@ function renderBioModal(): string {
   </div>`;
 }
 
+function renderSummaryModal(): string {
+  if (!summaryOpen) return '';
+  const pending = rec(summaryData.pending);
+  const sealed = arr(summaryData.sealedLetters).map(rec);
+  const changes = arr(summaryData.worldChanges).map(rec);
+  const chron = arr(summaryData.chronicleUpdates).map(rec);
+  const scarce = arr(summaryData.scarceUpdates).map(rec);
+  const paused = bool(summaryData.worldPaused);
+  const span = paused
+    ? `世界时钟未推进（当前第 ${num(summaryData.worldDay)} 日 · 刻 ${num(summaryData.worldTick)}），未补造任何年月。`
+    : `距上次查阅已过 ${num(summaryData.elapsedTicks)} 刻（第 ${num(summaryData.lastSeenDay)} 日 → 第 ${num(summaryData.worldDay)} 日）。`;
+  return `<div class="modal-mask" data-mask="summary">
+    <div class="modal bio-modal">
+      <h2>久别归来 · 世事摘要</h2>
+      <div class="bio-fact" style="margin-top:0;margin-bottom:10px">${esc(span)}</div>
+      <div class="section-title">当前待办</div>
+      <div class="small" style="margin-bottom:8px">
+        ${sealed.length ? `<div>未拆来信：${sealed.map(x => esc(str(x.title))).join('、')}</div>` : ''}
+        ${str(pending.freeEncounterTitle) ? `<div>待决奇遇：${esc(str(pending.freeEncounterTitle))}</div>` : ''}
+        ${str(pending.activeChainTitle) ? `<div>未了因缘：${esc(str(pending.activeChainTitle))}（${num(pending.activeChainStep)} / 3 · 第 ${num(pending.activeChainExpireTick)} 刻前）</div>` : ''}
+        ${num(pending.pendingRewardCount) > 0 ? `<div>待领战利品：${num(pending.pendingRewardCount)} 件</div>` : ''}
+        ${num(pending.openScarceBidCount) > 0 ? `<div>已报名待裁定争锋：${num(pending.openScarceBidCount)} 处</div>` : ''}
+        ${!sealed.length && !str(pending.freeEncounterTitle) && !str(pending.activeChainTitle) && !num(pending.pendingRewardCount) && !num(pending.openScarceBidCount) ? '<span class="muted">暂无待处理事项。</span>' : ''}
+      </div>
+      ${changes.length ? `<div class="section-title">期间世事（仅本人亲历与公开）</div>${changes.map(c => `<div class="item-row"><span>${str(c.locName) ? `【${esc(str(c.locName))}】` : ''}${esc(str(c.text))}</span><span class="muted small">刻 ${num(c.tick)}</span></div>`).join('')}` : ''}
+      ${scarce.length ? `<div class="section-title">期间稀缺争锋结果</div>${scarce.map(s => `<div class="item-row"><span>${esc(str(s.title))}（${s.claimStatus === 'won' ? '已夺得' : '已错过'}）· ${esc(str(s.reason))}${s.claimStatus !== 'won' ? `；可往${esc(str(s.fallbackLocName))}` : ''}</span></div>`).join('')}` : ''}
+      ${chron.length ? `<div class="section-title">期间新记修仙纪</div>${chron.map(c => `<div class="item-row"><span>${esc(str(c.title))}</span><span class="muted small">第 ${num(c.day)} 日</span></div>`).join('')}` : ''}
+      <div class="foot">
+        <button class="btn" data-act="close-summary">关闭</button>
+        <button class="btn primary" data-act="ack-summary">已知悉（记下此刻）</button>
+      </div>
+    </div>
+  </div>`;
+}
+
 function render(): void {
   const panes = '.sidebar, .life-list';
   const scroll = Array.from(app.querySelectorAll(panes), el=>el.scrollTop);
@@ -691,6 +740,7 @@ function render(): void {
         <button class="btn primary" data-act="host-start" ${busy ? 'disabled' : ''}>${running ? '运行中…' : '开始托管'}</button>
         <button class="btn" data-act="host-pause" ${busy ? 'disabled' : ''}>暂停</button>
         <button class="btn" data-act="host-step" ${busy ? 'disabled' : ''}>单步</button>
+        <button class="btn" data-act="open-summary">久别摘要${num(summaryData.badgeCount) > 0 ? `（${num(summaryData.badgeCount)}）` : ''}</button>
         <button class="btn" data-act="open-config">模型与预算</button>
       </div>
     </header>
@@ -707,6 +757,7 @@ function render(): void {
     ${renderDock(snap, status)}
     ${renderModal()}
     ${renderBioModal()}
+    ${renderSummaryModal()}
     ${toastMsg ? `<div class="toast ${toastBad ? 'bad' : ''}">${esc(toastMsg)}</div>` : ''}
   `;
   app.querySelectorAll(panes).forEach((el,i)=>{ el.scrollTop=scroll[i] ?? 0; });
@@ -720,11 +771,13 @@ document.addEventListener('click', (ev) => {
   if (!target) return;
   if (target.dataset.mask === '1') { modalOpen = false; render(); return; }
   if (target.dataset.mask === 'bio') { bioOpen = false; render(); return; }
+  if (target.dataset.mask === 'summary') { summaryOpen = false; render(); return; }
   const el = target.closest('[data-act]') as HTMLElement | null;
   if (!el) return;
   const act = el.dataset.act ?? '';
   if (act === 'close-modal') { modalOpen = false; render(); return; }
   if (act === 'close-bio') { bioOpen = false; render(); return; }
+  if (act === 'close-summary') { summaryOpen = false; render(); return; }
   if (act === 'open-config') { modalOpen = true; render(); return; }
   if (act === 'apply-path') {
     pathDirty = false;
@@ -761,6 +814,6 @@ document.addEventListener('input', (ev) => {
 async function boot(): Promise<void> {
   await ensureLogin();
   await refresh();
-  setInterval(() => { if (!busy && !modalOpen && !bioOpen && document.activeElement?.tagName !== 'SELECT') void refresh(); }, 2600);
+  setInterval(() => { if (!busy && !modalOpen && !bioOpen && !summaryOpen && document.activeElement?.tagName !== 'SELECT') void refresh(); }, 2600);
 }
 void boot();

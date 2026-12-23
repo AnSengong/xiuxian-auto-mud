@@ -7,6 +7,7 @@ import { currentPlayer } from './auth.ts';
 import {
   hostStart, hostPause, hostStep, hostStatus, hostConfigure, hostDiscardFree
 } from '../game/host-runner.ts';
+import { buildReturnSummary, acknowledgeReturnSummary } from '../game/return-summary.ts';
 
 function requirePlayer(req: FastifyRequest, reply: FastifyReply) {
   const p = currentPlayer(req);
@@ -73,5 +74,15 @@ export function registerHost(app: FastifyInstance): void {
     const traced = traceChronicleFact(p.id, entryId);
     if (!traced) { reply.code(404); return { ok: false, error: 'not_found' }; }
     return { ok: true, ...traced };
+  });
+  app.get('/host/return-summary', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const summary = buildReturnSummary(p.id);
+    if (!summary) { reply.code(404); return { ok: false, error: 'player_not_found' }; }
+    return { ok: true, ...summary };
+  });
+  app.post('/host/return-summary/ack', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return { ok: true, ...acknowledgeReturnSummary(p.id) };
   });
 }
