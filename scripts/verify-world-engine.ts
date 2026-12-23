@@ -21,7 +21,7 @@ const opp=await import('../server/src/domain/quest-opportunity.ts');
 const {normalizeRelationVec}=await import('../server/src/domain/relations.ts');
 const {selectSource}=await import('../server/src/game/llm-world-engine.ts');
 const requests=[],results=[];
-let mode='valid', release, started, custom;
+let mode='valid', release, started, custom, onResult;
 function check(pass,name,detail='') {
   if(!pass) throw new Error(name+' '+detail);
   results.push({name,ok:true,detail});
@@ -36,7 +36,10 @@ const sample=loc=>({
 });
 const provider={id:'mock',model:'mock',async call(req){
   const reply={ok:true,provider:'mock',model:'mock',latencyMs:1};
-  if(req.kind!=='free_encounter_proposal')return {...reply,text:'石上水痕渐淡。'};
+  if(req.kind!=='free_encounter_proposal'){
+    const text = onResult ? await onResult(req) : '石上水痕渐淡。';
+    return {...reply,text};
+  }
   const data=JSON.parse(req.view.ruleText);
   requests.push(data);
   if(mode==='slow'){started();await new Promise(r=>{release=r;});}
@@ -179,7 +182,7 @@ try {
     repo.progressOf(friend.id,w.tick).cooldown===1,'重开临时库保留角色志向、进度、冷却和未拆信');
   const {verifyStories}=await import('./verify-world-stories.ts');
   await verifyStories({call,guest,novice,check,free,host,w,players,repo,sample,requests,sourceFor,driver,
-    setProposal:build=>{custom=build;},appendEventsWithIds});
+    setProposal:build=>{custom=build;},setResult:fn=>{onResult=fn;},appendEventsWithIds});
   const config=await import('../server/src/shared/config.ts');
   process.env.LLM_WORLD_EVENT_COOLDOWN_STEPS='0';
   process.env.LEGACY_STORY_TEXT_ENABLED='1';

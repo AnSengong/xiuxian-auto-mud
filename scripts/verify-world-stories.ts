@@ -3,7 +3,7 @@ import {checkAttr} from '../server/src/domain/check.ts';
 import {normalizeRelationVec} from '../server/src/domain/relations.ts';
 
 export async function verifyStories({call,guest,novice,check,free,host,w,players,repo,sample,requests,
-  sourceFor,driver,setProposal,appendEventsWithIds}) {
+  sourceFor,driver,setProposal,setResult,appendEventsWithIds}) {
   const db=driver.getDb();
   const load=g=>players.loadPlayerById(g.id);
   const state=g=>repo.progressOf(g.id,w.tick);
@@ -210,4 +210,41 @@ export async function verifyStories({call,guest,novice,check,free,host,w,players
   w.incidents.shanlin_beast.state='resolved';
   check(requests.at(-1).source.kind==='incident' && (await resolve(scout,incident)).error==='stale_context' &&
     sourceFor(scout.id).mode==='ambient','冲突结束后不能重开或领取旧卡奖励');
+
+  // 迟到结果演绎不串卡：旧卡结算后演绎在途时生成新卡，迟到回复不得覆盖新卡。
+  const racer=await guest('guandao');
+  const firstEvent=await roll(racer,loc=>sample(loc));
+  let releaseResult, startedResult;
+  const resultEntered=new Promise(r=>{startedResult=r;});
+  setResult(async()=>{
+    startedResult();
+    await new Promise(r=>{releaseResult=r;});
+    return '石上水痕渐淡。';
+  });
+  const pendingResolve=resolve(racer,firstEvent);
+  await Promise.race([resultEntered,new Promise((_,reject)=>{const t=setTimeout(()=>reject(Error('late result not started')),3000);t.unref();})]);
+  const secondEvent='evt_race_new';
+  db.prepare(`UPDATE free_encounters SET body=?,status='pending',result_json=NULL,resolved_tick=NULL WHERE player_id=?`)
+    .run(JSON.stringify({event_id:secondEvent,proposal:{...sample('guandao'),title:'新起风声'},source:{mode:'ambient'}}),racer.id);
+  releaseResult();
+  const lateRes=await pendingResolve;
+  setResult(null);
+  const currentRow=db.prepare('SELECT status,result_json,body FROM free_encounters WHERE player_id=?').get(racer.id);
+  const currentBody=JSON.parse(String(currentRow.body));
+  check(lateRes.ok && firstEvent!==secondEvent && currentRow.status==='pending' &&
+    currentRow.result_json===null && currentBody.event_id===secondEvent,
+    '迟到结果演绎不覆盖或污染已挂起的新卡');
+
+  // 过期卡在托管 hostStep 中自动释放、写入 expired 留档且不阻塞后续推进。
+  const skipper=await guest('guandao');
+  const skipCard=await roll(skipper,rescue);
+  await resolve(skipper,skipCard);
+  change(skipper,{loc:'zhenzhong'});
+  const expiringCard=await roll(skipper,loc=>sample(loc));
+  w.tick=state(skipper).chain.expire_tick;
+  const stepAfterExpire=await host.hostStep(skipper.id);
+  const expEntry=repo.queryChronicle(skipper.id,{kind:'missed'}).entries.find(e=>e.event_type==='expired');
+  check(!stepAfterExpire.paused && stepAfterExpire.pauseReason!=='free_encounter' &&
+    !free.getPendingFreeEncounter(skipper.id) && expEntry?.id==='exp_'+expiringCard,
+    '过期卡在托管单步中自动释放、留档散去且不阻塞继续推进');
 }

@@ -12,7 +12,7 @@
 | 最近提交 | 以 `git log --oneline` 为准（本文件随每次修改同步更新） |
 | 服务端 / 前端类型检查 | 主干通过（`npx tsc --noEmit`） |
 | 全量自动验收 | `scripts/verify-all.ts` 117/117 通过（2026-12-23，见 `docs/verify-report.json`） |
-| 世界引擎专项 | `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）48/48 通过 |
+| 世界引擎专项 | `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）50/50 通过 |
 | 传记 / 稀缺 / 摘要 / 志向 / 授权专项 | `verify-chronicle.ts` 17/17、`verify-scarce-resources.ts` 16/16、`verify-return-summary.ts` 10/10、`verify-aspiration-lens.ts` 10/10、`verify-host-policy.ts` 8/8 通过 |
 | 进行中（未提交） | 无 |
 
@@ -194,6 +194,17 @@
   - `scripts/verify-world-engine.ts`：48/48 通过
   - `server` `tsc --noEmit` & `web` `tsc --noEmit` + Vite 构建：通过
 - 遗留/备注：待下一批补齐 Codex 卡住的迟到回复不串卡专项断言，并跑全量 `verify-all.ts` 刷新验收报告。
+
+### 2026-12-23 · test: 补齐迟到结果演绎防串卡与过期卡释放断言（本次提交）
+
+- 内容：
+  - 收紧 `free-encounter.ts` V1 旧分支 `UPDATE free_encounters` 条件，补齐 `AND status = 'pending'` 与 `changes === 1` 检查，与 V2 并发语义对齐。
+  - `verify-world-engine.ts` 与 `verify-world-stories.ts` 新增两条专项断言：① 旧卡结果演绎在途时新卡落库，迟到演绎回复不得覆盖或污染新卡（`status='pending'`、`result_json=NULL`、`event_id` 保持不变）；② 过期卡在托管 `hostStep` 中自动释放、写入 `expired` 修仙纪留档且不阻塞后续推进。
+- 涉及文件：`server/src/game/free-encounter.ts`、`scripts/verify-world-engine.ts`、`scripts/verify-world-stories.ts`。
+- 验证：
+  - `server` `tsc --noEmit`：通过（exit 0）
+  - `scripts/verify-all.ts`：115 项功能断言与 50/50 世界引擎专项全部通过；末尾源目录只读复核因外部进程写入 `D:\weixin-mud\.code-graph\index.db-wal` 触发 `failed=1`（`total=116`，非本工程写入；未修改校验脚本排除规则，未用红报告覆盖基线 `docs/verify-report.json`）。
+- 遗留/备注：如希望排除 `.code-graph` 后刷新 `docs/verify-report.json`（预计 119/119），确认后可调整 `scripts/verify-all.ts`。
 
 ## 进行中（未提交，不在主干）
 

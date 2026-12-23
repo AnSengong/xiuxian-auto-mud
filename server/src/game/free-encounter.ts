@@ -597,8 +597,9 @@ export async function resolveFreeEncounter(playerId: string, choiceId: string, e
         appendEventsWithIds(world(), [{ t: 'sys', text: `坊间传闻：${locName}一带近日有异事。`, audience: eventId ? 'scene' : 'world', loc: p.loc }]);
       }
       const factEventId = ev.ids[0] ?? 0;
-      db.prepare("UPDATE free_encounters SET status = 'resolved', result_json = ?, resolved_tick = ? WHERE player_id = ?")
+      const changed = db.prepare("UPDATE free_encounters SET status = 'resolved', result_json = ?, resolved_tick = ? WHERE player_id = ? AND status = 'pending'")
         .run(JSON.stringify({ ruleText: factText, narration: factText, factEventId, choiceId, aiUsed: false }), tick, playerId);
+      if (changed.changes !== 1) return { ok: false, error: 'already_resolved' };
       return {
         ok: true, ruleText: factText, narration: factText, factEventId,
         check, choiceId, event_id:eventId, applied, aiUsed: false as const
