@@ -52,6 +52,14 @@ export const LLM_WORLD_ENGINE_ENABLED = AI_ENABLED && (process.env.LLM_WORLD_ENG
 export const LLM_WORLD_EVENT_GAUGE_THRESHOLD = Math.max(2, nonNegativeIntEnv('LLM_WORLD_EVENT_GAUGE_THRESHOLD', 4));
 export const LLM_WORLD_EVENT_COOLDOWN_STEPS = nonNegativeIntEnv('LLM_WORLD_EVENT_COOLDOWN_STEPS', 2);
 export const LEGACY_STORY_TEXT_ENABLED = !LLM_WORLD_ENGINE_ENABLED || process.env.LEGACY_STORY_TEXT_ENABLED === '1';
+/** 托管日常「规则+大模型」随机性与途中手记开关（默认开；HOST_DAILY_AI_ENABLED=0 可全局关闭）。 */
+export const HOST_DAILY_AI_ENABLED: boolean = process.env.HOST_DAILY_AI_ENABLED !== '0';
+/** 托管日常快模型「自主念头」最小步数间隔（默认每 3 步）。 */
+export const HOST_DAILY_INTENT_EVERY_STEPS: number = Math.max(1, nonNegativeIntEnv('HOST_DAILY_INTENT_EVERY_STEPS', 3));
+/** 托管「途中手记」攒步阈值（默认每 4 步汇总一次真实行历）。 */
+export const HOST_TRAVEL_NOTE_EVERY_STEPS: number = Math.max(2, nonNegativeIntEnv('HOST_TRAVEL_NOTE_EVERY_STEPS', 4));
+/** 托管日常快模型超时（毫秒，默认 4000ms，超时即回退规则不阻塞托管）。 */
+export const HOST_DAILY_AI_TIMEOUT_MS: number = Math.max(500, Number(process.env.HOST_DAILY_AI_TIMEOUT_MS) || 4000);
 export const AI_ENDPOINT: string = process.env.AI_ENDPOINT ?? '';
 export const AI_API_KEY: string = process.env.AI_API_KEY ?? '';
 export const AI_MODEL: string = process.env.AI_MODEL ?? 'deepseek-v4-flash-0731';
@@ -318,7 +326,7 @@ export const DOMAIN_LOG_OFF: boolean = process.env.DOMAIN_LOG === '0';
  *
  * 开启姿势：`NPC_SPAWN=1`（真进程验收探针 `tools/probe-t048-spawn.cjs` 就是这么开的）。
  */
-export const NPC_SPAWN_ENABLED: boolean = process.env.NPC_SPAWN === '1';
+export const NPC_SPAWN_ENABLED: boolean = process.env.NPC_SPAWN !== '0';
 
 /**
  * 世界是否跑**周期性「世界演化」规则**（势力 / 地区状态）—— M5-D / T-056。
@@ -337,7 +345,7 @@ export const NPC_SPAWN_ENABLED: boolean = process.env.NPC_SPAWN === '1';
  * ⚠️ 关着时 `tickWorldEvolution` 是**纯 no-op**：不改世界、不产事件、连状态都不建，
  * 所以关与开之间**没有**"半开"的中间态。
  */
-export const WORLD_EVOLUTION_ENABLED: boolean = process.env.WORLD_EVOLUTION === '1';
+export const WORLD_EVOLUTION_ENABLED: boolean = process.env.WORLD_EVOLUTION !== '0';
 
 /**
  * SITUATION-v2：局势层（势力关系日级结算 + 云集坊市府衙告示）。依据 docs/world-situation/PLAN.md。
@@ -347,7 +355,7 @@ export const WORLD_EVOLUTION_ENABLED: boolean = process.env.WORLD_EVOLUTION === 
  * 与 `WORLD_EVOLUTION` 独立，但建议同开：关系的推力读的是演化会改写的世界变量。
  * 开启姿势：`SITUATION=1`。
  */
-export const SITUATION_ENABLED: boolean = process.env.SITUATION === '1';
+export const SITUATION_ENABLED: boolean = process.env.SITUATION !== '0';
 
 /**
  * ★ T-179 / D-198：**NPC 机缘**（极少数 NPC 因机缘修为 +1）。**默认开**，`NPC_FORTUNE=0` 关。
@@ -370,6 +378,12 @@ export const AI_FORTUNE_TALE_TIMEOUT_MS: number = Math.max(200, Number(process.e
  * 全套测试跨过零点会多出事件；定向测试用 `runtime.setNpcLifeClock` 注入假时钟。
  */
 export const NPC_LIFE_ENABLED: boolean = process.env.NPC_LIFE !== '0';
+
+/**
+ * ★ 永不枯竭的 NPC 随机生活引擎（规则为骨，零 LLM 也能持续推进日常小事、双人偶遇与活跃态）。
+ * 默认开，`NPC_RANDOM_LIFE=0` 关；仅由装配层注入 `WorldState.npcRandomLife`，不落库、`newWorld()` 不预置。
+ */
+export const NPC_RANDOM_LIFE_ENABLED: boolean = process.env.NPC_RANDOM_LIFE !== '0';
 
 /**
  * ★ T-193 / D-210：**NPC 作息**（子、丑、寅三个时辰睡下；按世界时辰，不按真实时间）。**默认开**，`NPC_SCHEDULE=0` 关。
@@ -605,10 +619,10 @@ export const BAG_CAPACITY: number = Math.max(1, nonNegativeIntEnv('BAG_CAPACITY'
 
 /** LW-1 requires both switches and a reviewed roster. Defaults grant no autonomy. */
 export const LIVING_WORLD_ENABLED = process.env.LIVING_WORLD_ENABLED === '1';
-/** Reviewed Zhao/Wang rule-only exchange; independent of all LLM capabilities. */
-export const NPC_SOCIAL_EXCHANGE_ENABLED = process.env.NPC_SOCIAL_EXCHANGE_ENABLED === '1';
-/** Explicit default-OFF rule-only daily life foundation (P1B). */
-export const NPC_DAILY_LIFE_ENABLED = process.env.NPC_DAILY_LIFE_ENABLED === '1';
+/** Reviewed Zhao/Wang rule-only exchange; independent of all LLM capabilities. Default ON (`=0` to disable). */
+export const NPC_SOCIAL_EXCHANGE_ENABLED = process.env.NPC_SOCIAL_EXCHANGE_ENABLED !== '0';
+/** Rule-only daily life foundation (P1B). Default ON (`=0` to disable). */
+export const NPC_DAILY_LIFE_ENABLED = process.env.NPC_DAILY_LIFE_ENABLED !== '0';
 export const LIVING_WORLD_NEWS_ENABLED = process.env.LIVING_WORLD_NEWS_ENABLED === '1';
 /** LW-4 internal receipts only; does not enable the original evolution clock or any AI. */
 export const LIVING_WORLD_EVOLUTION_EVIDENCE_ENABLED = process.env.LIVING_WORLD_EVOLUTION_EVIDENCE_ENABLED === '1';

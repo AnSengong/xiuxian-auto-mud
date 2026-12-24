@@ -49,13 +49,20 @@ export const STRUCTURED_RESULT_KINDS: ReadonlySet<string> = new Set([
   'social_scene',
   'playtest_agent',
   'npc_life_ai_arc',
-  'free_encounter_proposal'
+  'free_encounter_proposal',
+  'host_daily_intent',
+  'npc_persona_seed',
+  'player_trait_forge',
+  'town_gazette',
+  'sect_affair_gen',
+  'dynamic_sect_forge'
 ]);
 
 export function isStructuredKind(kind: string): boolean {
   return STRUCTURED_RESULT_KINDS.has(kind);
 }
 
+/** 未列在 JUDGE_KINDS / NARRATIVE_KINDS 的轻量用途（如 host_daily_intent / host_travel_note）走 fast 槽位。 */
 export function slotOfKind(kind: string): AiSlot {
   if (JUDGE_KINDS.has(kind)) return 'judge';
   if (NARRATIVE_KINDS.has(kind)) return 'narrative';

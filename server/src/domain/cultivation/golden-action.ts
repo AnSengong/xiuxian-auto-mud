@@ -21,6 +21,7 @@ import { playerStage } from './player-stage.ts';
 import { cultivationName } from './stage.ts';
 import { parseGoldenRecord, type GoldenCoreRecord } from './golden-record.ts';
 import type { FoundationPreparationView, TribulationOptionsView } from '../../shared/foundation-view.ts';
+import { advancePlayerEventMonths, lifespanBreakthroughNote, playerAgeViewOf } from '../age-lifespan.ts';
 
 export interface GoldenSelection { pills?: string; talismans?: string; treasure?: string; array?: string }
 const BLOCKER_TEXT = { busy: '当前正忙，请先结束手头事务。', not_alive: '当前状态无法突破。', wrong_location: '请到可闭关的地点准备突破。' } as const;
@@ -165,6 +166,7 @@ export function attemptGoldenCore(state: GameState, events: GameEvent[], seq: nu
   if (!result.success) {
     const f = tribulationFailureOf(p.cult);
     p.hp = f.hp; p.cult = f.cultivation;
+    advancePlayerEventMonths(p, state.world.day, 12);
     for (const m of f.materialsKept) addItem(p, m.itemId, m.quantity);   /* 失败留下一半主材 */
     rec.weakSince = day; rec.failures = (rec.failures ?? 0) + 1;
     const text = `雷劫第${result.boltsSurvived + 1}道没能扛住。${used}你被劈得气血只剩一线，虚弱七日，修为折损，凝金丹已耗尽；留下的主材${f.materialsKept.map(m => m.itemId + '×' + m.quantity).join('、') || '无'}。人没事，可以再准备。`;
@@ -178,12 +180,15 @@ export function attemptGoldenCore(state: GameState, events: GameEvent[], seq: nu
   const grade: GoldenGrade = drawGoldenGrade(odds, rng());
   const g = CH3_GOLDEN.grades[grade];
   const hpBefore = p.hpMax, mpBefore = p.mpMax, atkBefore = p.atk;
+  const beforeAge = playerAgeViewOf(p, state.world.day);
   p.hpMax = Math.round(p.hpMax * 1.08 ** 9 * g.layer1Mul); p.mpMax = Math.round(p.mpMax * 1.08 ** 9 * g.layer1Mul); p.atk += 18;
   p.hp = p.hpMax; p.mp = p.mpMax;
   p.cultivation = { version: 1, realmId: 'golden', layer: 1 };
   p.cult = 0; p.cultNeed = goldenCultNeedOf(1);
+  advancePlayerEventMonths(p, state.world.day, 12);
+  const lifeNote = lifespanBreakthroughNote(beforeAge, p, state.world.day);
   rec.grade = grade; rec.at = day; delete rec.weakSince;
-  const text = `九道天雷尽数扛下。${used}金丹凝成，品质：${g.label}。气血上限 ${hpBefore}→${p.hpMax}，灵力上限 ${mpBefore}→${p.mpMax}，攻伐 ${atkBefore}→${p.atk}。踏入金丹一层。`;
+  const text = `九道天雷尽数扛下。${used}金丹凝成，品质：${g.label}。气血上限 ${hpBefore}→${p.hpMax}，灵力上限 ${mpBefore}→${p.mpMax}，攻伐 ${atkBefore}→${p.atk}。${lifeNote ? lifeNote + '。' : ''}踏入金丹一层。`;
   const presentation = tribulationWaveText(result) + '\n' + text;
   bump(state, p, seq, rec, true, presentation);
   emit(presentation, true);
@@ -208,13 +213,16 @@ export function advanceGoldenLayer(state: GameState, seq: number, emit: Emit, ev
   if (!changeStones(p, { mid: -cost.stones })) throw new Error('golden_stones_changed');
   const g = CH3_GOLDEN.grades[rec.grade], next = stage.layer + 1;
   const hpBefore = p.hpMax, mpBefore = p.mpMax, atkBefore = p.atk;
+  const beforeAge = playerAgeViewOf(p, state.world.day);
   p.hpMax = Math.round(p.hpMax * g.hpGrow); p.mpMax = Math.round(p.mpMax * g.hpGrow); p.atk += g.atkStep;
   p.hp = p.hpMax; p.mp = p.mpMax;
   p.cultivation = { version: 1, realmId: 'golden', layer: next };
   p.cult = Math.max(0, p.cult - p.cultNeed); p.cultNeed = goldenCultNeedOf(next);
   if (p.cult > p.cultNeed) p.cult = p.cultNeed;
+  advancePlayerEventMonths(p, state.world.day, 12);
+  const lifeNote = lifespanBreakthroughNote(beforeAge, p, state.world.day);
   const name = cultivationName(p.cultivation);
-  const text = `晋升${name}。已消耗${cost.materials.map(m => m.itemId + '×' + m.quantity).join('、')}与${cost.stones}中品灵石。气血上限 ${hpBefore}→${p.hpMax}，灵力上限 ${mpBefore}→${p.mpMax}，攻伐 ${atkBefore}→${p.atk}。`;
+  const text = `晋升${name}。已消耗${cost.materials.map(m => m.itemId + '×' + m.quantity).join('、')}与${cost.stones}中品灵石。气血上限 ${hpBefore}→${p.hpMax}，灵力上限 ${mpBefore}→${p.mpMax}，攻伐 ${atkBefore}→${p.atk}。${lifeNote ? lifeNote + '。' : ''}`;
   bump(state, p, seq, { ...rec }, true, text);
   emit(text, true);
   events.push({ t: 'epic', text: p.name + '气机一转，' + name + '。', actor: p.id, loc: p.loc, audience: 'scene', othersOnly: true, semantic: { kind: 'breakthrough' } });

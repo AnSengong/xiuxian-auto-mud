@@ -13,10 +13,13 @@ import { appendEventsWithIds } from '../db/repositories/event-repo.ts';
 import { rememberEntryOnce } from '../db/repositories/llm-world-state-repo.ts';
 import { loadPlayerById } from '../db/repositories/player-repo.ts';
 import { displayNameOf } from '../domain/acquaintance.ts';
+import { dossierOf } from '../domain/npc-identity.ts';
 import { npcDefOf } from '../domain/npc-registry.ts';
 import { normalizeRelationVec, relationBand, relationOf, serializeRelation } from '../domain/relations.ts';
 import { LOCATIONS } from '../domain/world-data.ts';
+import { npcAgeProfileOf, playerAgeViewOf, type NpcAgeView } from '../domain/age-lifespan.ts';
 import type { WorldState } from '../domain/types.ts';
+import { grantBondTraitInTx } from './player-traits-service.ts';
 import { world } from './runtime.ts';
 
 export type BondEventKind = 'coop' | 'promise_kept' | 'betray' | 'rival_clash' | 'gift' | 'threat' | 'reunion';
@@ -89,6 +92,7 @@ export function recordBondLedgerInTx(w: WorldState, input: BondLedgerInput): boo
   if (beforeTier !== afterTier && ['close', 'sworn', 'rival', 'nemesis'].includes(afterTier)) {
     const npcName = npcDefOf(w, input.npcId)?.name ?? input.npcId;
     const isAlly = afterTier === 'close' || afterTier === 'sworn';
+    const pForAge = loadPlayerById(input.playerId);
     rememberEntryOnce(input.playerId, {
       id: `bond_${input.npcId}_${afterTier}_${input.factEventId}`,
       tick: w.tick,
@@ -97,8 +101,12 @@ export function recordBondLedgerInTx(w: WorldState, input: BondLedgerInput): boo
       body: `因「${input.reason}」，你与${npcName}的关系转为「${TIER_LABELS[afterTier]}」。`,
       factId: input.factEventId,
       subjectId: input.npcId,
-      eventType: isAlly ? 'bond_ally' : 'bond_rival'
+      eventType: isAlly ? 'bond_ally' : 'bond_rival',
+      ...(pForAge ? { playerAge: playerAgeViewOf(pForAge, w.day).ageYears } : {})
     });
+    if (pForAge && (afterTier === 'sworn' || afterTier === 'nemesis')) {
+      grantBondTraitInTx(w, pForAge, input.npcId, npcName, afterTier, input.factEventId);
+    }
   }
   return true;
 }
@@ -170,6 +178,14 @@ export interface NpcBondView {
   relationBand: string;
   bondTier: BondTier;
   bondLabel: string;
+  npcAge: NpcAgeView;
+  dossier?: {
+    appearance: string;
+    speechStyle: string;
+    backstory: string;
+    obsession: string;
+    source: 'ai' | 'rule';
+  };
   history: Array<{
     eventKind: BondEventKind;
     kindLabel: string;
@@ -224,6 +240,8 @@ export function listNpcBonds(playerId: string): NpcBondView[] {
     if (!st) continue;
     const score = relationOf(st, playerId).score;
     const tier = bondTierOf(score);
+    const def = npcDefOf(w, id);
+    const dossier = dossierOf(w, id);
     out.push({
       npcId: id,
       npcName: displayNameOf(w, p, id),
@@ -236,6 +254,16 @@ export function listNpcBonds(playerId: string): NpcBondView[] {
       relationBand: relationBand(score),
       bondTier: tier,
       bondLabel: TIER_LABELS[tier],
+      npcAge: npcAgeProfileOf(w, id, def?.realm ?? 0),
+      ...(dossier ? {
+        dossier: {
+          appearance: dossier.appearance,
+          speechStyle: dossier.speechStyle,
+          backstory: dossier.backstory,
+          obsession: dossier.obsession,
+          source: dossier.source
+        }
+      } : {}),
       history: historyMap.get(id) ?? []
     });
   }

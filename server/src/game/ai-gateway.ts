@@ -100,7 +100,19 @@ export const AI_KINDS = [
   'playtest_agent', // T-139: isolated browser player tooling, never NPC autonomy.
   /* 独立项目新增：受限 JSON 随机奇遇提案 + 规则结算后的结果演绎 */
   'free_encounter_proposal',
-  'free_encounter_result'
+  'free_encounter_result',
+  /* 独立项目新增：托管日常自主念头（候选择行）+ 途中手记（行旅微叙事） */
+  'host_daily_intent',
+  'host_travel_note',
+  /* 独立项目新增：动态落户 NPC 人设深化（外貌/口吻/身世/执念受限 JSON） */
+  'npc_persona_seed',
+  /* 独立项目新增：人物先天命格与后天历练词条执笔（词条名/批注/伏笔受限 JSON） */
+  'player_trait_forge',
+  /* 独立项目新增：小镇周期风貌与坊间流言执笔（全服按周期共享受限 JSON） */
+  'town_gazette',
+  /* 独立项目新增：核心宗门动态风波 + 江湖随机中小宗门执笔（全服共享受限 JSON） */
+  'sect_affair_gen',
+  'dynamic_sect_forge'
 ] as const;
 export type AiKind = (typeof AI_KINDS)[number];
 
@@ -136,7 +148,14 @@ export const AI_KIND_LABELS: Readonly<Record<AiKind, string>> = Object.freeze({
   npc_life_ai_arc: 'NPC 生活自动续写',
   playtest_agent: '隔离试玩玩家',
   free_encounter_proposal: '随机奇遇提案（受限 JSON）',
-  free_encounter_result: '奇遇结果演绎（事实续写）'
+  free_encounter_result: '奇遇结果演绎（事实续写）',
+  host_daily_intent: '托管日常念头（候选择行）',
+  host_travel_note: '托管途中手记（行旅微叙事）',
+  npc_persona_seed: '动态人物落户人设（受限 JSON）',
+  player_trait_forge: '人物命格与历练词条（受限 JSON）',
+  town_gazette: '小镇周期风貌志（受限 JSON）',
+  sect_affair_gen: '核心宗门周期风波（受限 JSON）',
+  dynamic_sect_forge: '江湖随机小宗门执笔（受限 JSON）'
 });
 
 /**
@@ -187,7 +206,21 @@ export const AI_FALLBACKS: Readonly<Record<AiKind, string>> = Object.freeze({
   free_encounter_proposal:
     '不生成提案：`free-encounter#tryCreateFreeEncounter` 在关闭/超时/预算耗尽/校验不过时直接回退原有 21 条固定奇遇池（explore 规则路径）。',
   free_encounter_result:
-    '保留规则事实原文：`free-encounter#resolveFreeEncounter` 在 !ok/审核不过时返回已落库的 `rule_text`，绝不改变结算。'
+    '保留规则事实原文：`free-encounter#resolveFreeEncounter` 在 !ok/审核不过时返回已落库的 `rule_text`，绝不改变结算。',
+  host_daily_intent:
+    '回落规则加权选择：`host-daily-ai#pickDailyHostAction` 在关闭/超时/预算耗尽/非法 JSON/越界候选时直接按规则权重执行合法动作，不中断托管。',
+  host_travel_note:
+    '跳过途中手记：`host-daily-ai#maybeGenerateTravelNote` 在关闭/超时/预算耗尽或审核不过时静默保留原有规则日志，不改事实。',
+  npc_persona_seed:
+    '保留规则人设：`encounter-npc-materializer#enrichDynamicNpcDossier` 在关闭/超时/预算耗尽或校验不过时静默保留落户时已提交的确定性规则档案，不改 identity 与 personality。',
+  player_trait_forge:
+    '保留规则词条：`player-traits-service#enrichTraitWithAi` 在关闭/超时/预算耗尽或校验不过时静默保留规则生成的词条名、批注与伏笔，绝不改动规则数值修正。',
+  town_gazette:
+    '保留规则镇志：`town-gazette-service#enrichTownGazetteWithAi` 在关闭/超时/预算耗尽或校验不过时静默保留本周期规则生成的风貌与流言，绝不改动时局种子与数值修正。',
+  sect_affair_gen:
+    '保留规则宗门风波：`dynamic-sects-service#enrichSectAffairWithAi` 在关闭/超时/预算耗尽或校验不过时静默保留本周期规则生成的宗门告示与同门议论，不改风波类型与数值修正。',
+  dynamic_sect_forge:
+    '保留规则江湖小宗门：`dynamic-sects-service#enrichDynamicSectWithAi` 在关闭/超时/预算耗尽或校验不过时静默保留规则生成的宗门名号、祖训与秘传名，绝不改动流派、倾向与准入境界。'
 });
 
 /**
@@ -879,8 +912,10 @@ export async function callProvider(req: AiRequest, p: AiProvider): Promise<AiRes
     adjudicationRequests.delete(req);
   }
   const fallback = AI_FALLBACK_MODEL.trim();
+  const baseTimeout = req.budget.timeoutMs || AI_TIMEOUT_MS;
+  /* 主备切换总时间封顶（最多 20s，小超时单测保留 2 倍余量），避免单次请求拖成 45s+ 雪崩。 */
+  const totalDeadline = Date.now() + Math.min(20000, Math.max(baseTimeout * 2, baseTimeout + 100));
   const runModel = async (override: string | undefined, maxAttempts: number, fallbackUsed: boolean): Promise<AiResult> => {
-    const attemptReq: AiRequest = override ? { ...req, modelOverride: override, ...(fallbackUsed ? { fallbackUsed: true } : {}) } : req;
     const attempts = maxAttempts;
     let last: AiResult = {
       ok: false,
@@ -892,6 +927,18 @@ export async function callProvider(req: AiRequest, p: AiProvider): Promise<AiRes
     };
 
     for (let i = 0; i < attempts; i++) {
+      const remaining = totalDeadline - Date.now();
+      if (remaining <= 0) {
+        last = { ok: false, provider: p.id, model: override ?? p.model, latencyMs: 0, error: 'timeout', ...(fallbackUsed ? { fallbackUsed: true } : {}) };
+        break;
+      }
+      const attemptTimeout = Math.min(baseTimeout, remaining);
+      const attemptReq: AiRequest = {
+        ...req,
+        budget: { ...req.budget, timeoutMs: attemptTimeout },
+        ...(override ? { modelOverride: override } : {}),
+        ...(fallbackUsed ? { fallbackUsed: true } : {})
+      };
       const t0 = Date.now();
       // Metadata belongs to this attempt, never to a shared Provider or a later settings read.
       let attemptModel = p.model;
@@ -900,7 +947,8 @@ export async function callProvider(req: AiRequest, p: AiProvider): Promise<AiRes
         // Life-arc drafts are background work too: never take the foreground chat slot.
         const background = attemptReq.budget.maxOutputTokens === 500 || attemptReq.kind === 'npc_life_ai_arc'
           || attemptReq.kind === 'cognition' || attemptReq.kind === 'npc_dialogue' || attemptReq.kind === 'event_polish'
-          || attemptReq.kind === 'free_encounter_proposal' || attemptReq.kind === 'free_encounter_result';
+          || attemptReq.kind === 'free_encounter_proposal' || attemptReq.kind === 'free_encounter_result'
+          || attemptReq.kind === 'host_daily_intent' || attemptReq.kind === 'host_travel_note';
         let physical = withRemoteProviderSlot(background, invoke, attemptReq.kind === 'npc_life_ai_arc');
         // A settled burst may release its slots on the next turn.
         // Recheck capacity once without retrying a physical call or queuing work.
@@ -909,7 +957,7 @@ export async function callProvider(req: AiRequest, p: AiProvider): Promise<AiRes
           physical = withRemoteProviderSlot(background, invoke, attemptReq.kind === 'npc_life_ai_arc');
         }
         if (!physical) return { ok: false, provider: 'none', model: '', latencyMs: 0, error: 'gateway_busy' };
-        const res = await withTimeout(physical, attemptReq.budget.timeoutMs || AI_TIMEOUT_MS);
+        const res = await withTimeout(physical, attemptTimeout);
         // Closed structured decisions require the raw keys/text for strict validation, never display them.
         if (attemptReq.kind === 'npc_chat_adjudication') return res;
         /* C2-73：出口统一剥不可见字符，下游所有文本守卫看到的都是干净文本 */
@@ -949,6 +997,7 @@ export async function callProvider(req: AiRequest, p: AiProvider): Promise<AiRes
   const attempts = 1 + (req.budget.maxRetries === 0 ? 0 : Math.max(0, AI_MAX_RETRIES));
   const primary = await runModel(req.modelOverride, attempts, false);
   if (primary.ok || fallback === '' || req.modelOverride !== undefined) return primary;
+  if (totalDeadline - Date.now() < 100) return primary;
   /* 独立项目：单次调用级故障切换（超时/5xx/网络/JSON 校验失败）只切一次备用模型。 */
   const fb = await runModel(fallback, 1, true);
   return fb.ok ? { ...fb, fallbackUsed: true } : { ...fb, error: fb.error ?? primary.error, fallbackUsed: true };

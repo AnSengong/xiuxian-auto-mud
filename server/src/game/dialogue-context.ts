@@ -71,7 +71,7 @@ import { knowledgeVisibleTo } from '../domain/facts.ts';
 import { relationBand, relationOf } from '../domain/relations.ts';
 import { layerOf, memoryOf, TICKS_PER_DAY } from '../domain/npc-memory.ts';
 /* ★ T-111：表达投影只读这两处（人格照旧来自 personalityOf；行当与说话习惯来自本职档案） */
-import { personalityOf } from '../domain/npc-identity.ts';
+import { dossierOf, personalityOf } from '../domain/npc-identity.ts';
 import { socialProfileOf, topicOf, SOCIAL_IDLE_TTL_TICKS } from '../domain/social.ts';
 import type { SocialRole } from '../domain/data/social.ts';
 /* ★ T-112：实体名只取静态表的名字（不读世界真值） */
@@ -81,6 +81,9 @@ import { asksAboutPast, speakablePastOf } from '../domain/npc-past.ts';
 import { admissionAboutListener } from '../domain/sect-admission.ts';
 import { CHAT_MEMO, CHAT_MEMO_AGO } from '../domain/data/chat-memo.ts';
 import { lifePersonaOf } from '../domain/data/life-persona.ts';
+import { honorificGuidanceOf, npcAgeProfileOf, playerAgeViewOf } from '../domain/age-lifespan.ts';
+import { townGazetteForLocation } from './town-gazette-service.ts';
+import { sectAffairForLocation } from './dynamic-sects-service.ts';
 
 /* ============================================================================
  * 一、上界（唯一处）
@@ -431,8 +434,9 @@ export function voiceOf(world: WorldState, npcId: string, player?: Player): Voic
   if (style) out.speech_style = style;
   if (temper) out.temperament = temper;
   const limit = !player ? '' : npcId === 'wangzhanggui' && !player.flags.chapter1?.caseDeep ? '不说封材。' : npcId === 'kaohe_zhanglao' ? '不解释自己，不透露签收单。' : npcId === 'limubai' ? '话极少，常一两句便住口。不说自己为什么下山，不说当年与谁比剑。' : '';
-  /* ★ NPC-LIFE-B：作者 speechHint 缺省时，用生活层人物表的口吻提示（只管怎么说；作者原文优先） */
-  const hint = profile.speechHint ?? lifePersonaOf(npcId)?.hint;
+  /* ★ NPC-LIFE-B：作者 speechHint 缺省时，用生活层人物表或动态落户档案的口吻提示（只管怎么说；作者原文优先） */
+  const dossier = dossierOf(world, npcId);
+  const hint = profile.speechHint ?? lifePersonaOf(npcId)?.hint ?? dossier?.speechStyle;
   if (hint || limit) out.hint = truncateText(limit + (hint ?? ''), VOICE_HINT_MAX_CHARS);
   return out;
 }
@@ -704,6 +708,8 @@ export interface DialoguePayloadInput {
   social?: SocialCue;
   /** ★ T-111：表达投影（可选；`replyViewOf` 总会给）。只管"怎么说" */
   voice?: VoiceView;
+  /** 独立项目：双方年岁与称呼提示（可选；超字节预算时优先裁去，绝不挤占核心事实） */
+  ageCue?: string;
   /** ★ T-225：他自己的来历（只在问起从前 / 追问时给；缺省 ⇒ 没有这个键） */
   past?: PastView;
   /** ★ T-225：玩家在接着他上一句追问（缺省 ⇒ 没有这个键） */
@@ -937,6 +943,7 @@ export function renderDialoguePayload(f: DialoguePayloadInput): string {
     npc: { id: f.npc.id, name: f.npc.name, tier: f.npc.tier },
     ...(f.npc.id==='limubai'?{self_facts_allowed:false}:{}),
     ...(f.voice ? { voice: f.voice } : {}),
+    ...(f.ageCue ? { age_cue: truncateText(f.ageCue, 40) } : {}),
     at: f.loc,
     player: truncateText(f.playerName, PLAYER_NAME_VIEW_MAX_CHARS),          /* ★ T-236：原先不截 */
     player_says: truncateText(f.playerText, DIALOGUE_SAYS_MAX_CHARS),          /* ★ T-236：200 → 120 */
@@ -992,6 +999,10 @@ export function renderDialoguePayload(f: DialoguePayloadInput): string {
 export function renderLifeBudgetedPayload(body: Record<string, unknown>, maxBytes: number,
   baseHistorySentences = DIALOGUE_BASE_HISTORY_SENTENCES): string {
   let raw = JSON.stringify(body);
+  if (Buffer.byteLength(raw, 'utf8') > maxBytes && 'age_cue' in body) {
+    delete body.age_cue;
+    raw = JSON.stringify(body);
+  }
   // Optional speaker glosses never displace the existing bounded facts/history.
   // role remains authoritative when the payload is already at its byte ceiling.
   if (Buffer.byteLength(raw, 'utf8') > maxBytes && Array.isArray(body.history)) {
@@ -1086,12 +1097,35 @@ export function replyViewOf(world: WorldState, player: Player, input: ReplyConte
     : k);
   /* ★ T-116：开场那句（若有）作为他自己的上一句接在末尾（不写历史桶） */
   const history = historyWithOpener(recentTurnsOf(dialogueHistoryKey(input.playerId, input.npcId)), input.social?.opener);
-  /* ★ T-225：追问 / 问起从前 ⇒ 带上他的来历（不肯谈从前的人不带） */
+  /* ★ T-225：追问 / 问起从前 ⇒ 带上他的来历（不肯谈从前的人不带）；动态落户人物优先用其冻结档案 */
   const followUp = isFollowUp(input.playerText, history);
+  const dossier = dossierOf(world, input.npcId);
   const pastRec = followUp || asksAboutPast(input.playerText) ? speakablePastOf(world, input.npcId) : null;
   /* ★ T-236：三区（核心区读世界里的 core 记忆；活跃 / 目录区用派发时的快照）—— 核心区里的句子不再进 about_you */
   const mz = memoryZonesOf(memoryOf(world, input.npcId), input.pairMemory ?? [], input.playerId, world.tick);
-  const past: PastView | undefined = pastRec ? { former: pastRec.former, bio: pastRec.bio, old_event: pastRec.oldEvent } : undefined;
+  const past: PastView | undefined = dossier
+    ? { former: dossier.appearance, bio: dossier.backstory, old_event: dossier.obsession }
+    : pastRec ? { former: pastRec.former, bio: pastRec.bio, old_event: pastRec.oldEvent } : undefined;
+  const pAge = playerAgeViewOf(player, world.day);
+  const nAge = npcAgeProfileOf(world, input.npcId, def.realm);
+  const honor = honorificGuidanceOf({
+    npcAge: nAge.ageYears, npcRealm: def.realm,
+    playerAge: pAge.ageYears, playerRealm: player.realm,
+    playerGender: player.flags.demographics?.gender
+  });
+  const ageCue = `你${nAge.ageYears}岁(${nAge.lifeStageLabel})，对方${pAge.ageYears}岁(${pAge.lifeStageLabel})，宜称「${honor.npcCallsPlayer}」`;
+  const baseCues = chapterCueOf(player, input.npcId, policy);
+  const cues = [...baseCues];
+  if (cues.length < 2) {
+    try {
+      const gz = townGazetteForLocation(input.loc);
+      if (gz) cues.push({ source: 'town_gazette', text: `${gz.title}：${gz.rumors[0]}` });
+      else {
+        const affair = sectAffairForLocation(input.loc);
+        if (affair) cues.push({ source: 'sect_affair', text: `${affair.title}：${affair.rumors[0]}` });
+      }
+    } catch { /* 非库环境静默跳过 */ }
+  }
   const ruleText = renderDialoguePayload({
     actionFacts: ch1ActionFactsOf(world, player, input.npcId, npcTalkText(world,input.npcId,input.playerText)),
     npc: { id: npc.id, name: npc.name, tier: npc.tier },
@@ -1106,13 +1140,14 @@ export function replyViewOf(world: WorldState, player: Player, input: ReplyConte
     aboutPlayer: filterChapterContext(aboutPlayerFor(world, input.npcId, input.playerId, input.playerText, linkedEventIdsOf(known), input.social?.recall, mz.coreWhats), policy),
     ...(input.social ? { social: input.social } : {}),                /* ★ M8 */
     voice: voiceOf(world, input.npcId, player),                                /* ★ T-111 */
+    ageCue,
     ...(past ? { past: filterChapterContext(past, policy) } : {}),                                                 /* ★ T-225 */
     ...(followUp ? { followUp: true } : {}),                                   /* ★ T-225 */
     ...(input.earlier?.length ? { earlier: filterChapterContext(input.earlier, strictChapterPolicy(policy)) } : {}),              /* ★ T-228 */
     ...(input.selfFacts?.length ? { selfFacts: input.selfFacts.filter(x => !chapterSpoiler(strictChapterPolicy(policy), x.value)) } : {}),        /* ★ T-237 */
     memory: filterChapterContext(mz.zones, strictChapterPolicy(policy)),                                                          /* ★ T-236 */
     ...(input.life ? { life: filterChapterContext(input.life, strictChapterPolicy(policy)) } : {}),                                  /* ★ NPC-LIFE-B */
-    chapterCue: chapterCueOf(player, input.npcId, policy)
+    chapterCue: cues
   });
   return Object.freeze({
     kind: 'npc_reply' as const,

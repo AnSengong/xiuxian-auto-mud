@@ -237,6 +237,25 @@ export interface PlayerSnap {
   /** ★ T-165：入世小传 / 外貌 / 口头禅（纯展示；存量角色没有这个键） */
   birth?: { bio: string; appearance: string; catchphrase: string };
   demographics?: { gender: '男' | '女'; age: number; ageLabel: string };
+  age?: {
+    birthAge: number;
+    ageYears: number;
+    ageMonthsRemainder: number;
+    ageLabel: string;
+    lifespanMax: number;
+    remainingYears: number;
+    ratio: number;
+    lifeStage: string;
+    lifeStageLabel: string;
+    nearLimit: boolean;
+    limitReached: boolean;
+    bonusLifespanYears: number;
+    pillExtendedYears: number;
+    pillCapYears: number;
+    eventMonths: number;
+    worldMonths: number;
+    worldYearsElapsed: number;
+  };
   name: string;
   root: string;
   rootName: string;

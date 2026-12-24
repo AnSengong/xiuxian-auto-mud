@@ -29,6 +29,7 @@ import { loadAuthByEmail, setCredentials, savePlayer, isNameTaken } from '../db/
 import { normalizeName, isValidName, NAME_MIN, NAME_MAX } from '../domain/player-name.ts';
 import type { Player } from '../domain/types.ts';
 import { auditNote, maskEmail } from '../game/audit-log.ts';
+import { acknowledgeReturnSummary } from '../game/return-summary.ts';
 
 function tokenOf(req: FastifyRequest): string {
   const h = req.headers['x-token'];
@@ -107,6 +108,8 @@ export function registerAuth(app: FastifyInstance): void {
     noteActive(p.id);
     /* 角色、上线与开场一起提交；失败不留半份角色。响应只含本人开场。 */
     const events = markSeen(p, 'new');
+    /* 新号落位当前世界刻作为久别摘要基线，避免初入老世界被误报缺席上千刻。 */
+    try { acknowledgeReturnSummary(p.id); } catch { /* 建号主流程不因摘要初始化失败 */ }
 
     return { ok: true, resumed: false, token, player: snapshotOf(p), events };
   });
@@ -236,6 +239,7 @@ export function registerAuth(app: FastifyInstance): void {
     noteActive(p.id);
     /* 角色、上线与开场一起提交（与 guest 同一条路径） */
     const events = markSeen(p, 'new');
+    try { acknowledgeReturnSummary(p.id); } catch { /* 建号主流程不因摘要初始化失败 */ }
     /* 建号成功之后补写账号两列 —— UPSERT 刻意不含它们（见 player-repo 的说明） */
     if (!setCredentials(p.id, email, hashPassword(password))) {
       reply.code(409);

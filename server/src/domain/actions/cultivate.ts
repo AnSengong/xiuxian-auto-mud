@@ -27,6 +27,7 @@ import { qiCultivationSupportOf } from '../cultivation/stage-effects.ts';
 import { expandedCultivationRefusal } from '../cultivation/expanded-action.ts';
 import { isExpandedRealm } from '../data/realm-expansion.ts';
 import { cultivationName } from '../cultivation/stage.ts';
+import { advancePlayerEventMonths } from '../age-lifespan.ts';
 
 /**
  * 一次打坐的结局 —— 给 `meditate`（闭关）复用同一份结算，不另抄一遍公式。
@@ -105,6 +106,7 @@ export function cultivateOnce(state: GameState, events: GameEvent[], facilityMul
   const actual = p.cult - cultBefore;
   if (actual > 0) {
     gainGanwu(p);
+    advancePlayerEventMonths(p, state.world.day, 1);
     if (support && --support.remaining <= 0) delete p.flags.chapter2!.breakthrough!.cultivation;
   }
   p.mp = Math.min(p.mpMax, p.mp + 2);

@@ -120,6 +120,7 @@ import { chapter2StoryView } from '../domain/chapter2-story.ts';
 import { anchorSectPeerGrowth, peerGrowthLine } from '../domain/sect-peer-growth.ts';
 import { chapterClueView, chapterClueReviewRows, materializeChapterClues } from '../domain/chapter-clues.ts';
 import { demographicsViewOf } from '../domain/data/player-demographics.ts';
+import { ensurePlayerAgeRecord, npcAgeProfileOf, playerAgeViewOf } from '../domain/age-lifespan.ts';
 import { ensurePlayerDemographics } from '../domain/store.ts';
 /**
  * 运行时装配 —— 把领域层、数据层、HTTP 层粘起来。
@@ -157,6 +158,7 @@ import { registerMentorGuardianSource } from '../domain/cultivation/golden-guard
 import { registerMirrorSource } from '../domain/spar-mirror.ts';
 import { listMirrorCandidates } from '../db/repositories/player-repo.ts';
 import { playerStage, playerStageName } from '../domain/cultivation/player-stage.ts';
+import { enrichTraitWithAi, grantBreakthroughTraitInTx } from './player-traits-service.ts';
 /* M4（T-024）结构拆分后，各自的权威位置：
    seedWorld 在 rumor.ts（T-026 的地盘），worldTick / tickClock 仍在 world-tick.ts（编排层）。
    world-tick.ts 保留了一行转发，但新代码一律直连源文件 —— 两条导入路径迟早会漂移。 */
@@ -404,7 +406,7 @@ import {prepareEventDelivery} from '../domain/event-delivery.ts';
 import {
   AI_AMBIENT_TIMEOUT_MS, AI_DIALOGUE_TIMEOUT_MS, AI_SCENE_TIMEOUT_MS, AMBIENT_CHAT_ENABLED,
   AI_SIDEQUEST, AI_SIDEQUEST_TIMEOUT_MS,
-  NPC_SPAWN_ENABLED, WORLD_EVOLUTION_ENABLED, SITUATION_ENABLED, NPC_FORTUNE_ENABLED, NPC_LIFE_ENABLED, NPC_SCHEDULE_ENABLED,
+  NPC_SPAWN_ENABLED, WORLD_EVOLUTION_ENABLED, SITUATION_ENABLED, NPC_FORTUNE_ENABLED, NPC_LIFE_ENABLED, NPC_SCHEDULE_ENABLED, NPC_RANDOM_LIFE_ENABLED,
   FORTUNE_TALE_ENABLED, AI_FORTUNE_TALE_TIMEOUT_MS,
   WORLD_IDLE_FREEZE_ENABLED, WORLD_IDLE_FREEZE_GRACE_MS
 } from '../shared/config.ts';
@@ -1464,6 +1466,26 @@ export function submitAuthoritativeEvent(event: GameEvent): number {
 }
 
 /**
+ * 奇遇/世界事件公开后效的权威级联发布出口（`world_shift` / `rumor_add` 等公开或场景事实）。
+ *
+ * 复用 `persistBatch` + `saveWorldDelta` + `dispatchCognition`，使奇遇产生的公开变故与传闻
+ * 能够真实进入在场 NPC 观察（`NpcState.knowledge`）、传闻派生、路人升格、世界机会队列
+ * （`world_threshold` / `faction_changed` / `knowledge_changed`）与后台认知；
+ * 刻意不走 `polishCommitted`（避免二次润色）且不触发 `settleSimulationBoundaryAfterEvolution`（严守 T-057 红线）。
+ */
+export function publishWorldEncounterEvents(events: readonly GameEvent[]): { ids: number[]; last: number } {
+  if (!events.length) return { ids: [], last: lastEventId() };
+  const before = snapshotActionWorld();
+  const batch = commitAtomically(before, () => {
+    const r = persistBatch([...events]);
+    saveWorldDelta(WORLD);
+    return r;
+  });
+  dispatchCognition(batch);
+  return { ids: batch.ids, last: batch.last };
+}
+
+/**
  * ★ **T-057：提交成功后派发润色** —— 权威线写 `world_events.polish_text`，
  * 展示线写展示通道里的内存项。
  *
@@ -1844,6 +1866,8 @@ function applySpawnSwitch(w: WorldState): WorldState {
   if(!mentorLifeEnabled)delete w.mentorLife;
   if (NPC_SCHEDULE_ENABLED) w.npcSchedule = true;
   else delete w.npcSchedule;
+  if (NPC_RANDOM_LIFE_ENABLED) w.npcRandomLife = true;
+  else delete w.npcRandomLife;
   if(socialExchangeEnabled)w.npcSocialExchangeEnabled=true;else delete w.npcSocialExchangeEnabled;
   if(dailyLifeEnabled)w.npcDailyLifeEnabled=true;else delete w.npcDailyLifeEnabled;
   return w;
@@ -2592,6 +2616,7 @@ function playerSnapshotProjection(p: Player, sectProjection?: ReturnType<typeof 
     /* ★ T-165：入世小传 / 外貌 / 口头禅（纯展示）。存量角色没有 ⇒ 不写这个键。 */
     ...(p.flags.birth ? { birth: p.flags.birth } : {}),
     ...(demographicsViewOf(p.flags.demographics) ? { demographics: demographicsViewOf(p.flags.demographics)! } : {}),
+    age: playerAgeViewOf(p, WORLD.day),
     name: p.name,
     root: p.root,
     rootName: rootDef(p.root).name,
@@ -2772,7 +2797,7 @@ function buildSnapshotProjection(p: Player,worldIncidents:ReturnType<typeof worl
     id: def.id, name: displayNameOf(WORLD, p, def.id), tier: def.tier as number, desc: def.desc,
     /* ★ UX-B7c：同行同门与你相熟时的一句实际加成（服务端拼好，前端只摆） */
     ...(Object.hasOwn(PARTY_COMPANIONS, def.id) && bondOf(WORLD, def.id, p.id)?.perk ? { partyPerk: bondOf(WORLD, def.id, p.id)!.perk } : {}),
-    ...(peerActivityOf(WORLD,def.id)?{activity:peerActivityOf(WORLD,def.id)!}:{}),
+    ...(peerActivityOf(WORLD,def.id) || def.activity ? {activity:(peerActivityOf(WORLD,def.id) ?? def.activity)!}:{}),
     ...(dailyActivityText(WORLD,p,def.id,new Set(INTENT_QUEUE.items.map(i=>i.actorId)))?{dailyActivity:dailyActivityText(WORLD,p,def.id,new Set(INTENT_QUEUE.items.map(i=>i.actorId)))!}:{}),
     ...(appearanceLabel ? { appearanceLabel } : {}),    /* ★ T-210：只读公开外貌，头像不随认识后的姓名变化 */
     /* T-028：「他记得我做过什么」。档位文字与"由来"都在服务端拼好，
@@ -2786,6 +2811,7 @@ function buildSnapshotProjection(p: Player,worldIncidents:ReturnType<typeof worl
     ...(def.realmBaseline || def.realm > def.realm0 ? { realmName: npcRealmName(def.realm) } : {}),
     /* ★ T-192：人物卡只挂「看得见的」那一样；身世、旧事要玩家开口问（talk → pastReplyFor） */
     ...(quirk ? { quirk } : {}),
+    ageView: npcAgeProfileOf(WORLD, def.id, def.realm),
     ...(restLabelOf(WORLD, def.id, p) ? { restLabel: restLabelOf(WORLD, def.id, p)! } : {})   /* ★ T-193 / T-197 */
   }; });
 
@@ -3379,6 +3405,8 @@ function runActionWithPgxContext(p: Player, action: Action, onActed?: (player:Pl
   }
   syncEscortTravelers(WORLD, [...loadEscortTravelers().filter(other => other.id !== p.id), p]);
   const playerBefore = structuredClone(p);
+  const stageBefore = playerStageName(p);
+  const btEnrichQueue: Array<{ playerId: string; traitId: string; themeHint: string }> = [];
   let couplingBefore=playerBefore;
   const locBefore = p.loc;
   const npcBefore = snapshotNpcLocs();
@@ -3709,6 +3737,14 @@ function runActionWithPgxContext(p: Player, action: Action, onActed?: (player:Pl
       if (receipt && receipt.seq === tag.attemptSeq) { receipt.eventId = eventId; linkedRealmRecord = true; }
     });
     if (linkedRealmRecord) savePlayer(state.player);
+    const stageAfter = playerStageName(state.player);
+    if (result.ok && stageAfter !== stageBefore) {
+      const btFactId = batch.ids.find(id => typeof id === 'number' && id > 0) ?? 0;
+      const btGrant = grantBreakthroughTraitInTx(WORLD, state.player, stageAfter, btFactId);
+      if (btGrant.granted && btGrant.traitId) {
+        btEnrichQueue.push({ playerId: state.player.id, traitId: btGrant.traitId, themeHint: btGrant.draft?.themeHint ?? stageAfter });
+      }
+    }
     for (const e of result.events) {
       if (e.t === 'chat' && e.loc && e.speaker) {
         appendChat(
@@ -3781,6 +3817,9 @@ function runActionWithPgxContext(p: Player, action: Action, onActed?: (player:Pl
   /* ★ PERF-P1：清账也只在 COMMIT 之后（失败时上面已抛，到不了这里）。 */
   if(newPledge || freshSettlement){for(const key of Object.keys(p))delete (p as unknown as Record<string,unknown>)[key];Object.assign(p,state.player);}
   clearPersistenceTracking(WORLD);
+  for (const pending of btEnrichQueue) {
+    void enrichTraitWithAi(pending.playerId, pending.traitId, pending.themeHint);
+  }
   polishCommitted(batch, dialogueUpdates);
   /*
    * ★ T-062：认知**带外**投递（fire-and-forget）。
@@ -4092,7 +4131,8 @@ export function markSeen(p: Player, saveAs?: 'new' | 'reroll'): Array<GameEvent 
   const batch = commitAtomically(before, () => {
     // 旧档在本人恢复会话时一次补齐；通用 Repository 保持原档逐字节往返。
     const identityChanged = ensurePlayerDemographics(p);
-    if (saveAs || identityChanged) savePlayer({ ...p, online: !wasOffline });
+    const ageChanged = !p.flags.ageRecord && !!ensurePlayerAgeRecord(p, WORLD.day);
+    if (saveAs || identityChanged || ageChanged) savePlayer({ ...p, online: !wasOffline });
     touchSeen(p.id);
     const opening = saveAs === 'new' ? openingEvents({ player: p, world: WORLD }) : [];
     /* ★ T-181：有人回来 ⇒ 补结空服期间的近况（最多 3 天）；排在开场之后，开场事件的 id 偏移不变 */

@@ -12,6 +12,7 @@ import { getDb } from '../db/driver.ts';
 import { progressOf } from '../db/repositories/llm-world-state-repo.ts';
 import { loadPlayerById } from '../db/repositories/player-repo.ts';
 import { LOCATIONS } from '../domain/world-data.ts';
+import { playerAgeViewOf } from '../domain/age-lifespan.ts';
 import { getPendingFreeEncounter } from './free-encounter.ts';
 import { listPendingRewards } from './reward-service.ts';
 import { world } from './runtime.ts';
@@ -38,6 +39,16 @@ export interface ReturnSummary {
     activeChainExpireTick: number | null;
     pendingRewardCount: number;
     openScarceBidCount: number;
+  };
+  ageSummary: {
+    ageYears: number;
+    ageMonthsRemainder: number;
+    ageLabel: string;
+    lifespanMax: number;
+    remainingYears: number;
+    lifeStageLabel: string;
+    nearLimit: boolean;
+    worldYearsElapsed: number;
   };
   hasUpdates: boolean;
   badgeCount: number;
@@ -120,6 +131,7 @@ export function buildReturnSummary(playerId: string): ReturnSummary | null {
   const badgeCount = sealedLetters.length + (pendingFree ? 1 : 0) + pendingRewardCount + scarceUpdates.length + (worldChanges.length > 0 ? 1 : 0);
   const hasUpdates = badgeCount > 0 || chronicleUpdates.length > 0 || !!progress.chain || openScarceBidCount > 0;
 
+  const age = playerAgeViewOf(p, w.day);
   return {
     worldTick: w.tick,
     worldDay: w.day,
@@ -139,6 +151,16 @@ export function buildReturnSummary(playerId: string): ReturnSummary | null {
       activeChainExpireTick: progress.chain?.expire_tick ?? null,
       pendingRewardCount,
       openScarceBidCount
+    },
+    ageSummary: {
+      ageYears: age.ageYears,
+      ageMonthsRemainder: age.ageMonthsRemainder,
+      ageLabel: age.ageLabel,
+      lifespanMax: age.lifespanMax,
+      remainingYears: age.remainingYears,
+      lifeStageLabel: age.lifeStageLabel,
+      nearLimit: age.nearLimit,
+      worldYearsElapsed: age.worldYearsElapsed
     },
     hasUpdates,
     badgeCount

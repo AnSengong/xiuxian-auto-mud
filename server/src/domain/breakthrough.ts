@@ -10,6 +10,7 @@ import { trainingRefusal } from './training-place.ts';
 import { rollFate } from './data/fate.ts';
 import { attemptFoundation } from './cultivation/foundation-action.ts';
 import { cultivationAccessRefusal } from './cultivation/stage-access.ts';
+import { advancePlayerEventMonths, lifespanBreakthroughNote, playerAgeViewOf } from './age-lifespan.ts';
 
 export const breakthroughState = (p: Player) => ((p.flags.chapter2 ??= {}).breakthrough ??= {});
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
@@ -107,6 +108,7 @@ export function attemptBreakthrough(state: GameState, events: GameEvent[], expec
   if (reason) { emit(reason); return; }
   if (seq >= Number.MAX_SAFE_INTEGER) { emit('尝试记录已达上限，请联系管理员。'); return; }
   const b = breakthroughState(p), mode = breakthroughMode(p), realm = p.realm, before = statSnap(p);
+  const beforeAge = playerAgeViewOf(p, state.world.day);
   const ganwuBefore = b.ganwu ?? 0, bottle = bottleneck(p), f = foundationOf(p);
   const preparationHint = breakthroughPreparationHint(p);
   const success = attemptRoll(p, seq + 1, 'success') < breakthroughChance(p, selection);
@@ -129,8 +131,10 @@ export function attemptBreakthrough(state: GameState, events: GameEvent[], expec
     if (!protectedAttempt && attemptRoll(p, seq + 1, 'demon') < demonChance) b.demon = true;
     b.cooldownUntilMs = now + T.cooldownSeconds[bottle ? 1 : 0] * (mode === 'forced' ? T.forcedCooldownMul : 1) * 1000;
   }
+  advancePlayerEventMonths(p, state.world.day, 4);
+  const lifeNote = success ? lifespanBreakthroughNote(beforeAge, p, state.world.day) : '';
   const diagnosis = preparationHint ? '此次未成；' + preparationHint : '准备仍在，此次未成。';
-  const text = success ? '冲关成功。' + realmGainText(before, p) : `${diagnosis}修为散去 ${loss}，感悟 ${displayGanwu(ganwuBefore)}→${displayGanwu(b.ganwu)}。已学资料与完成经历保留。${b.demon ? '心魔未平，可问心静坐或服清心丹。' : ''}`;
+  const text = success ? '冲关成功。' + realmGainText(before, p) + (lifeNote ? ' ' + lifeNote + '。' : '') : `${diagnosis}修为散去 ${loss}，感悟 ${displayGanwu(ganwuBefore)}→${displayGanwu(b.ganwu)}。已学资料与完成经历保留。${b.demon ? '心魔未平，可问心静坐或服清心丹。' : ''}`;
   const receipt: BreakthroughReceipt = { seq: seq + 1, realm, at: now, success, mode, loss,
     ganwuBefore, ganwuAfter: b.ganwu, pills, text };
   b.attemptSeq = seq + 1; b.receipt = receipt; delete b.cooldownUntil; delete b.pill;

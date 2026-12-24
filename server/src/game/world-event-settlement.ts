@@ -5,6 +5,10 @@ import { progressOf, saveProgress, rememberEntry } from '../db/repositories/llm-
 import { savePlayer } from '../db/repositories/player-repo.ts';
 import { grantInTransaction, type RewardRequest } from './reward-service.ts';
 import { recordBondLedgerInTx, type BondEventKind } from './npc-bonds.ts';
+import { materializeEncounterNpcInTx, type EncounterMaterializeResult } from './encounter-npc-materializer.ts';
+import { grantOrdealTraitInTx } from './player-traits-service.ts';
+import { townGazetteForLocation } from './town-gazette-service.ts';
+import { sectAffairForLocation } from './dynamic-sects-service.ts';
 import { world } from './runtime.ts';
 import { beastPool, itemPool } from './world-event-options.ts';
 import { beginEncounter } from '../domain/actions/fight.ts';
@@ -12,8 +16,20 @@ import { addStatus } from '../domain/status.ts';
 import { EVENT_ARCHETYPES, EVENT_STATUS_MODS } from '../domain/data/event-archetypes.ts';
 import { normalizeRelationVec, relationOf, serializeRelation } from '../domain/relations.ts';
 import { displayNameOf } from '../domain/acquaintance.ts';
+import { adjustPlayerLifespan, playerAgeViewOf } from '../domain/age-lifespan.ts';
+import { WORLD_VAR_META } from '../domain/data/world-vars.ts';
+import { markVarChanged } from '../domain/persistence-change.ts';
+import { bandOf } from '../domain/world-evolution.ts';
+import {
+  computeWorldShiftDelta,
+  isAllowedWorldShiftTarget,
+  parseWorldShiftTarget,
+  worldShiftEvolutionEvent,
+  worldShiftPublicNarrative,
+  worldShiftTargetLabel
+} from '../domain/world-shift.ts';
 import { LOCATIONS } from '../domain/world-data.ts';
-import type { GameEvent, Player } from '../domain/types.ts';
+import type { GameEvent, Player, WorldVarKey } from '../domain/types.ts';
 import type { EventSource } from './llm-world-engine.ts';
 import type { FreeResolveResult, WorldProposal } from './free-encounter.ts';
 
@@ -25,10 +41,25 @@ type Choice={id:string;label:string;intent_tag:WorldProposal['choices'][number][
 type Input={
   p:Player; proposal:WorldProposal; choice:Choice; eventId:string; source:EventSource;
   check:FreeResolveResult['check']; note?:string; afterCommit:Array<()=>void>;
+  onMaterialized?:(m:EncounterMaterializeResult)=>void;
+  onTraitGranted?:(t:{traitId:string;themeHint:string})=>void;
+  onCascadeEvents?:(events:GameEvent[])=>void;
 };
 
-/** 已在 BEGIN IMMEDIATE 内。角色由本次事务单独加载，世界里的 NPC 只在提交成功后更新。 */
-export function settleWorldChoice({p,proposal,choice,eventId,source,check,note,afterCommit}:Input) {
+function readWorldShiftUsedToday(playerId: string, day: number): number {
+  const row = getDb().prepare('SELECT value FROM world_meta WHERE key = ?').get('world_shift_day:' + playerId) as { value?: unknown } | undefined;
+  if (!row || typeof row.value !== 'string') return 0;
+  try {
+    const parsed = JSON.parse(row.value) as { day?: unknown; used?: unknown };
+    return parsed.day === day && typeof parsed.used === 'number' && Number.isFinite(parsed.used) && parsed.used > 0
+      ? Math.trunc(parsed.used) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** 已在 BEGIN IMMEDIATE 内。角色由本次事务单独加载，世界里的 NPC 与世界变量只在提交成功后更新内存。 */
+export function settleWorldChoice({p,proposal,choice,eventId,source,check,note,afterCommit,onMaterialized,onTraitGranted,onCascadeEvents}:Input) {
   const w=world(), tick=w.tick, db=getDb(), state=progressOf(p.id,tick);
   const prior=source.mode==='chain'?state.chain:null;
   const success=!check || check.outcome==='success' || check.outcome==='crit_success';
@@ -41,6 +72,7 @@ export function settleWorldChoice({p,proposal,choice,eventId,source,check,note,a
   const temporary=proposal.involved_npcs.find(n=>n.kind==='archetype');
   const archetype=prior?.archetype_id??temporary?.archetype_id;
   const name=prior?.name??temporary?.name;
+  const personaHint=prior?.persona_hint??temporary?.persona_hint;
   const label=EVENT_ARCHETYPES.find(a=>a.id===archetype)?.label;
   const stranger=label ? label+(name??'') : '';
   const witnessIds=proposal.involved_npcs.flatMap(n=>n.kind==='npc'?[n.id]:[]);
@@ -52,11 +84,12 @@ export function settleWorldChoice({p,proposal,choice,eventId,source,check,note,a
   if(success && choice.intent_tag==='help' && !willFight && !choice.effects.some(e=>e.type==='retreat'))
     facts.push('已出手相助'+(people[0]??''));
   let clue=false, rumor=false;
+  let shiftedWorld: { varKey: WorldVarKey; dir: 'up' | 'down'; before: number; after: number; actualDelta: number } | null = null;
   const pendingBonds:Array<{npcId:string;eventKind:BondEventKind;delta:number;scoreBefore:number;scoreAfter:number;reason:string;key:string}>=[];
   for(const [index,e] of choice.effects.entries()) {
     const mag={small:1,medium:2,large:3}[e.magnitude];
     const key=['world_event',eventId,choice.id,index,e.type].join(':');
-    const cost=e.type==='mp_cost'||e.type==='hp_damage';
+    const cost=e.type==='mp_cost'||e.type==='hp_damage'||e.type==='lifespan_cost';
     const reward=e.type==='cult_gain'||e.type==='stones_gain';
     if(!cost && !success && !(partial && reward)) continue;
     switch(e.type) {
@@ -65,8 +98,24 @@ export function settleWorldChoice({p,proposal,choice,eventId,source,check,note,a
       case 'item_roll': {
         const req:RewardRequest={reason:'奇遇「'+proposal.title+'」所得'};
         const factor=partial?0.5:1;
-        if(e.type==='stones_gain') req.stones=Math.max(1,Math.floor(6*mag*factor));
-        if(e.type==='cult_gain') req.cult=Math.max(1,Math.floor(15*mag*factor*(1+Math.min(p.realm,10)/10)));
+        const gz = townGazetteForLocation(p.loc);
+        const affair = sectAffairForLocation(p.loc);
+        let stonesBoosted = false;
+        let cultBoosted = false;
+        if(e.type==='stones_gain') {
+          const base = Math.max(1, Math.floor(6*mag*factor));
+          const pct = (gz?.mods.stonesBonusPct ?? 0) + (affair?.mods.stonesBonusPct ?? 0);
+          const boosted = pct > 0 ? Math.floor(base * (1 + pct / 100)) : base;
+          stonesBoosted = boosted > base;
+          req.stones = Math.max(base, boosted);
+        }
+        if(e.type==='cult_gain') {
+          const base = Math.max(1, Math.floor(15*mag*factor*(1+Math.min(p.realm,10)/10)));
+          const pct = (gz?.mods.cultBonusPct ?? 0) + (affair?.mods.cultBonusPct ?? 0);
+          const boosted = pct > 0 ? Math.floor(base * (1 + pct / 100)) : base;
+          cultBoosted = boosted > base;
+          req.cult = Math.max(base, boosted);
+        }
         if(e.type==='item_roll') {
           const pool=itemPool(p);
           const hash=Array.from(key).reduce((h,c)=>(Math.imul(h,31)+c.charCodeAt(0))>>>0,0);
@@ -77,10 +126,18 @@ export function settleWorldChoice({p,proposal,choice,eventId,source,check,note,a
         if(!grant.ok || !grant.applied) throw Error(grant.error??'grant_failed');
         if(req.stones) {
           applied.stones=grant.applied.stones;
-          facts.push('获得灵石 '+applied.stones+' 块');
+          const noteSuffix = stonesBoosted
+            ? (gz?.mods.stonesBonusPct ? '（趁'+gz.townName+gz.seedLabel+'）'
+              : affair?.mods.stonesBonusPct ? '（借'+affair.sectName+affair.affairLabel+'）' : '')
+            : '';
+          facts.push('获得灵石 '+applied.stones+' 块'+noteSuffix);
         } else if(req.cult) {
           applied.cult=grant.applied.cult;
-          facts.push(applied.cult?'获得修为 '+applied.cult+' 点':'修为已满');
+          const noteSuffix = cultBoosted
+            ? (gz?.mods.cultBonusPct ? '（借'+gz.townName+gz.seedLabel+'）'
+              : affair?.mods.cultBonusPct ? '（借'+affair.sectName+affair.affairLabel+'）' : '')
+            : '';
+          facts.push(applied.cult?('获得修为 '+applied.cult+' 点'+noteSuffix):'修为已满');
         } else if(req.items) {
           const item=req.items[0]!;
           applied.item=item.name;
@@ -138,6 +195,53 @@ export function settleWorldChoice({p,proposal,choice,eventId,source,check,note,a
         facts.push('与'+beast.name+'交手，胜负未分');
         break;
       }
+      case 'lifespan_cost': {
+        const years=[0,1,3,5][mag]!;
+        const res=adjustPlayerLifespan(p,w.day,-years);
+        applied.lifespanDelta=(applied.lifespanDelta??0)-years;
+        facts.push(`折损寿元 ${years} 年（现寿元上限 ${res.after.lifespanMax} 岁）`);
+        break;
+      }
+      case 'lifespan_gain': {
+        const years=[0,2,5,10][mag]!;
+        const res=adjustPlayerLifespan(p,w.day,years);
+        applied.lifespanDelta=(applied.lifespanDelta??0)+years;
+        facts.push(`延寿 ${years} 年（现寿元上限 ${res.after.lifespanMax} 岁）`);
+        break;
+      }
+      case 'world_shift': {
+        if (!isAllowedWorldShiftTarget(p.loc, e.target)) throw Error('invalid_world_shift');
+        const parsed = parseWorldShiftTarget(e.target);
+        if (!parsed) throw Error('invalid_world_shift');
+        const { varKey, dir } = parsed;
+        const usedToday = readWorldShiftUsedToday(p.id, w.day);
+        const before = w.vars[varKey];
+        const calc = computeWorldShiftDelta({ before, dir, magnitude: e.magnitude, usedToday });
+        if (calc.actualDelta !== 0) {
+          const fromBand = bandOf(varKey, before, undefined);
+          const toBand = bandOf(varKey, calc.after, fromBand);
+          db.prepare('INSERT INTO world_meta (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+            .run('var:' + varKey, String(calc.after));
+          db.prepare('INSERT INTO world_meta (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+            .run('world_shift_day:' + p.id, JSON.stringify({ day: w.day, used: usedToday + Math.abs(calc.actualDelta) }));
+          afterCommit.push(() => {
+            w.vars[varKey] = calc.after;
+            markVarChanged(w, varKey);
+          });
+          shiftedWorld = { varKey, dir, before, after: calc.after, actualDelta: calc.actualDelta };
+          applied.worldShift = {
+            key: varKey,
+            name: WORLD_VAR_META[varKey].name,
+            delta: calc.actualDelta,
+            beforeBand: fromBand,
+            afterBand: toBand
+          };
+          facts.push(`牵动世局：${worldShiftTargetLabel(e.target!)}`);
+        } else {
+          facts.push(calc.capped ? '今日已多次牵动世局，此事余波暂未扩开' : `${WORLD_VAR_META[varKey].name}已至极境，暂未再生波澜`);
+        }
+        break;
+      }
       case 'clue_add':clue=true;facts.push('记下此地的线索');break;
       case 'rumor_add':rumor=true;applied.rumor=true;facts.push('在当地放出打听消息的口信');break;
       case 'retreat':applied.retreat=true;facts.push('你选择抽身退开');break;
@@ -157,21 +261,102 @@ export function settleWorldChoice({p,proposal,choice,eventId,source,check,note,a
   const factEventId=appendEventsWithIds(w,[{t:'epic',actor:p.id,loc:p.loc,audience:'self',text:ruleText,
     ...(source.mode==='ambient'?{}:{causeEventId:source.id})}]).ids[0]!;
   if(events.length) appendEventsWithIds(w,events);
-  if(rumor) appendEventsWithIds(w,[{t:'sys',loc:p.loc,audience:'scene',text:loc+'有人在打听近来的消息。'}]);
+  const cascadeEvents: GameEvent[] = [];
+  if (rumor) {
+    cascadeEvents.push({
+      t: 'sys',
+      loc: p.loc,
+      audience: 'scene',
+      knowledgeSource: 'world_vars',
+      causeEventId: factEventId,
+      text: loc + '有人在打听近来的消息。'
+    });
+  }
+  if (shiftedWorld) {
+    const evo = worldShiftEvolutionEvent(w, shiftedWorld.varKey, shiftedWorld.before, shiftedWorld.after, factEventId);
+    if (evo) {
+      cascadeEvents.push({
+        t: 'sys',
+        loc: evo.loc,
+        audience: 'scene',
+        knowledgeSource: 'world_evolution',
+        causeEventId: evo.causeEventId,
+        worldEvolution: evo.trace,
+        text: evo.text
+      });
+    }
+    if (!evo || evo.loc !== p.loc) {
+      cascadeEvents.push({
+        t: 'sys',
+        loc: p.loc,
+        audience: 'scene',
+        knowledgeSource: 'world_vars',
+        causeEventId: factEventId,
+        text: worldShiftPublicNarrative(loc, shiftedWorld.varKey, shiftedWorld.dir)
+      });
+    }
+  }
+  if (cascadeEvents.length && onCascadeEvents) {
+    afterCommit.push(() => onCascadeEvents(cascadeEvents));
+  } else if (cascadeEvents.length) {
+    appendEventsWithIds(w, cascadeEvents);
+  }
   if(clue) state.clues.push({title:proposal.title,hint:loc+' · '+choice.label,expiresAt:tick+60,factId:factEventId});
   if(next) {
     state.chain={chain_id:prior?.chain_id??'ch_'+randomUUID(),step:(prior?.step??0)+1,
       title:next.chain_title,hint:next.hint,locations,expire_tick:tick+(next.ttl_ticks??60),
       last_event_id:eventId,last_fact_id:factEventId,last_choice_id:choice.id,last_result:lastResult,
-      witnesses:witnessIds,archetype_id:archetype,name,incidentStart,
+      witnesses:witnessIds,archetype_id:archetype,name,
+      ...(personaHint?{persona_hint:personaHint}:{}),incidentStart,
       ...(prior?.informed?.length?{informed:[...prior.informed]}:{})};
   } else if(prior) state.chain=null;
   saveProgress(p.id,tick,state);
+  const materialized = archetype
+    ? materializeEncounterNpcInTx(w, p, {
+      archetypeId: archetype,
+      name,
+      ...(personaHint ? { personaHint } : {}),
+      intentTag: choice.intent_tag,
+      success,
+      isChainActiveNext: !!next,
+      isChainClosing: !!prior && !next,
+      proposalTitle: proposal.title,
+      choiceLabel: choice.label,
+      eventId,
+      factEventId
+    }, afterCommit)
+    : null;
+  if (materialized?.created) {
+    if (onMaterialized) afterCommit.push(() => onMaterialized(materialized));
+    appendEventsWithIds(w, [{
+      t: 'sys',
+      actor: p.id,
+      loc: p.loc,
+      audience: 'self',
+      memo: true,
+      causeEventId: factEventId,
+      text: `${materialized.label}${materialized.name}暂留在了${loc}一带，今后仍会在世间游历，或可再逢。`
+    }]);
+  }
   rememberEntry(p.id,{id:eventId,tick,day:w.day,title:proposal.title,body:ruleText,factId:factEventId,
-    subjectId:witnessIds[0],eventType:proposal.event_type});
+    subjectId:witnessIds[0] ?? materialized?.npcId,eventType:proposal.event_type,playerAge:playerAgeViewOf(p,w.day).ageYears});
   for(const b of pendingBonds) {
     recordBondLedgerInTx(w,{playerId:p.id,npcId:b.npcId,eventKind:b.eventKind,delta:b.delta,
       scoreBefore:b.scoreBefore,scoreAfter:b.scoreAfter,reason:b.reason,factEventId,idempotencyKey:b.key});
+  }
+  const ordealReason: 'crit_success' | 'near_death' | null =
+    check?.outcome === 'crit_success'
+      ? 'crit_success'
+      : (applied.hp !== undefined && p.hpMax > 0 && p.hp <= Math.ceil(p.hpMax * 0.25))
+        ? 'near_death'
+        : null;
+  if (ordealReason) {
+    const granted = grantOrdealTraitInTx(w, p, ordealReason, eventId, proposal.title, factEventId);
+    if (granted.granted && granted.traitId && onTraitGranted) {
+      const traitId = granted.traitId;
+      const themeHint = granted.draft?.themeHint ?? proposal.title;
+      afterCommit.push(() => onTraitGranted({ traitId, themeHint }));
+    }
   }
   savePlayer(p);
   const result={ok:true,ruleText,narration:ruleText,factEventId,choiceId:choice.id,check,event_id:eventId,aiUsed:false,applied};

@@ -17,6 +17,7 @@ import { trainingRefusal } from '../training-place.ts';
 import { changeStones } from '../stone-wallet.ts';
 import { itemCount, removeItem } from '../store.ts';
 import { LOCATIONS } from '../world-data.ts';
+import { advancePlayerEventMonths, lifespanBreakthroughNote, playerAgeViewOf } from '../age-lifespan.ts';
 
 const INVALID = '高阶突破记录不完整或与境界不符，未进行结算。';
 const OFF = '元婴、化神成长尚未开放，已有境界与回执保留。';
@@ -106,9 +107,12 @@ export function attemptExpanded(state: GameState, events: GameEvent[], id: strin
     if (r.layer?.realmId === kind && r.layer.fromLayer === seq) { emit('已结算：' + r.layer.text); return; }
     if (stage.realmId !== kind || stage.layer !== seq) { emit('境界进度已更新，请刷新修行页。'); return; }
     const reason = layerRefusal(p, r, state.world); if (reason) { emit(reason); return; }
+    const beforeAge = playerAgeViewOf(p, state.world.day);
     const stats = grow(p, kind, false);
     p.cultivation = { version: 1, realmId: kind, layer: seq + 1 }; p.cult = 0; p.cultNeed = expandedCultNeedOf(kind, seq + 1);
-    const text = '晋升' + cultivationName(p.cultivation) + '。' + stats;
+    advancePlayerEventMonths(p, state.world.day, 12);
+    const lifeNote = lifespanBreakthroughNote(beforeAge, p, state.world.day);
+    const text = '晋升' + cultivationName(p.cultivation) + '。' + stats + (lifeNote ? lifeNote + '。' : '');
     r.layer = { realmId: kind, fromLayer: seq, text }; p.flags.expandedCultivation = r; emit(text, true);
   } else {
     const snap = snapshotOf(p, r, kind), context = { enabled: realmExpansionOpen(), worldDay: day }, request = { ownerId: p.id, seq };
@@ -119,11 +123,14 @@ export function attemptExpanded(state: GameState, events: GameEvent[], id: strin
     const plan = result.plan;
     for (const m of plan.consume) if (!removeItem(p, m.itemId, m.quantity)) throw new Error('expanded_inventory_changed');
     if (!changeStones(p, { mid: -plan.spendMid })) throw new Error('expanded_wallet_changed');
+    const beforeAge = playerAgeViewOf(p, state.world.day);
     p.cultivation = plan.stageAfter; p.realm = plan.realmAfter; p.cult = plan.cultAfter; p.cultNeed = plan.cultNeedAfter;
+    advancePlayerEventMonths(p, state.world.day, 12);
+    const lifeNote = plan.receipt.success ? lifespanBreakthroughNote(beforeAge, p, state.world.day) : '';
     if (plan.receipt.policy === 'nascent-v1') r.nascent = { attemptSeq: plan.nextSeq, receipt: plan.receipt };
     else r.spirit = { attemptSeq: plan.nextSeq, receipt: plan.receipt };
     const stats = plan.receipt.success ? grow(p, kind, true) : '';
-    p.flags.expandedCultivation = r; emit(plan.receipt.text + stats, plan.receipt.success);
+    p.flags.expandedCultivation = r; emit(plan.receipt.text + stats + (lifeNote ? lifeNote + '。' : ''), plan.receipt.success);
   }
   state.acted = true;
   if (events.at(-1)?.t === 'epic') events.push({ t: 'epic', text: p.name + '气机一转，踏入' + cultivationName(playerStage(p)) + '。', actor: p.id, loc: p.loc, audience: 'scene', othersOnly: true, semantic: { kind: 'breakthrough' } });

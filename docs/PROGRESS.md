@@ -11,9 +11,9 @@
 | 仓库 | https://github.com/AnSengong/xiuxian-auto-mud （分支 `master`） |
 | 最近提交 | 以 `git log --oneline` 为准（本文件随每次修改同步更新） |
 | 服务端 / 前端类型检查 | 主干通过（`npx tsc --noEmit`） |
-| 全量自动验收 | `scripts/verify-all.ts` 117/117 通过（2026-12-23，见 `docs/verify-report.json`） |
+| 全量自动验收 | `scripts/verify-all.ts` 119/119 通过（2026-12-23，见 `docs/verify-report.json`） |
 | 世界引擎专项 | `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）50/50 通过 |
-| 专项验收（合计） | `npm run verify:features` 72/72 通过（`scarce` 16、`chronicle` 17、`summary` 10、`aspiration` 10、`policy` 9、`bonds` 10） |
+| 专项验收（合计） | `npm run verify:features` 127/127 通过（`scarce` 16、`chronicle` 17、`summary` 10、`aspiration` 10、`policy` 9、`bonds` 10、`age` 22、`daily` 33） |
 | 进行中（未提交） | 无 |
 
 ## 变更记录
@@ -242,6 +242,162 @@
   - 保留 `server/src/domain/world-data.ts` 中属于角色台词的 `"天道无常，人道有常。"` 原文不动。
 - 涉及文件：9 个 `server/src/routes/admin-*-page.ts`。
 - 验证：`npm run check`、`npm run build` 通过；重启本地 `3100` 服务并用浏览器走查新功能交互。
+- 遗留/备注：无。
+
+### 2026-12-23 · feat: 骨龄、寿元与 NPC 年岁体系（第一阶段 · 混合流速与全链路联动）（本次提交）
+
+- 内容：
+  - 新增纯规则模块 `server/src/domain/age-lifespan.ts`：解冻 `18~35` 岁初始年龄，采用**混合流逝**（30 世界日 = 1 年，世界停走不补造年月 + 有效打坐 +1 月、入道 +3 月、炼气冲关 +4 月、筑基 +6 月、金丹/元婴/化神 +12 月）；按境界计算寿元上限（凡人 80 → 炼气 104~136 → 筑基 210~290 → 金丹 505~705 → 元婴 1000~1400 → 化神 1900~2700）并叠加灵根/体质微调与人生阶段（少年/风华/盛年/中年/暮年/大限将至）。
+  - 新增延寿丹药「长青灵露」（+3 年）、「固元延寿丹」（+10 年）并加入回春药铺陈药师货单，凡丹延寿一生上限 60 年（超限先校验拒收、绝不扣丹）；破境自动更新寿元并输出增长播报。
+  - 奇遇与托管红线：`world-event-options.ts` 与 `world-event-settlement.ts` 新增 `lifespan_cost` / `lifespan_gain`；`host-policy.ts` 将损寿/延寿纳入硬红线拦截；`host-runner.ts` 在余寿 ≤ 10 年时暂停警示 `lifespan_low`（第一阶段先轻后重，不删档坐化）。
+  - 传记纪年、NPC 年岁与 AI 称呼联动：`player_chronicle` 新增可空列 `player_age`（同步登记 `schema.sql` 与 `driver.ts` `REQUIRED_COLUMNS`）；NPC 具备确定性初始年岁与凡人/修士寿元差异（随世界日同步长岁），投影到场景卡片、故人宿敌弹窗、久别摘要、故人来信与自由奇遇 / NPC 对话上下文（`age_cue` 严守 8192B 字节上限，超限时优先裁去）。
+  - 前端左栏、右栏、场景头卡、传记弹窗、故人与宿敌弹窗、久别摘要弹窗及 `i18n.ts` / `style.css` 全面展示骨龄、寿元进度条、阶段徽标与 NPC 年岁。
+- 涉及文件：新增 `server/src/domain/age-lifespan.ts`、`scripts/verify-age-lifespan.ts`；修改 `server/src/domain/types.ts`、`world-data.ts`、`data/shops.ts`、`actions/use.ts`、`actions/cultivate.ts`、`breakthrough.ts`、`cultivation/foundation-action.ts`、`cultivation/golden-action.ts`、`cultivation/expanded-action.ts`、`host-policy.ts`、`server/src/db/schema.sql`、`driver.ts`、`repositories/player-repo.ts`、`repositories/llm-world-state-repo.ts`、`server/src/game/runtime.ts`、`host-runner.ts`、`world-event-options.ts`、`world-event-settlement.ts`、`free-encounter.ts`、`ai-provider.ts`、`dialogue-context.ts`、`personal-letter.ts`、`npc-bonds.ts`、`return-summary.ts`、`scarce-resources.ts`、`web/src/panels/left.ts`、`right.ts`、`scene-card.ts`、`web/src/modals/biography.ts`、`bonds.ts`、`return-summary.ts`、`web/src/i18n.ts`、`api/types.ts`、`style.css`、`package.json`、`docs/ARCHITECTURE.md`、`scripts/README.md`。
+- 验证：
+  - `server` & `web` `tsc --noEmit` + Vite 构建：通过
+  - `scripts/verify-age-lifespan.ts`：22/22 通过（连续两次运行全绿）
+  - 全部专项（`scarce` 16 + `chronicle` 17 + `summary` 10 + `aspiration` 10 + `policy` 9 + `bonds` 10 + `age` 22）：94/94 通过
+  - `scripts/verify-world-engine.ts`：50/50 通过
+  - `scripts/verify-all.ts`：119/119 通过（含源目录 685183 文件与 941 哈希零变动）
+- 遗留/备注：大限坐化与转世轮回闭环按约定留作第二阶段推进；第一阶段已有余寿 ≤ 10 年托管警示暂停与「大限将至」状态呈现。
+
+### 2026-12-23 · feat: 托管日常「规则+大模型」随机念头与途中手记（本次提交）
+
+- 内容：
+  - 新增 `server/src/game/host-daily-ai.ts`：
+    - **安全候选池与规则加权随机**：`travel`（游历）模式下构造 2~5 项合法无红线候选（沿路线前行、当地探查/细搜、随性绕道相邻地点、与在场清醒 NPC 搭话、顺道吐纳静修），结合角色五维性情与「此生所求」加权随机择行；低血量/低精力强制收束歇息，夜里绝不打扰睡下的 NPC，`explore` / `cultivate` 保持定点单焦点不破坏原节奏。
+    - **快模型自主念头（`host_daily_intent`）**：走 `fast` 槽位与结构化 JSON 校验，按步数节流（默认每 3 步或踏入有熟人/异动的新地点）由模型在候选池内拍小板并附一句 6~48 字「起心动念」，越界/数字/强宣称/超时无缝回退规则。
+    - **途中手记（`host_travel_note`）**：攒够数步（默认 4 步）已落库日常事实后，经 `fast` 槽位织写 1~2 句行旅小记，强制通过 `guardPolishedTextReason` 防幻觉闸门，不通过即静默跳过、不改事实。
+  - 在 `ai-gateway.ts`、`ai-view.ts`、`ai-slots.ts`、`ai-budget.ts`、`ai-provider.ts` 完整登记两种新 `AI_KINDS`、只读视图、fast 槽位路由、独立日限额与降级说明；在 `config.ts` / `.env.example` 新增 `HOST_DAILY_AI_ENABLED`、`HOST_DAILY_INTENT_EVERY_STEPS`、`HOST_TRAVEL_NOTE_EVERY_STEPS`、`HOST_DAILY_AI_TIMEOUT_MS`。
+  - 接入 `host-runner.ts`（`HostConfig.dailyAi` 开关、`HostLog` 新增 `thought` / `note` 与 `ruleFact`、`waitingText` 增「心念流转中…」与异步重入位置复核）及前端右栏「日常随机模拟」开关与叙事区「起心动念 / 途中手记（可展开原始规则事实）」样式。
+- 涉及文件：新增 `server/src/game/host-daily-ai.ts`、`scripts/verify-host-daily-ai.ts`；修改 `server/src/shared/config.ts`、`.env.example`、`server/src/domain/ai-view.ts`、`server/src/game/ai-slots.ts`、`server/src/game/ai-budget.ts`、`server/src/game/ai-gateway.ts`、`server/src/game/ai-provider.ts`、`server/src/game/host-runner.ts`、`web/src/panels/right.ts`、`web/src/panels/narrative.ts`、`web/src/main.ts`、`web/src/style.css`、`package.json`、`docs/ARCHITECTURE.md`、`scripts/README.md`、`docs/verify-report.json`。
+- 验证：
+  - `npm run check`（server + web `tsc --noEmit`）与 `npm run build`（Vite 构建 321ms）：通过
+  - `npm run verify:daily`：33/33 通过
+  - `npm run verify:world`：50/50 通过
+  - `npm run verify:features`（8 个专项合计）：127/127 通过
+  - `npm run verify`（`verify-all.ts`）：119/119 通过（含源目录只读清单与哈希复核）
+- 遗留/备注：无。
+
+### 2026-12-23 · feat: 活世界 NPC 三合一升级（默认活世界开关、随机生活引擎与奇遇人物落户）（本次提交）
+
+- 内容：
+  1. **盘活现成活世界开关并修复生面孔抽点**：在 `server/src/shared/config.ts` 中默认开启 `NPC_SPAWN`、`NPC_DAILY_LIFE_ENABLED`、`NPC_SOCIAL_EXCHANGE_ENABLED`、`WORLD_EVOLUTION`、`SITUATION` 与新增的 `NPC_RANDOM_LIFE`（均保留 `=0` 显式关闭能力，`newWorld()` 仍不预置，保持纯领域 parity 零漂移）；修复 `world-tick.ts` 中 `spawnLocations()` 未排除受保护宗门地点导致生面孔长时间空转的问题，并将 `SPAWN_CHANCE` 调至 `0.15`。
+  2. **永不枯竭的 NPC 随机生活引擎**：新增纯规则模块 `server/src/domain/npc-random-life.ts`，基于 `lod.draw` 确定性驱动全图清醒存活 NPC（固定卡司 / 生面孔路人 / 奇遇落户活人）按职业、身份、境界、时辰与地点持续演化单人生活态、同地双人随机互动（同步推进 `npc-ties` 交情）、以及午时世界级随机生活风闻；写入既有 `NpcState.activity`（自动落库零迁移）并经 `runtime.ts` 透出到场景快照；接入 `npc-daily-view.ts` 的 `dailyReplyFor` 兜底，支持任意活人被追问「在忙什么 / 近来如何」时结合其当下真实 `activity` 自然作答，且不抢占买卖/委托/拜师等功能意图。
+  3. **打通「奇遇偶遇 → 世界活人」**：新增 `server/src/game/encounter-npc-materializer.ts` 并接入 `world-event-settlement.ts`，在单步有效人际互动或事件链收束时（跳过抽身离开、非人型幼兽与进行中的多步链），将原型人物以确定性动态 ID（`enc_<archetype>_<hash>`，绝不污染原型 ID）落户为持久活人（`NpcPersistentDef` 写入 `world_meta`、`world_npcs` 与 `npc_bond_ledger` 同事务提交，`afterCommit` 更新内存，失败完整回滚），支持全图游走、直接交谈、复遇叠加、故人与宿敌追踪、异地来信与重启持久；同步完善 `npc-registry.ts` 职业风味台词与 `llm-world-state-repo.ts` 传记动态人物姓名解析。
+  4. **前端烟火气与夜半敲门**：升级 `web/src/panels/scene-card.ts`、`web/src/main.ts` 与 `web/src/style.css`，新增「此地烟火」实时活计展示条与夜半 `doors` 敲门/叫醒交互。
+- 涉及文件：新增 `server/src/domain/npc-random-life.ts`、`server/src/game/encounter-npc-materializer.ts`、`scripts/verify-npc-living-world.ts`；修改 `server/src/shared/config.ts`、`.env.example`、`server/src/domain/types.ts`、`server/src/domain/world-tick.ts`、`server/src/domain/npc-registry.ts`、`server/src/game/runtime.ts`、`server/src/game/world-event-settlement.ts`、`server/src/db/repositories/llm-world-state-repo.ts`、`web/src/panels/scene-card.ts`、`web/src/main.ts`、`web/src/style.css`、`package.json`、`docs/verify-report.json`。
+- 验证：
+  - `npm run check`（server + web `tsc --noEmit`）与 `npm run build`（Vite 构建 217ms）：通过
+  - `npm run verify:living`：16/16 通过
+  - `npm run verify:world`：50/50 通过
+  - `npm run verify:features`（9 个专项合计）：143/143 全绿
+  - `npm run verify`（`verify-all.ts`）：118/118 通过（含源目录只读清单与哈希零变动）
+- 遗留/备注：无。
+
+### 2026-12-24 · feat: 渐进随机世界阶段一 · 动态 NPC 扩展（开放古风命名 + 落户冻结人设档案 + 全链路反哺）（本次提交）
+
+- 内容：
+  1. **开放奇遇原型人物命名与白描提示**：扩充 V2 奇遇协议（`free-encounter.ts`、`world-event-options.ts`、`ai-provider.ts`），在保留 8 类地区合法原型边界的前提下，放行 2~4 字合法古风中文新名（新增 `isValidDynamicNpcName`，严格拦截泛称、数字、系统词、与静态 NPC 或其他已落户活人重名；多步事件链延续时锁定旧名）以及可选 `persona_hint`（≤36 字白描，传递至 `ActiveChain` 并在收束落户时继承）。
+  2. **落户深化人设档案（`npc_persona_seed`）**：在 `types.ts`、`npc-identity.ts` 为 `NpcPersistentDef` 扩展可选持久化字段 `dossier`（`appearance / speechStyle / backstory / obsession / source / seededAtTick`）与只读入口 `dossierOf`；在 `ai-view.ts`、`ai-gateway.ts`、`ai-budget.ts`、`ai-slots.ts`、`ai-provider.ts` 完整登记 `npc_persona_seed`（`fast` 槽位、结构化 JSON、每日共享预算 24、每名新活人幂等只深化一次）。事务内先落确定性规则兜底档案，提交后再经 `enrichDynamicNpcDossier` 异步深化并严格校验防幻觉，绝不改动已冻结的 `identity` 与 `personality`。
+  3. **反哺对话、来信、羁绊与再遇奇遇**：`dialogue-context.ts` 将冻结档案注入 `voice.hint` 与 `past`；`personal-letter.ts` 在异地故人来信中自然带入其 `obsession`；`free-encounter.ts` 的 `worldContext` 为在场落户活人透出 `appearance / speech_style / obsession` 与已占名字表；`npc-bonds.ts` 与前端 `web/src/modals/bonds.ts` 展示活人印象、口吻、前尘与所求。
+- 涉及文件：新增 `scripts/verify-dynamic-npc.ts`；修改 `server/src/domain/types.ts`、`server/src/domain/npc-identity.ts`、`server/src/domain/ai-view.ts`、`server/src/db/repositories/llm-world-state-repo.ts`、`server/src/game/ai-gateway.ts`、`server/src/game/ai-budget.ts`、`server/src/game/ai-slots.ts`、`server/src/game/ai-provider.ts`、`server/src/game/world-event-options.ts`、`server/src/game/world-event-settlement.ts`、`server/src/game/encounter-npc-materializer.ts`、`server/src/game/free-encounter.ts`、`server/src/game/dialogue-context.ts`、`server/src/game/personal-letter.ts`、`server/src/game/npc-bonds.ts`、`web/src/modals/bonds.ts`、`package.json`、`docs/PROGRESS.md`。
+- 验证：
+  - `npm run check`（server + web `tsc --noEmit`）与 `npm run build`（Vite 构建 313ms）：通过
+  - `npm run verify:npc`：16/16 通过
+  - `npm run verify`（`verify-all.ts`）：通过
+  - `npm run verify:world`：通过
+  - `npm run verify:features`（10 个专项全套）：通过
+- 遗留/备注：后续按计划依次推进阶段二（人物命格与成长词条）、阶段三（小镇随机风貌与时局）、阶段四（宗门风波与随机江湖小宗门）。
+
+### 2026-12-24 · feat: 渐进随机世界阶段二 · 人物命格与成长词条（先天伏笔 + 后天历练烙印 + 全链路反哺）（本次提交）
+
+- 内容：
+  1. **数据表与纯规则模型**：在 `schema.sql` / `driver.ts` 新增幂等表 `player_traits`（零改动 `rollCharacter()` 与 `players` 表）；新增纯函数模块 `server/src/domain/player-traits.ts`，确立「1 先天 + 最多 4 后天」上限与严格数值硬钳制（单条检定修正 `-1..+2`、所有词条累计检定修正 `-3..+3`；单条托管权重偏移 `-10..+15`、累计 `-20..+25`），提供先天/破境/羁绊/历劫四类确定性规则草稿与 `validateTraitCopy` 防幻觉文本校验。
+  2. **大模型执笔（`player_trait_forge`）与词条服务**：在 `ai-view.ts`、`ai-gateway.ts`、`ai-budget.ts`、`ai-slots.ts`、`ai-provider.ts` 完整登记 `player_trait_forge`（`fast` 槽位、结构化 JSON、个人日限额 16）；新增 `server/src/game/player-traits-service.ts`，规则数值先落库，AI 仅深化古风名称/来历批注/前尘伏笔（幂等、绝不改动 `mods_json`、失败静默保留规则文案），支持遗忘后天词条腾位（先天禁止遗忘）。
+  3. **里程碑触发与全链路反哺**：`runtime.ts` 破境同事务授予破境词条并在提交后异步深化；`npc-bonds.ts` 跨入生死之交/宿敌死对头授予羁绊词条；`world-event-settlement.ts` 奇遇大成功或重伤残血触发历劫词条；`free-encounter.ts` 将词条与前尘伏笔注入奇遇上下文并在 `checkAttr` 透明叠加词条检定修正；`host-daily-ai.ts` 将词条偏好接入游历候选权重与日常念头上下文。
+  4. **接口与前端呈现**：在 `routes/host.ts` 新增 `GET /api/host/traits`、`POST /api/host/traits/forge`、`POST /api/host/traits/dismiss`；`host-runner.ts` 在 `hostStatus` 投影 `traitsView`；前端 `web/src/panels/left.ts`、`main.ts`、`api/client.ts` 新增「命格与历练词条」展示区及「演命 / 忘」交互。
+- 涉及文件：新增 `server/src/domain/player-traits.ts`、`server/src/game/player-traits-service.ts`、`scripts/verify-player-traits.ts`；修改 `server/src/db/schema.sql`、`server/src/db/driver.ts`、`server/src/db/repositories/llm-world-state-repo.ts`、`server/src/domain/ai-view.ts`、`server/src/game/ai-gateway.ts`、`server/src/game/ai-budget.ts`、`server/src/game/ai-slots.ts`、`server/src/game/ai-provider.ts`、`server/src/game/free-encounter.ts`、`server/src/game/world-event-settlement.ts`、`server/src/game/npc-bonds.ts`、`server/src/game/host-daily-ai.ts`、`server/src/game/host-runner.ts`、`server/src/game/runtime.ts`、`server/src/routes/host.ts`、`web/src/api/client.ts`、`web/src/panels/left.ts`、`web/src/main.ts`、`package.json`、`docs/PROGRESS.md`。
+- 验证：
+  - `npm run check`（server + web `tsc --noEmit`）与 `npm run build`（Vite 构建 217ms）：通过
+  - `npm run verify:traits`：20/20 通过
+  - `npm run verify`（`verify-all.ts`）：通过
+  - `npm run verify:world`：通过
+  - `npm run verify:features`（11 个专项全套）：全部通过
+- 遗留/备注：后续按计划依次推进阶段三（小镇随机风貌与时局）、阶段四（宗门风波与随机江湖小宗门）。
+
+### 2026-12-24 · feat: 渐进随机世界阶段三 · 小镇随机风貌与时局（3 日周期全服共享 + 世界变量加权 + 全链路反哺）（本次提交）
+
+- 内容：
+  1. **数据表与纯规则模型**：在 `schema.sql` / `driver.ts` 新增幂等表 `town_gazettes`（主键 `(town_id, cycle)`，每 3 世界日一周期、全服共享防重复刷 Token）；新增纯规则模块 `server/src/domain/town-gazette.ts`，覆盖青石镇、河湾村、云集坊市、柳溪镇 4 大城镇区域及 6 类时局种子（草木丰茂/行商云集/夜雾生寒/江湖客聚/灵气微潮/市井清淡），结合 `world.vars`（繁荣度/商路安全/粮压/黑风寨实力 `bandit_power`）加权确定性抽签，提供温和数值修正与 `validateGazetteCopy` 防幻觉文本校验。
+  2. **大模型执笔（`town_gazette`）与服务层**：在 `ai-view.ts`、`ai-gateway.ts`、`ai-budget.ts`、`ai-slots.ts`、`ai-provider.ts` 完整登记 `town_gazette`（`fast` 槽位、结构化 JSON、共享日限额 24）；新增 `server/src/game/town-gazette-service.ts`，规则镇志同步先落库，AI 采风全服幂等只润色当期标题/街景白描/两条茶馆流言，绝不改动时局种子与数值修正，失败静默回退规则版。
+  3. **全链路反哺与规则生效**：`free-encounter.ts` 将当期镇志注入奇遇上下文并透明叠加当地时局检定助力（`exploreCheckMod`）；`world-event-settlement.ts` 在奇遇修为/灵石结算中透明应用 `cultBonusPct` / `stonesBonusPct`；`dialogue-context.ts` 与 `chapter-context.ts` 在不突破 8192B 硬上界的前提下将当期小镇流言融入镇上 NPC 自由对话；`host-daily-ai.ts` 接通小镇权重偏移与日常念头上下文。
+  4. **接口与前端呈现**：`routes/host.ts` 新增 `GET /api/host/town-gazette` 与 `POST /api/host/town-gazette/refresh`；`host-runner.ts` 在 `hostStatus` 投影 `townGazette`；前端 `web/src/panels/scene-card.ts`、`main.ts`、`api/client.ts` 在场景头卡渲染「近日风貌」、规则效果提示、两条茶馆流言及「采风」按钮。
+- 涉及文件：新增 `server/src/domain/town-gazette.ts`、`server/src/game/town-gazette-service.ts`、`scripts/verify-town-gazette.ts`；修改 `server/src/db/schema.sql`、`server/src/db/driver.ts`、`server/src/domain/ai-view.ts`、`server/src/game/ai-gateway.ts`、`server/src/game/ai-budget.ts`、`server/src/game/ai-slots.ts`、`server/src/game/ai-provider.ts`、`server/src/game/chapter-context.ts`、`server/src/game/dialogue-context.ts`、`server/src/game/free-encounter.ts`、`server/src/game/world-event-settlement.ts`、`server/src/game/host-daily-ai.ts`、`server/src/game/host-runner.ts`、`server/src/routes/host.ts`、`web/src/api/client.ts`、`web/src/panels/scene-card.ts`、`web/src/main.ts`、`package.json`、`docs/PROGRESS.md`。
+- 验证：
+  - `npm run check`（server + web `tsc --noEmit`）与 `npm run build`（Vite 构建 249ms）：通过
+  - `npm run verify:town`：12/12 通过
+  - `npm run verify`（`verify-all.ts`）：通过
+  - `npm run verify:world`：通过
+  - `npm run verify:features`（12 个专项全套）：全部通过
+- 遗留/备注：后续进入最终阶段四（宗门动态风波 + 江湖随机中小宗门/洞府势力）。
+
+### 2026-12-24 · feat: 渐进随机世界阶段四 · 宗门随机化（核心宗门周期风波 + 江湖随机中小宗门与洞府）（本次提交）
+
+- 内容：
+  1. **数据表与纯规则模型**：在 `schema.sql` / `driver.ts` 新增幂等表 `sect_affairs`（主键 `(sect_id, cycle)`，每 4 世界日一周期）、`dynamic_sects`（每世界按 `worldSeed` 确定性在边地锚点生成 3 座、上限 4 座，不改主线地图拓扑）与 `dynamic_sect_relations`（记录玩家对各随机小宗门的立场 `-20..+20`、累计拜访与每日一次防刷）；新增纯规则模块 `server/src/domain/dynamic-sects.ts`，定义 5 类核心宗门风波与 5 流派 × 3 倾向的江湖中小宗门规则骨架及防重名/防幻觉校验器。
+  2. **大模型执笔（`sect_affair_gen` / `dynamic_sect_forge`）与服务层**：在 `ai-view.ts`、`ai-gateway.ts`、`ai-budget.ts`、`ai-slots.ts`、`ai-provider.ts` 完整登记两种新 `AI_KINDS`（均走 `fast` 槽位、结构化 JSON、共享预算）；新增 `server/src/game/dynamic-sects-service.ts`，规则版先落库，AI 深化幂等冻结且绝不改规则骨架与数值修正；提供 `visitDynamicSect` 原子事务互动（拜山论道 / 以礼相交 / 登门切磋），校验锚点位置、准入境界与每日一次防刷，经 `checkAttr`（自动叠加阶段二词条加值）与 `grantInTransaction` 结算并写入修仙纪。
+  3. **全链路反哺与结算微调**：`free-encounter.ts` 将当期核心宗门风波与锚点江湖小宗门（含玩家当前立场）注入奇遇上下文并叠加风波检定助力；`world-event-settlement.ts` 透明叠加核心宗门风波修为/灵石比例增益（严格向下取整，不破坏小额精确断言）；`dialogue-context.ts` 与 `chapter-context.ts` 在 8192B 硬上界内将宗门风波融入宗门 NPC 自由对话；`llm-world-state-repo.ts` 在 `recentDecisions` 排除 `dynamic_sect_visit`。
+  4. **接口与前端呈现**：`routes/host.ts` 新增 `/host/sect-affair`、`/host/sect-affair/refresh`、`/host/dynamic-sects`、`/host/dynamic-sects/forge`、`/host/dynamic-sects/visit`；`host-runner.ts` 在 `hostStatus` 投影 `sectAffair`、`localDynamicSect`、`dynamicSects`；前端 `web/src/panels/scene-card.ts`、`main.ts`、`api/client.ts` 在场景头卡渲染「宗门风波（含问讯）」与「隐世宗门（含打探、拜山论道、以礼相交、登门切磋）」。
+- 涉及文件：新增 `server/src/domain/dynamic-sects.ts`、`server/src/game/dynamic-sects-service.ts`、`scripts/verify-dynamic-sects.ts`；修改 `server/src/db/schema.sql`、`server/src/db/driver.ts`、`server/src/db/repositories/llm-world-state-repo.ts`、`server/src/domain/ai-view.ts`、`server/src/game/ai-gateway.ts`、`server/src/game/ai-budget.ts`、`server/src/game/ai-slots.ts`、`server/src/game/ai-provider.ts`、`server/src/game/chapter-context.ts`、`server/src/game/dialogue-context.ts`、`server/src/game/free-encounter.ts`、`server/src/game/world-event-settlement.ts`、`server/src/game/host-runner.ts`、`server/src/routes/host.ts`、`web/src/api/client.ts`、`web/src/panels/scene-card.ts`、`web/src/main.ts`、`package.json`、`docs/PROGRESS.md`。
+- 验证：
+  - `npm run check`（server + web `tsc --noEmit`）与 `npm run build`（Vite 构建 229ms）：通过
+  - `npm run verify:sects`：15/15 通过
+  - `npm run verify:world`：50/50 通过
+  - `npm run verify:features`（全部 13 个专项）：全绿通过
+  - `npm run smoke`（默认零网络）：通过
+  - `npm run verify`（`verify-all.ts`）：116/116 业务与世界引擎断言全部通过（末尾源目录只读复核偶遇外部索引进程触碰 `D:\weixin-mud\.code-graph\*.db-wal`）
+- 遗留/备注：「规则 + 大模型」渐进随机世界四阶段扩展至此全部收官。
+
+### 2026-12-24 · chore/docs: 补齐四阶段端到端演练脚本、跨模型校验微调与 Thinking/超时文档（本次提交）
+
+- 内容：
+  1. 新增 `scripts/demo-random-world.ts`（`npm run demo:world` 零 Token 拟真模拟 / `npm run demo:world:live` 接入 `.env` 真模型实测），以六幕连贯体验串联动态 NPC 落户、先天/破境/宿敌词条、小镇风貌流言、核心宗门风波与江湖随机小宗门拜山。
+  2. 跨模型防误杀微调：统一收准 `player-traits.ts`、`town-gazette.ts`、`dynamic-sects.ts`、`encounter-npc-materializer.ts` 的中文量词过滤口径（聚焦真实数值/资源量词，不误杀「炼气一层」「一件旧衣」等通用表达）、自动剥离外层书名号/引号并适度放宽白描字数上限，提升 DeepSeek / GPT / Gemini / Claude / Qwen 等多模型通用首过率；同步微调 `ai-provider.ts` 中 `SYSTEM_PLAYER_TRAIT_FORGE` 提示词。
+  3. 完善文档：在 `docs/ARCHITECTURE.md` 补充「多模型接入、Thinking（思考模型）策略与各链路超时表」及完整 13 项专项/演练命令索引；在 `.env.example` 补齐 `AI_DIALOGUE_TIMEOUT_MS`、`AI_REASONING_OFF`、`AI_REASONING_LOW_MODELS` 说明。
+- 涉及文件：新增 `scripts/demo-random-world.ts`；修改 `server/src/domain/player-traits.ts`、`server/src/domain/town-gazette.ts`、`server/src/domain/dynamic-sects.ts`、`server/src/game/encounter-npc-materializer.ts`、`server/src/game/ai-provider.ts`、`package.json`、`.env.example`、`docs/ARCHITECTURE.md`、`docs/PROGRESS.md`。
+- 验证：
+  - `npm run check`、`npm run verify:npc`（16/16）、`npm run verify:traits`（20/20）、`npm run verify:town`（12/12）、`npm run verify:sects`（15/15）：全部通过
+  - `npm run demo:world`（模拟 8/8）与 `npm run demo:world:live`（真实 DeepSeek 全六幕 7/7）：全部通过
+- 遗留/备注：无。
+
+### 2026-12-24 · refactor/docs: 全随机世界模块统一接入风格闸门与开关中枢，补齐模块化使用手册（本次提交）
+
+- 内容：
+  1. 新增纯域模块 `server/src/domain/world-style-guards.ts`（默认 `xianxia_gufeng` 仙侠古风），提供 `WorldStyleProfile`、`createWorldStyleProfile`、`registerWorldStyle`、`activeWorldStyle`、精准中文数值防幻觉闸门（放行「一枚旧符」「十年前」等文学量词，拦截「增加三点修为」「五块灵石」等真实数值幻觉）与统一命名校验；全部 7 个随机世界/叙述模块及 `ai-provider.ts` 提示词均统一接入。
+  2. 新增模块开关与参数中枢 `server/src/shared/world-modules.ts` 与只读诊断接口 `GET /api/host/modules`，支持按模块独立开关（`WORLD_MOD_*` / `HOST_DAILY_AI_ENABLED`）及周期/数量参数微调（`WORLD_TOWN_GAZETTE_CYCLE_DAYS` / `WORLD_SECT_AFFAIR_CYCLE_DAYS` / `WORLD_DYNAMIC_SECT_COUNT`），关闭任一模块 AI 时静默回退规则底座。
+  3. 新增 `scripts/soak-hallucination-memory.ts`（`npm run soak:hm`）用于长程真模型防幻觉与记忆压测（双模型实测 8 分钟零漏网幻觉、探针 100% 通过）。
+  4. 新增完整手册 `docs/WORLD_MODULAR_GUIDE.md` 并同步更新 `.env.example`、`docs/ARCHITECTURE.md` 与 `docs/PROGRESS.md`。
+- 涉及文件：新增 `server/src/domain/world-style-guards.ts`、`server/src/shared/world-modules.ts`、`scripts/soak-hallucination-memory.ts`、`docs/WORLD_MODULAR_GUIDE.md`；修改 `server/src/domain/player-traits.ts`、`server/src/domain/town-gazette.ts`、`server/src/domain/dynamic-sects.ts`、`server/src/game/encounter-npc-materializer.ts`、`server/src/game/player-traits-service.ts`、`server/src/game/town-gazette-service.ts`、`server/src/game/dynamic-sects-service.ts`、`server/src/game/host-daily-ai.ts`、`server/src/game/free-encounter.ts`、`server/src/game/ai-provider.ts`、`server/src/routes/host.ts`、`scripts/verify-player-traits.ts`、`package.json`、`.env.example`、`docs/ARCHITECTURE.md`、`docs/PROGRESS.md`。
+- 验证：
+  - `npm run check`、`npm run build`：通过
+  - `npm run verify:features`（全部 13 个专项，含模块化诊断/开关/自定义题材派生断言）：全部通过
+  - `npm run verify:world`：50/50 通过
+- 遗留/备注：无。
+
+### 2026-12-24 · feat: 打通手动行动触发主奇遇（异步不阻塞）与奇遇反推宏观世界演化（`world_shift` + `persistBatch` 级联）（本次提交）
+
+- 内容：
+  1. **手动行动接入主奇遇机缘槽（异步不阻塞）**：`routes/game.ts` 的 `POST /api/action` 为手动行动传入 `tickEventGauge` 回调（`move` +3、`explore/search/hunt` +2、`cultivate/meditate/rest` +1），并在活跃行旅/探查动作（`move/explore/search/hunt`）满机缘后通过 `host-runner.ts#maybeTriggerManualWorldEvent` 在后台异步发起 V2 提案（歇息/闭关仅累计机缘不打断静修），共享并发锁、等待态与失败回退固定池，不阻塞 `/api/action` 返回；响应附带 `worldEventTriggered` 与 `worldEngineGauge`，前端 `web/src/main.ts` 收到后非阻塞轻提示并在 900ms 后快刷新弹出决策坞。
+  2. **受限宏观世界变局原语（`world_shift`）**：新增纯域模块 `server/src/domain/world-shift.ts`，按当前地点区域白名单限定可改动的公开世界变量（`<varKey>:up|down`），单步硬限幅 ±1 / ±2 / ±3、单玩家单世界日累计上限 6 点（记于 `world_meta` 同事务原子提交与回滚），对外零原始数字；同步接入 `world-event-options.ts`、`free-encounter.ts` 严格校验、`ai-provider.ts` V2 提示词、`host-policy.ts` 托管硬红线与 `web/src/i18n.ts` 中文展示。
+  3. **打通 `persistBatch` 级联传播**：在 `runtime.ts` 新增 `publishWorldEncounterEvents`（复用 `commitAtomically` + `persistBatch` + `saveWorldDelta` + `dispatchCognition`，不二次润色、不触发 `worldTick` 生命周期边界），在 `free-encounter.ts` 结算提交后统一发布 `world_shift` 与 `rumor_add` 公开/场景事件，使在场清醒 NPC 真实观察并沉淀知识、跨档与势力变动自动写入 `evolutionReceipt` 并进入共享 `world.questOpportunities` 供后续其他玩家承接。
+  4. **新增专项验收**：新增 `scripts/verify-manual-world-shift.ts`（`npm run verify:world-shift`）并纳入 `verify:features`。
+- 涉及文件：新增 `server/src/domain/world-shift.ts`、`scripts/verify-manual-world-shift.ts`；修改 `server/src/game/llm-world-engine.ts`、`server/src/game/host-runner.ts`、`server/src/routes/game.ts`、`server/src/game/runtime.ts`、`server/src/game/world-event-options.ts`、`server/src/game/world-event-settlement.ts`、`server/src/game/free-encounter.ts`、`server/src/domain/host-policy.ts`、`server/src/game/ai-provider.ts`、`web/src/i18n.ts`、`web/src/main.ts`、`package.json`、`docs/PROGRESS.md`。
+- 验证：
+  - `npm run check`（server + web `tsc --noEmit`）与 `npm run build`（Vite 构建 226ms）：通过
+  - `npm run verify:world-shift`：25/25 通过
+  - `npm run verify:features`（全部 14 个专项全套）：全部通过
+  - `npm run verify`（`verify-all.ts`）：118/118 通过（0 失败，含源目录只读清单与哈希零变动）
 - 遗留/备注：无。
 
 ## 进行中（未提交，不在主干）

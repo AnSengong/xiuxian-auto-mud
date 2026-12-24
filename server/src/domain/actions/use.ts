@@ -35,6 +35,7 @@ import { foundationEntryText } from '../foundation-view.ts';
 import { applyRealmPill } from '../breakthrough.ts';
 import { recoveryOf } from '../recovery-view.ts';
 import { applyRegionMap, regionMapNothingNewTextOf, regionMapPreviewOf, regionMapReceiptOf } from '../region-map.ts';
+import { advancePlayerEventMonths, applyLongevityPill, lifespanBreakthroughNote, longevityPillOf, playerAgeViewOf } from '../age-lifespan.ts';
 
 /**
  * 冲关被拒时的**文案**（规则在 store，人话在这里）。
@@ -72,11 +73,30 @@ function doUse(state: GameState, events: GameEvent[], name: string, replace = fa
     events.push({ t: 'sys', text: applyRealmPill(p, name, replace), ...at, audience: 'self', memo: true });
     return;
   }
+  if (longevityPillOf(name)) {
+    const res = applyLongevityPill(p, state.world.day, name);
+    if (!res.ok) {
+      events.push({
+        t: 'sys',
+        text: `药力已尽（已借凡丹延寿满 ${res.cap} 年），再服${name}亦难续命，唯破境方可再延天年；此次未消耗丹药。`,
+        ...at, audience: 'self'
+      });
+      return;
+    }
+    removeItem(p, name, 1);
+    events.push({
+      t: 'good',
+      text: `你服下${name}，只觉一股温润生机沉入肺腑。寿元增加 ${res.granted} 年（${res.before.lifespanMax}→${res.after.lifespanMax} 岁，余寿 ${res.after.remainingYears} 年）；剩余 ${itemCount(p, name)} 份。`,
+      ...at, audience: 'self', memo: true
+    });
+    return;
+  }
   /* ---- ★ M7-02：冲关丹（引气丹）---- */
   if (def.gate === 'qi') {
     /* ★ 顺序不可换：**先问能不能破**（三条判据只在 store 里实现一处），
        有理由就只给提示、**不扣物**、立刻返回；没理由才是"破了"，那时才扣丹。 */
     const before = statSnap(p);
+    const beforeAge = playerAgeViewOf(p, state.world.day);
     const rejected = breakThroughWithPill(p, state.now ?? state.world.tick);
     if (rejected) {
       const msg = GATE_REJECT[rejected];
@@ -86,9 +106,11 @@ function doUse(state: GameState, events: GameEvent[], name: string, replace = fa
     removeItem(p, name, 1);
 
     events.push({ t: 'sys', text: '你服下' + name + '，药力直沉丹田。', ...at, journalOnly: true });
+    advancePlayerEventMonths(p, state.world.day, 3);
+    const lifeNote = lifespanBreakthroughNote(beforeAge, p, state.world.day);
     events.push({ t: 'epic', text: storyEnabled ? pillScene(p) + '\n\n' + foundationEntryText(p) : '丹药生效，境界提升至炼气一层。', ...at, memo: true, chapterScene: true });
     events.push({
-      t: 'good', text: realmGainText(before, p), ...at, memo: true   /* ★ T-176：说出长了多少 */
+      t: 'good', text: realmGainText(before, p) + (lifeNote ? '；' + lifeNote : ''), ...at, memo: true   /* ★ T-176：说出长了多少 */
     });
     /*
      * ★ T-089（F-1）的可见性口径在这里同样成立：**破境是公共可见的高信号行为** ——

@@ -40,7 +40,10 @@ const HARD_REDLINE_LABELS: Record<string, string> = {
   status_add: '涉及持久状态变动，须本人确认',
   hp_damage: '涉及气血损耗，须本人确认',
   mp_cost: '涉及灵力消耗，须本人确认',
-  item_roll: '涉及随机/稀缺物品，须本人确认'
+  item_roll: '涉及随机/稀缺物品，须本人确认',
+  lifespan_cost: '涉及折损寿元，须本人确认',
+  lifespan_gain: '涉及寿元机缘，须本人确认',
+  world_shift: '涉及牵动当地世局变动，须本人确认'
 };
 const FORBIDDEN_INTENTS = new Set(['threaten', 'risk', 'help', 'bargain', 'trade']);
 
@@ -82,8 +85,8 @@ export function evaluateAutoChoice(
       blockText: firstHardReason?.text ?? '未开启低风险自动授权，等待本人拍板。'
     };
   }
-  // 红线硬拦截：只要提案本身是战斗/交情/开链/伤耗类重大事件，哪怕另一项有退避也不替玩家逃走。
-  if (firstHardReason && ['trigger_battle', 'relation_delta', 'start_chain'].includes(firstHardReason.code.replace('_requires_confirm', ''))) {
+  // 红线硬拦截：只要提案本身是战斗/交情/开链/损寿/世局变动类重大事件，哪怕另一项有退避也不替玩家逃走。
+  if (firstHardReason && ['trigger_battle', 'relation_delta', 'start_chain', 'lifespan_cost', 'world_shift'].includes(firstHardReason.code.replace('_requires_confirm', ''))) {
     return { choiceId: null, blockReason: firstHardReason.code, blockText: firstHardReason.text };
   }
 

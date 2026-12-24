@@ -513,10 +513,61 @@ export interface FreeEncounterResultView {
   readonly loc: string;
 }
 
+/** 托管日常自主念头：只给裁剪后的合法候选与当下公开情境，不含敏感/全量状态。 */
+export interface HostDailyIntentView {
+  readonly kind: 'host_daily_intent';
+  readonly ruleText: string;
+  readonly loc: string;
+}
+
+/** 托管途中手记：只给最近数步已落库的真实事实列表，不含敏感/全量状态。 */
+export interface HostTravelNoteView {
+  readonly kind: 'host_travel_note';
+  readonly ruleText: string;
+  readonly loc: string;
+}
+
+/** 动态落户 NPC 人设深化：只给本次结缘/结怨的原型、姓名、地点与简短事实，不含敏感状态。 */
+export interface NpcPersonaSeedView {
+  readonly kind: 'npc_persona_seed';
+  readonly ruleText: string;
+  readonly loc: string;
+}
+
+/** 人物命格与历练词条执笔：只给脱敏的出身/境界/事件事实与规则定好的倾向，不含数值与密钥。 */
+export interface PlayerTraitForgeView {
+  readonly kind: 'player_trait_forge';
+  readonly ruleText: string;
+  readonly loc: string;
+}
+
+/** 小镇周期风貌与坊间流言执笔：只给公开小镇名、世界日档位与规则定好的时局种子，不含内部数值。 */
+export interface TownGazetteView {
+  readonly kind: 'town_gazette';
+  readonly ruleText: string;
+  readonly loc: string;
+}
+
+/** 核心宗门周期风波执笔：只给宗门名、当期风波类型与公开局势档位，不含敏感数据。 */
+export interface SectAffairGenView {
+  readonly kind: 'sect_affair_gen';
+  readonly ruleText: string;
+  readonly loc: string;
+}
+
+/** 江湖随机中小宗门/洞府执笔：只给流派、倾向、地貌锚点与规则参考，不含敏感数据。 */
+export interface DynamicSectForgeView {
+  readonly kind: 'dynamic_sect_forge';
+  readonly ruleText: string;
+  readonly loc: string;
+}
+
 export type AgentView =
   | LifeAiArcView | MentorGuidanceView | DialogueView | NarrativeView | CognitionView | ReplyView | AmbientChatView | QuestProposalView
   | SocialSceneView | FortuneTaleView | MemorySummaryView | SectFacilityVoiceView | SectDeedRetellVoiceView | SectTaskVoiceView | SectProactiveVoiceView | PlaytestAgentView | SectRumorReasonView | AuctionVoiceView
-  | AuctionBidDecisionView | ChatAdjudicationView | FreeEncounterView | FreeEncounterResultView;
+  | AuctionBidDecisionView | ChatAdjudicationView | FreeEncounterView | FreeEncounterResultView
+  | HostDailyIntentView | HostTravelNoteView | NpcPersonaSeedView | PlayerTraitForgeView | TownGazetteView
+  | SectAffairGenView | DynamicSectForgeView;
 
 /**
  * 还没有视图的 kind。它们的请求**造不出上下文**（拿不到符合契约的 view）。

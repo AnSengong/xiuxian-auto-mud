@@ -196,9 +196,10 @@ export const REQUIRED_TABLES: readonly string[] = [
   'auction_fairs','auction_fair_lots','auction_fair_consignments','auction_fair_proxies','auction_fair_sunk',
   'auction_fair_receipts','auction_fair_attendance','auction_fair_ledger','auction_fair_calls',
   'event_delivery',
-  /* 独立项目新增：奖励与待领、自由奇遇、世界引擎、稀缺资源竞争、羁绊台账 */
+  /* 独立项目新增：奖励与待领、自由奇遇、世界引擎、稀缺资源竞争、羁绊台账、人物命格词条、小镇风貌志、宗门风波与江湖小宗门 */
   'reward_receipts', 'pending_rewards', 'free_encounters', 'llm_world_state', 'player_chronicle',
-  'scarce_resources', 'scarce_claims', 'npc_bond_ledger'
+  'scarce_resources', 'scarce_claims', 'npc_bond_ledger', 'player_traits', 'town_gazettes',
+  'sect_affairs', 'dynamic_sects', 'dynamic_sect_relations'
 ];
 
 function assertRequiredTables(): void {
@@ -239,6 +240,7 @@ const REQUIRED_COLUMNS: Array<[string, string, string]> = [
   ['llm_world_state','aspiration',"ALTER TABLE llm_world_state ADD COLUMN aspiration TEXT NOT NULL DEFAULT 'wander'"],
   ['llm_world_state','seen_sources_json',"ALTER TABLE llm_world_state ADD COLUMN seen_sources_json TEXT NOT NULL DEFAULT '[]'"],
   ['player_chronicle','subject_id','ALTER TABLE player_chronicle ADD COLUMN subject_id TEXT'],
+  ['player_chronicle','player_age','ALTER TABLE player_chronicle ADD COLUMN player_age INTEGER'],
   ['llm_world_state','last_seen_tick','ALTER TABLE llm_world_state ADD COLUMN last_seen_tick INTEGER NOT NULL DEFAULT 0'],
   ['llm_world_state','last_seen_day','ALTER TABLE llm_world_state ADD COLUMN last_seen_day INTEGER NOT NULL DEFAULT 1'],
   ['llm_world_state','auto_policy_json','ALTER TABLE llm_world_state ADD COLUMN auto_policy_json TEXT'],

@@ -9,6 +9,22 @@ import {
 } from '../game/host-runner.ts';
 import { buildReturnSummary, acknowledgeReturnSummary } from '../game/return-summary.ts';
 import { listNpcBonds } from '../game/npc-bonds.ts';
+import {
+  dismissAcquiredTrait,
+  enrichTraitWithAi,
+  ensureInnateTraitSync,
+  playerTraitsViewOf
+} from '../game/player-traits-service.ts';
+import { enrichTownGazetteWithAi, townGazetteForLocation } from '../game/town-gazette-service.ts';
+import {
+  enrichDynamicSectWithAi,
+  enrichSectAffairWithAi,
+  listDynamicSectsForPlayer,
+  sectAffairForLocation,
+  visitDynamicSect,
+  type DynamicSectVisitAction
+} from '../game/dynamic-sects-service.ts';
+import { worldModulesSnapshot } from '../shared/world-modules.ts';
 
 function requirePlayer(req: FastifyRequest, reply: FastifyReply) {
   const p = currentPlayer(req);
@@ -89,5 +105,68 @@ export function registerHost(app: FastifyInstance): void {
   app.get('/host/bonds', async (req, reply) => {
     const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
     return { ok: true, bonds: listNpcBonds(p.id) };
+  });
+  app.get('/host/modules', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return { ok: true, ...worldModulesSnapshot() };
+  });
+  app.get('/host/traits', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return { ok: true, ...playerTraitsViewOf(p.id) };
+  });
+  app.post('/host/traits/forge', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const traitId = typeof bodyObj(req).traitId === 'string' ? String(bodyObj(req).traitId).trim() : '';
+    const innate = ensureInnateTraitSync(p.id);
+    const targetId = traitId || innate?.traitId || '';
+    if (!targetId) { reply.code(404); return { ok: false, error: 'trait_not_found' }; }
+    const res = await enrichTraitWithAi(p.id, targetId);
+    return { ...res, ...playerTraitsViewOf(p.id) };
+  });
+  app.post('/host/traits/dismiss', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const traitId = typeof bodyObj(req).traitId === 'string' ? String(bodyObj(req).traitId).trim() : '';
+    if (!traitId) { reply.code(400); return { ok: false, error: 'bad_trait_id' }; }
+    const res = dismissAcquiredTrait(p.id, traitId);
+    if (!res.ok) reply.code(400);
+    return { ...res, ...playerTraitsViewOf(p.id) };
+  });
+  app.get('/host/town-gazette', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return { ok: true, gazette: townGazetteForLocation(p.loc) };
+  });
+  app.post('/host/town-gazette/refresh', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const res = await enrichTownGazetteWithAi(p.loc);
+    return res;
+  });
+  app.get('/host/sect-affair', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return { ok: true, affair: sectAffairForLocation(p.loc) };
+  });
+  app.post('/host/sect-affair/refresh', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return await enrichSectAffairWithAi(p.loc);
+  });
+  app.get('/host/dynamic-sects', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return { ok: true, sects: listDynamicSectsForPlayer(p.id) };
+  });
+  app.post('/host/dynamic-sects/forge', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const sectId = typeof bodyObj(req).sectId === 'string' ? String(bodyObj(req).sectId).trim() : '';
+    if (!sectId) { reply.code(400); return { ok: false, error: 'bad_sect_id' }; }
+    return await enrichDynamicSectWithAi(sectId);
+  });
+  app.post('/host/dynamic-sects/visit', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const b = bodyObj(req);
+    const sectId = typeof b.sectId === 'string' ? b.sectId.trim() : '';
+    const actRaw = typeof b.action === 'string' ? b.action.trim() : 'visit';
+    const action: DynamicSectVisitAction = actRaw === 'exchange' || actRaw === 'challenge' ? actRaw : 'visit';
+    if (!sectId) { reply.code(400); return { ok: false, error: 'bad_sect_id' }; }
+    const res = visitDynamicSect(p.id, sectId, action);
+    if (!res.ok) reply.code(400);
+    return res;
   });
 }

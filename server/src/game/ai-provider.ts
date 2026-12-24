@@ -48,6 +48,7 @@ import {
 } from '../shared/config.ts';
 import { slotOfKind, slotModelOf } from './ai-slots.ts';
 import { normalizeChatEndpoint, isChatWireEndpoint, proxyAllowedFor } from './ai-proxy-policy.ts';
+import { activeWorldStyle } from '../domain/world-style-guards.ts';
 /*
  * ★ **T-099：AI 的 endpoint / key / model 可以在页面上改** —— 因此**不许**在模块级
  * 把 env 值固化成常量（那会让"改完不重启"变成空话，而且会静默地用旧端点发请求）。
@@ -191,7 +192,11 @@ function isChatWire(endpoint: string): boolean {
 }
 
 /** 输出必须是纯 JSON 的 kind（经各自 Validator 兑现，见 ai-gateway.ts 文件头） */
-const STRUCTURED_KINDS: ReadonlySet<string> = new Set(['cognition', 'quest_proposal', 'social_scene', 'playtest_agent', 'npc_life_ai_arc', 'free_encounter_proposal']);
+const STRUCTURED_KINDS: ReadonlySet<string> = new Set([
+  'cognition', 'quest_proposal', 'social_scene', 'playtest_agent', 'npc_life_ai_arc',
+  'free_encounter_proposal', 'host_daily_intent', 'npc_persona_seed', 'player_trait_forge',
+  'town_gazette', 'sect_affair_gen', 'dynamic_sect_forge'
+]);
 
 /** 独立项目：自由奇遇提案的严格 JSON 契约（Validator 在 game/free-encounter.ts）。 */
 const SYSTEM_FREE_ENCOUNTER =
@@ -210,22 +215,86 @@ const SYSTEM_FREE_ENCOUNTER =
   + '不得承诺获得未注册物品；不得提“系统/玩家/奖励/概率/必定成功/存档/读档/冷却/好感度/面板”；不得输出任何阿拉伯数字或中文数量词（dc 字段的整数除外）；超过 200 字会被程序拒收。';
 
 const SYSTEM_WORLD_PROPOSAL = [
-  '你是仙侠随机奇遇提案器。根据玩家所在地点、志向与可见前因创作尚待选择的场景，避开近期题材与标题。',
+  '你是仙侠随机奇遇提案器。根据玩家所在地点、志向（player.aspiration / aspiration_lens）与可见前因创作尚待选择的场景。',
+  '严禁复述 recent_event_titles 的旧题材、旧标题或旧意象；每次须贴合当下地点风物与志向，切入全新冲突或见闻。',
   '只输出 JSON，不得增键。形状为 {"schema_version":2,"title":"短标题","event_type":"social","tone":"warm","narrative":"白描","involved_location_id":"当前 player.loc","involved_npcs":[],"choices":[]}。',
-  'event_type、tone 取 allowed_event_types、allowed_tones。真实人物填 {"kind":"npc","id":"在场ID","role":"allowed_roles 中一项"}，临时人物填 {"kind":"archetype","archetype_id":"available_archetypes 中一项","role":"source"}，可选 name 只能取该原型的 name_candidates。合计最多四位。未提供的人名、物品、地点和前史不得编造。',
-  'choices 填两至四项，每项形如 {"id":"A","label":"循声探路","intent_tag":"observe","risk_level":"low","cost_hint":"可能惊动林中动静","check_req":null,"effects":[{"type":"retreat","magnitude":"small"}]}。',
+  'event_type、tone 取 allowed_event_types、allowed_tones。真实人物填 {"kind":"npc","id":"在场ID","role":"allowed_roles 中一项"}，临时人物填 {"kind":"archetype","archetype_id":"available_archetypes 中一项","role":"source","name":"2~4字古风姓名","persona_hint":"可选≤36字外貌或执念白描"}。新偶遇鼓励自拟 2~4 字古风姓名（name_candidates 仅作风格参考，勿与既有熟人重名）；延续 active_chain 若旧人已有名字须沿用旧名。合计最多四位。未列入 involved_npcs 的人名、物品、地点和前史不得写入正文。',
+  'choices 填两至四项，每项形如 {"id":"A","label":"短句","intent_tag":"observe","risk_level":"low","cost_hint":"代价提示","check_req":null,"effects":[{"type":"retreat","magnitude":"small"}]}。',
   'id 选 A 到 D 不重复。intent_tag 取 allowed_intents，风险 low/medium/high，每项一至三个不同的 allowed_effects 中的效果，幅度 small/medium/large。至少两种不同效果。check_req 为 null 或 {"attr":"allowed_check_attrs 中一项","dc":12}，难度整数 5 到 25。',
-  '仅三种效果必须加 target 字段。status_add 指向 allowed_status_ids，relation_delta 指向 involved_npcs 内真实人物的 id（threaten 为负），trigger_battle 指向 beasts_by_region 的键且只可搭配 mp_cost、hp_damage。retreat 只能单独出现。不得预结算战果。',
-  '仅含 start_chain 的选项另加 chain_next 对象，形如 {"chain_title":"药篓的来处","hint":"回镇寻访采药客","ttl_ticks":60}，标题最多三十字，提示最多四十字，期限三十至二百刻。官道采药客后续在镇中心或药铺，其余线索留在当地。clue_add 只记录线索。',
+  '仅四种效果必须加 target 字段（其余效果严禁写 target 字段）：status_add 指向 allowed_status_ids，relation_delta 指向 involved_npcs 内真实人物的 id（threaten 为负），trigger_battle 指向 beasts_by_region 的键且只可搭配 mp_cost、hp_damage，world_shift 仅在抉择确会牵动当地治安/商贸/黑风寨/山中异象时使用且 target 必须精确取自 allowed_world_shifts[].target（如 route_safety:up，严禁自造变量名或写具体数字）。含 retreat 的选项的 effects 数组必须且只能包含这 1 项 [{"type":"retreat","magnitude":"small"}]，严禁与任何其他效果同列。不得预结算战果。',
+  '仅含 start_chain 的选项另加 chain_next 对象（不含 start_chain 时严禁写 chain_next 字段），形如 {"chain_title":"<不超过30字的后续线标题>","hint":"<下一步追查去向>","ttl_ticks":60}，期限三十至二百刻。若有跨地点追查则指向相关地点，其余线索留在当地。clue_add 只记录线索。',
   '优先延续 active_chain 的已知事实，沿用旧人身份和称呼。未列出的旁人不知情。无可用旧人则从手中线索写起。不可让陌生人报恩。区分尝试成本和成功效果，给出不同代价。若不能 start_chain，本次必须收束。',
-  '标题不超过四十字，场景一百至二百二十字，按钮至多二十四字，代价至多四十字。白描克制，不用数字、资源数量、现代心理学、鸡汤排比、系统术语。不预判成败，不写事件ID。'
+  '兼顾双方骨龄、寿元阶段与 address_hint 拿捏称呼与岁月感（如年长者呼小友/后生、高境称前辈、凡人渐老）；仅在涉及禁术秘宝或岁月机缘的险峻抉择时适度使用 lifespan_cost 或 lifespan_gain（均不得写具体年数）。',
+  '标题不超过四十字，场景白描 100 至 200 字（切勿超过 220 字），按钮至多二十四字，代价至多四十字。白描克制，不用数字、资源数量、现代心理学、鸡汤排比、系统术语。不预判成败，不写事件ID。'
 ].join('\n');
 
-const SYSTEM_FREE_ENCOUNTER_RESULT =
-  '你是仙侠文字 MUD 的结果演绎器。用户给出的【已结算事实】由程序先落库，是唯一事实来源。'
-  + '请把它写成 1~2 句简洁中文叙述（不超过 80 字），只更换措辞与景物，不增删事实。'
-  + '禁止现代心理学术语、鸡汤排比、网络流行语与系统术语；不得使用原事实没有的获得/拾取/斩杀/陨落/突破等强动作；'
-  + '不得新增任何数字（含中文数量词）、人物、地点、物品、属性、奖励或承诺；不得改变境界、气血、物品归属；只说已结算的内容。只输出叙述正文。';
+/** 动态按当前生效题材风格档案（默认仙侠古风，可通过 WORLD_STYLE_PROFILE 切换）构造全部随机世界与日常叙述提示词。 */
+function buildStyledWorldPrompt(
+  kind:
+    | 'free_encounter_result'
+    | 'host_daily_intent'
+    | 'host_travel_note'
+    | 'npc_persona_seed'
+    | 'player_trait_forge'
+    | 'town_gazette'
+    | 'sect_affair_gen'
+    | 'dynamic_sect_forge'
+): string {
+  const v = activeWorldStyle().voice;
+  if (kind === 'free_encounter_result') {
+    return `你是${v.genreLabel}的结果演绎器。用户给出的【已结算事实】由程序先落库，是唯一事实来源。`
+      + `请把它写成 1~2 句简洁中文叙述（不超过 80 字，文风：${v.proseTone}），只更换措辞与景物，不增删事实。`
+      + '不得使用原事实没有的获得/拾取/斩杀/陨落/突破等强动作；'
+      + '若原事实出现阿拉伯数字（如 15、4），请原样保留该数字或略去具体点数，切勿改写成中文数词（如“十五”“数点”“四分”）；'
+      + '不得新增任何数字、人物、地点、物品、属性、奖励或承诺；不得改变境界、气血、物品归属；只说已结算的内容。只输出叙述正文。';
+  }
+  if (kind === 'host_daily_intent') {
+    return `你是${v.genreLabel}角色的日常起心动念器。根据用户给出的角色性情、志向、当下地点、在场人物、公开风声与最近行迹，`
+      + '从 candidates 列表中选出最契合角色此刻心境的 1 项日常行动，并写一句简短的起心动念。'
+      + '只输出一个 JSON 对象，不得包含解释、Markdown 或代码块标记：{"choice":"候选id如C1","thought":"10~32字中文起心动念"}。'
+      + `文风：${v.proseTone}。硬约束：choice 必须严格取自 candidates[].id；thought 只表达“打算做什么、为何起意”，绝不可声称行动已完成或已经获得物品/修为/灵石/突破/战斗结果；`
+      + '禁止出现阿拉伯数字、中文资源数量词、不在快照中的人名/地名/物品名、现代心理学术语或“系统/玩家/托管/面板/概率/冷却”等词。';
+  }
+  if (kind === 'host_travel_note') {
+    return `你是${v.genreLabel}的行旅手记润色器。用户给你角色最近几步已经真实落库的日常规则事实（facts）、所在地点与志向。`
+      + `请把这几步串成 1~2 句凝练的行旅小记（30~80 字，文风：${v.proseTone}），带出时辰风物与心境流转，用第二人称「你」。`
+      + '硬约束：只写 facts 里真实出现过的地点、人物与动作；不得新增任何数字、中文资源数量词、未出现的物品/人物/地点；'
+      + '不得使用 facts 中没有的获得/拾取/斩杀/陨落/突破/拜入/赠送等强动作；不要引号、不要标题、不要换行。只输出小记正文。';
+  }
+  if (kind === 'npc_persona_seed') {
+    return `你是${v.genreLabel}的江湖人物档案执笔器。用户提供一位刚刚在奇遇中与玩家结缘或结怨、准备长驻世间的动态人物（姓名、身份、境界、年岁、落脚地、性格底色与初识缘由）。`
+      + `请为其拟定一份简短的冻结人设档案，文风遵循：${v.proseTone}，供日后对话、重逢与书信沿用。`
+      + '只输出一个 JSON 对象本身，不得包含解释、Markdown 或代码块标记，严格只有以下四键：'
+      + '{"appearance":"6~36字外貌白描","speechStyle":"4~26字说话口吻与习惯","backstory":"10~56字来历与前尘","obsession":"6~36字当下所求或执念"}。'
+      + `硬约束：${v.guardPromptRule}；不得声称已赠予玩家物品、已收徒、已斩杀某人或已突破境界；一切须贴合给定的身份与境界。`;
+  }
+  if (kind === 'player_trait_forge') {
+    return `你是${v.genreLabel}的人物命格与历练烙印执笔器。用户提供角色的基本身世、境界、触发契机与规则定好的性情倾向。`
+      + `请为其拟定一条符合「${v.proseTone}」风格的词条文案，记录这段命格或历练烙印，并留下一句可供日后奇遇呼应的前尘伏笔。`
+      + '只输出一个 JSON 对象本身，不得包含解释、Markdown 或代码块标记，严格只有以下三键：'
+      + `{"name":"2~6字${v.nameStyle}词条名，不要标点或书名号","summary":"12~56字白描来历批注","foreshadow":"8~42字前尘或后续伏笔"}。`
+      + `硬约束：${v.guardPromptRule}；不得宣称已获得物品、灵石、功法或必胜承诺；只写心性、经历与伏笔。`;
+  }
+  if (kind === 'town_gazette') {
+    return `你是${v.genreLabel}的地方风物志与茶馆风声执笔器。用户提供一座小镇的底色风貌、当前公开世道档位与规则定好的当期时局主题。`
+      + `请为该镇这一周期拟写一段具象、有烟火气的街景速写和两条茶馆街坊流言（文风：${v.proseTone}）。`
+      + '只输出一个 JSON 对象本身，不得包含解释、Markdown 或代码块标记，严格只有以下三键：'
+      + '{"title":"4~16字当期风貌短题","sketch":"30~90字小镇当下街景白描","rumors":["12~42字坊间流言一","12~42字坊间流言二"]}。'
+      + `硬约束：${v.guardPromptRule}，不得写未发生的屠镇/灭门/毁灭大灾；流言只写街坊议论的气候、商旅、草木、过客与隐约风声，不捏造具体未出场人物姓名。`;
+  }
+  if (kind === 'sect_affair_gen') {
+    return `你是${v.genreLabel}的宗门近况与门内风波执笔器。用户提供宗门名称、规则定好的当期风波类型与公开世道档位。`
+      + `请拟写一份贴合门派日常的宗门通告白描与两条同门私下议论（文风：${v.proseTone}）。`
+      + '只输出一个 JSON 对象本身，不得包含解释、Markdown 或代码块标记，严格只有以下三键：'
+      + '{"title":"4~18字风波标题","notice":"28~92字宗门近况或告示白描","rumors":["12~44字同门议论一","12~44字同门议论二"]}。'
+      + `硬约束：${v.guardPromptRule}，不得写灭门/屠宗/毁灭大灾，不得宣称已发奖励或突破成功。`;
+  }
+  return `你是${v.genreLabel}的江湖隐世小宗门与洞府档案执笔器。用户提供一处随机小宗门的流派、倾向、所在边地地貌与参考风貌。`
+    + `请为其拟定独一无二的${v.nameStyle}名号、宗风祖训、山门地貌白描、门主姓名与招牌秘传名称（文风：${v.proseTone}）。`
+    + '只输出一个 JSON 对象本身，不得包含解释、Markdown 或代码块标记，严格只有以下五键：'
+    + `{"name":"3~7字${v.nameStyle}宗门/洞府名","creed":"8~34字宗风祖训","intro":"28~92字山门地貌与气象白描","leaderName":"2~4字${v.nameStyle}门主姓名","signatureArt":"3~8字${v.nameStyle}秘传名"}。`
+    + `硬约束：严禁与青云宗、苍灵剑宗、丹霞谷及已知城镇 NPC 重名；${v.guardPromptRule}，不得宣称已赠予功法或灵石。`;
+}
 
 const SYSTEM_TEXT =
   '你是仙侠文字 MUD 的叙述层。把用户给出的规则文本润色成简短的中文叙述：'
@@ -500,7 +569,11 @@ function systemFor(kind: string): string {
   if (kind === 'npc_fortune_tale') return SYSTEM_FORTUNE;
   if (kind === 'memory_summary') return SYSTEM_SUMMARY;
   if (kind === 'free_encounter_proposal') return SYSTEM_FREE_ENCOUNTER;
-  if (kind === 'free_encounter_result') return SYSTEM_FREE_ENCOUNTER_RESULT;
+  if (kind === 'free_encounter_result' || kind === 'host_daily_intent' || kind === 'host_travel_note'
+    || kind === 'npc_persona_seed' || kind === 'player_trait_forge' || kind === 'town_gazette'
+    || kind === 'sect_affair_gen' || kind === 'dynamic_sect_forge') {
+    return buildStyledWorldPrompt(kind);
+  }
   return STRUCTURED_KINDS.has(kind) ? SYSTEM_JSON : SYSTEM_TEXT;
 }
 

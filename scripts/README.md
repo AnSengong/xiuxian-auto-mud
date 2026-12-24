@@ -20,7 +20,9 @@
 | `verify-aspiration-lens.ts` | `npm run verify:aspiration` | 志向差异化解法：7 种志向专属 `ASP` 选项、剑修/丹修同卡不同解、透明检定加值、切换志向不改写旧经历 | 末尾 `ASPIRATION_REPORT PASSED 10/10` | 使用独立临时库与本地 mock，零网络 |
 | `verify-host-policy.ts` | `npm run verify:policy` | 托管低风险授权边界：默认全关、红线（战斗/交情/事件链/消耗/检定/唯一战利品）永不放行、满包暂停与持久化 | 末尾 `HOST_POLICY_REPORT PASSED 9/9` | 使用独立临时库与本地 mock，零网络 |
 | `verify-npc-bonds.ts` | `npm run verify:bonds` | 故人深化与宿敌成长：单步限幅、幂等、挚友/宿敌隔离、NPC 真实位置同步、奇遇事务原子回滚与重载一致 | 末尾 `BONDS_REPORT PASSED 10/10` | 使用独立临时库与本地 mock，零网络 |
-| （汇总命令） | `npm run verify:features` | 串行执行以上 6 个功能专项脚本 | 全部 72 项通过 | 适合提交前快速回归新玩法模块 |
+| `verify-age-lifespan.ts` | `npm run verify:age` | 骨龄与寿元体系：混合流逝（世界日 + 闭关/破境）、境界增寿、延寿丹上限、奇遇损寿红线、NPC 年岁与称呼、传记纪年、AI 上下文与持久化 | 末尾 `ALL PASS: 22/22` | 使用独立临时库与本地 mock，零网络 |
+| `verify-host-daily-ai.ts` | `npm run verify:daily` | 托管日常自主念头与途中手记：安全候选池、夜不扰眠、规则加权随机、fast 槽位、防幻觉校验与 `dailyAi` 开关 | 末尾 `HOST_DAILY_AI_PASS 33/33` | 使用独立临时库与本地 mock，零网络 |
+| （汇总命令） | `npm run verify:features` | 串行执行以上 8 个功能专项脚本 | 全部 127 项通过 | 适合提交前快速回归新玩法模块 |
 | `live-smoke.ts` | `npm run smoke` | 真模型冒烟：三槽位调用、提案/润色、超时故障回退、物理调用上限与脱敏检查 | 默认零网络通过；加 `--run` 才发真实请求并写 `docs/live-smoke-report.json`（已 git 忽略） | `--run` 要求本机 `.env` 中 `AI_ENABLED=1` 且 `AI_API_KEY` 非空；报告不含 Key/Bearer |
 
 ## 直接运行（示例）

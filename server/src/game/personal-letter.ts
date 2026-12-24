@@ -4,8 +4,10 @@ import { appendEventsWithIds } from '../db/repositories/event-repo.ts';
 import { maySendLetter, progressOf, rememberEntry } from '../db/repositories/llm-world-state-repo.ts';
 import { knowsNpc } from '../domain/acquaintance.ts';
 import { npcDefOf } from '../domain/npc-registry.ts';
+import { dossierOf } from '../domain/npc-identity.ts';
 import { relationOf } from '../domain/relations.ts';
 import { isNpcAliveAt } from '../domain/personality.ts';
+import { honorificGuidanceOf, npcAgeProfileOf, playerAgeViewOf } from '../domain/age-lifespan.ts';
 import { recordBondLedgerInTx } from './npc-bonds.ts';
 import type { GameEvent, Player, WorldState } from '../domain/types.ts';
 
@@ -26,11 +28,29 @@ export function deliverLetter(p: Player, w: WorldState): void {
       outlaw:'你向来胆大，遇事也留条退路。'
     };
     const title = npc.name + '的来信';
-    const body = '见字如晤。\n上回与你说话，临别时忘了嘱咐一句。' + words[progress.aspiration] +
+    const pAge = playerAgeViewOf(p, w.day);
+    const nAge = npcAgeProfileOf(w, sender, npc.realm);
+    const honor = honorificGuidanceOf({
+      npcAge: nAge.ageYears,
+      npcRealm: npc.realm,
+      playerAge: pAge.ageYears,
+      playerRealm: p.realm,
+      playerGender: p.flags.demographics?.gender
+    });
+    const ageLine = !nAge.isCultivator && (nAge.lifeStage === 'elder' || nAge.lifeStage === 'twilight')
+      ? `我这把年纪，经不起折腾，倒盼着${honor.npcCallsPlayer}顺遂安康。`
+      : pAge.worldYearsElapsed >= 1
+        ? `转眼又过数载光阴，不知${honor.npcCallsPlayer}近来可还安好。`
+        : '';
+    const dossier = dossierOf(w, sender);
+    const obsessionLine = dossier?.obsession ? `近来我仍惦记着${dossier.obsession}，倒也算有个奔头。` : '';
+    const body = `${honor.npcCallsPlayer}见字如晤。\n上回与你说话，临别时忘了嘱咐一句。` + words[progress.aspiration] +
+      (obsessionLine ? '\n' + obsessionLine : '') +
+      (ageLine ? '\n' + ageLine : '') +
       '\n下次若路过，进来坐坐。\n\n' + npc.name;
     const factId = appendEventsWithIds(w,[{t:'sys',actor:p.id,loc:p.loc,audience:'self',memo:true,
       text:'你收到一封旧识寄来的信，落款是' + npc.name + '。'}]).ids[0]!;
-    rememberEntry(p.id,{id:'mail_'+randomUUID(),day:w.day,tick:w.tick,title,body,sender,factId});
+    rememberEntry(p.id,{id:'mail_'+randomUUID(),day:w.day,tick:w.tick,title,body,sender,factId,playerAge:pAge.ageYears});
     break;
   }
 }
@@ -56,7 +76,7 @@ export function recordReunion(p:Player,w:WorldState,id:string,event:GameEvent,fa
     .get(p.id,event.causeEventId!);
   if(!row || !factId) throw Error('missing_reunion_evidence');
   rememberEntry(p.id,{id:'reunion_'+row.entry_id,tick:w.tick,day:w.day,title:'重逢 · '+npcDefOf(w,id)!.name,
-    body:event.text,eventType:'reunion',subjectId:id,factId});
+    body:event.text,eventType:'reunion',subjectId:id,factId,playerAge:playerAgeViewOf(p,w.day).ageYears});
   const score=relationOf(w.npc[id]!,p.id).score;
   recordBondLedgerInTx(w,{playerId:p.id,npcId:id,eventKind:'reunion',delta:0,scoreBefore:score,scoreAfter:score,
     reason:'拆信后重逢',factEventId:factId,idempotencyKey:'bond_reunion_'+row.entry_id});

@@ -1092,6 +1092,7 @@ CREATE TABLE IF NOT EXISTS player_chronicle (
   fact_id INTEGER NOT NULL,
   sender_id TEXT,
   subject_id TEXT,
+  player_age INTEGER,
   opened INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY(player_id,entry_id),
   UNIQUE(player_id, sender_id, day)
@@ -1159,5 +1160,86 @@ CREATE TABLE IF NOT EXISTS npc_bond_ledger (
   idempotency_key TEXT UNIQUE
 );
 CREATE INDEX IF NOT EXISTS idx_npc_bond_player_npc ON npc_bond_ledger(player_id, npc_id, tick DESC);
+
+-- ============ 独立项目：人物命格与成长词条（先天伏笔 + 后天历练烙印） ============
+CREATE TABLE IF NOT EXISTS player_traits (
+  player_id       TEXT NOT NULL,
+  trait_id        TEXT NOT NULL,
+  kind            TEXT NOT NULL CHECK(kind IN ('innate','breakthrough','bond','ordeal')),
+  name            TEXT NOT NULL,
+  summary         TEXT NOT NULL,
+  foreshadow      TEXT NOT NULL DEFAULT '',
+  mods_json       TEXT NOT NULL CHECK(json_valid(mods_json)),
+  source          TEXT NOT NULL CHECK(source IN ('rule','ai')),
+  fact_event_id   INTEGER NOT NULL DEFAULT 0,
+  idempotency_key TEXT UNIQUE,
+  created_tick    INTEGER NOT NULL,
+  created_day     INTEGER NOT NULL,
+  active          INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (player_id, trait_id)
+);
+CREATE INDEX IF NOT EXISTS idx_player_traits_active ON player_traits(player_id, active, created_tick DESC);
+
+-- ============ 独立项目：小镇随机风貌与时局（每 3 世界日一周期，全服共享防重复刷 Token） ============
+CREATE TABLE IF NOT EXISTS town_gazettes (
+  town_id      TEXT NOT NULL,
+  cycle        INTEGER NOT NULL,
+  seed_kind    TEXT NOT NULL,
+  title        TEXT NOT NULL,
+  sketch       TEXT NOT NULL,
+  rumors_json  TEXT NOT NULL CHECK(json_valid(rumors_json)),
+  mods_json    TEXT NOT NULL CHECK(json_valid(mods_json)),
+  source       TEXT NOT NULL CHECK(source IN ('rule','ai')),
+  created_day  INTEGER NOT NULL,
+  created_tick INTEGER NOT NULL,
+  PRIMARY KEY (town_id, cycle)
+);
+CREATE INDEX IF NOT EXISTS idx_town_gazettes_latest ON town_gazettes(town_id, cycle DESC);
+
+-- ============ 独立项目：核心宗门动态风波（每 4 世界日一周期，全服共享） ============
+CREATE TABLE IF NOT EXISTS sect_affairs (
+  sect_id      TEXT NOT NULL,
+  cycle        INTEGER NOT NULL,
+  affair_kind  TEXT NOT NULL,
+  title        TEXT NOT NULL,
+  notice       TEXT NOT NULL,
+  rumors_json  TEXT NOT NULL CHECK(json_valid(rumors_json)),
+  mods_json    TEXT NOT NULL CHECK(json_valid(mods_json)),
+  source       TEXT NOT NULL CHECK(source IN ('rule','ai')),
+  created_day  INTEGER NOT NULL,
+  created_tick INTEGER NOT NULL,
+  PRIMARY KEY (sect_id, cycle)
+);
+CREATE INDEX IF NOT EXISTS idx_sect_affairs_latest ON sect_affairs(sect_id, cycle DESC);
+
+-- ============ 独立项目：江湖随机中小宗门与洞府势力（每世界最多 4 座，持久化冻结） ============
+CREATE TABLE IF NOT EXISTS dynamic_sects (
+  sect_id        TEXT PRIMARY KEY,
+  slot_index     INTEGER NOT NULL UNIQUE,
+  anchor_loc     TEXT NOT NULL UNIQUE,
+  school_style   TEXT NOT NULL CHECK(school_style IN ('sword','alchemy','talisman','array','body')),
+  alignment      TEXT NOT NULL CHECK(alignment IN ('righteous','secluded','unorthodox')),
+  min_realm      INTEGER NOT NULL DEFAULT 0,
+  name           TEXT NOT NULL,
+  creed          TEXT NOT NULL,
+  intro          TEXT NOT NULL,
+  leader_name    TEXT NOT NULL,
+  leader_title   TEXT NOT NULL,
+  signature_art  TEXT NOT NULL,
+  specialty_json TEXT NOT NULL CHECK(json_valid(specialty_json)),
+  source         TEXT NOT NULL CHECK(source IN ('rule','ai')),
+  created_tick   INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS dynamic_sect_relations (
+  player_id      TEXT NOT NULL,
+  sect_id        TEXT NOT NULL,
+  standing       INTEGER NOT NULL DEFAULT 0,
+  visits         INTEGER NOT NULL DEFAULT 0,
+  last_visit_day INTEGER NOT NULL DEFAULT 0,
+  last_fact_id   INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (player_id, sect_id)
+);
+CREATE INDEX IF NOT EXISTS idx_dyn_sect_rel_player ON dynamic_sect_relations(player_id);
 
 

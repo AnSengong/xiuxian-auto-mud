@@ -49,10 +49,11 @@
 | `server/src/routes/extensions.ts` | 待领奖励、自由奇遇、稀缺资源、AI 状态/配置接口 | 绝不下发任何 API Key 明文 |
 | `server/src/routes/auth.ts` / `health.ts` | 游客/注册/登录/角色命名；健康检查 | — |
 | `server/src/game/runtime.ts` | 世界状态入口 `world()`、`bootstrap()`、`evolveWorldOnce()`、`runAction()`、时钟/闲置接线 | **超大文件（抽取遗留）**：新功能不要继续往里堆，优先拆到独立模块后从 runtime 调用 |
-| `server/src/game/host-runner.ts` + `domain/host-policy.ts` | 前台托管调度器与低风险授权边界（默认全关，红线永不放行） | 修改前先看 `verify-all.ts` 托管段与 `npm run verify:policy` |
+| `server/src/game/host-runner.ts` + `game/host-daily-ai.ts` + `domain/host-policy.ts` | 前台托管调度器、日常「规则+大模型」自主念头与途中手记、以及低风险授权边界（默认全关，红线永不放行） | 修改前先看 `verify-all.ts` 托管段、`npm run verify:policy` 与 `npm run verify:daily` |
 | `server/src/game/return-summary.ts` | 离线 / 久别回归摘要（纯规则、零 LLM、停走不补造年月、严守投递可见范围） | 专测 `npm run verify:summary` |
 | `server/src/game/npc-bonds.ts` | 故人深化与宿敌成长：沿用 `world_npcs.relation`，台账 `npc_bond_ledger` 绑定真实 `fact_event_id`，跨档写入修仙纪 | 专测 `npm run verify:bonds` |
 | `server/src/domain/aspiration-lens.ts` | 志向差异化解法：7 种志向门径与 V2 奇遇 `ASP` 专属解法、透明检定加值 | 专测 `npm run verify:aspiration` |
+| `server/src/domain/age-lifespan.ts` | 骨龄与寿元体系：混合流逝（世界日 + 闭关/破境）、境界寿元与先天微调、延寿丹上限、NPC 确定性年岁与称呼指引 | 专测 `npm run verify:age` |
 | `server/src/game/ai-gateway.ts` + `ai-provider.ts` + `ai-router.ts` / `ai-budget.ts` / `ai-slots.ts` / `ai-proxy-policy.ts` | AI 唯一入口：用途校验、三槽位路由、代理策略、预算、单次故障切换、URL/日志脱敏 | Key 只允许在服务端；不要绕过网关直接发请求 |
 | `server/src/game/free-encounter.ts` + `world-event-options.ts` + `world-event-settlement.ts` + `world-inquiry.ts` + `personal-letter.ts` + `llm-world-engine.ts` | 随机奇遇与「活世界」扩展：V2 多效果提案、8 类临时原型 NPC、最多 3 步事件链、5 类公开/在场机会、药铺打听、故人来信与重逢 | 失败必须能回退到固定 21 条奇遇池；改动后跑 `npm run verify:world` |
 | `server/src/game/reward-service.ts` | 幂等发奖、背包满转待领、唯一道具实例与来源履历 | 禁止绕过它直接改玩家数值/物品 |
@@ -93,6 +94,24 @@ web main.ts → POST /api/action → routes/game.ts
 - 观测与预算记账落在 SQLite（`ai_usage` 等）；页面「模型与预算」弹窗保存的配置在 `world_meta.ai:config`（`data/xiuxian.db`，已 git 忽略）。
 - 页面提交的 Key 只写不读，前端永远拿不到明文。
 
+#### 多模型接入、Thinking（思考模型）策略与超时表
+
+本系统面向标准 OpenAI Chat Completions 兼容协议，业务层零厂商名耦合，可自由混用 DeepSeek / OpenAI / Gemini / Claude / Qwen / 本地 Ollama 等模型（按三槽位可分别配置不同端点与 API Key）：
+
+| 链路 / 槽位 | 典型 `AI_KINDS` | 思考模式（Thinking） | 超时阈值（毫秒） | 超时 / 失败策略 |
+| --- | --- | --- | --- | --- |
+| **`fast`（轻量结构化与日常）** | `host_daily_intent`、`host_travel_note` | 关思考（发 `AI_REASONING_OFF`，默认 `reasoning_effort=none`） | `HOST_DAILY_AI_TIMEOUT_MS`（默认 **4000ms**） | 超时不重试，直接回落规则加权 / 跳过手记 |
+| **`fast`（四阶段世界深化）** | `npc_persona_seed`、`player_trait_forge`、`town_gazette`、`sect_affair_gen`、`dynamic_sect_forge` | 关思考（`reasoning='off'`） | `clamp(AI_TIMEOUT_MS, 5000..8000)`（默认 **8000ms**） | 超时不重试，保留规则兜底档案/词条/镇志/风波 |
+| **`judge`（随机奇遇提案）** | `free_encounter_proposal` | 关思考（`reasoning='off'`） | `clamp(AI_TIMEOUT_MS, 10000..12000)`（默认 **10000ms**） | 主模型超时/非 JSON 触发单次 `AI_FALLBACK_MODEL`，仍失败回退 21 条固定池 |
+| **`narrative`（结果演绎 / 自由对话）** | `free_encounter_result`、`npc_reply`、`npc_ambient_chat` | 关思考（`reasoning='off'`） | 结果演绎 **8000~10000ms**；对话 `AI_DIALOGUE_TIMEOUT_MS`（默认 **6000ms**）；闲聊 **4000ms** | 保留已落库规则事实或规则台词原文 |
+| **`judge`（核心 NPC 认知）** | `cognition` | **允许开启思考**（不附加关思考字段） | `AI_TIMEOUT_MS`（默认 **8000ms**，思考模型可适当调大） | 不产出 Intent，NPC 照常走规则 tick |
+
+**多模型与 Thinking 实操建议**：
+- **关闭思考字段可配**：`AI_REASONING_OFF` 默认 `reasoning_effort=none`；若新接入的模型网关使用不同关思考参数（例如 `enable_thinking=false`），直接在 `.env` 改此变量即可，无需改源码。
+- **无法完全关思考的模型**：若某些思考模型拒绝 `none` 仅接受最低档思考，可把精确模型名填入 `AI_REASONING_LOW_MODELS`（逗号分隔），网关会自动改发 `reasoning_effort=low`（不适用于严格禁思考的 `npc_chat_adjudication`）。
+- **槽位分离防超时**：若使用较慢的深度思考模型，建议仅配在 `AI_SLOT_JUDGE_MODEL` 或 `AI_SLOT_NARRATIVE_MODEL` 并把 `AI_TIMEOUT_MS` 适当放宽至 `12000~20000`；`AI_SLOT_FAST_MODEL` 保持使用响应 1~3 秒的非思考快模型，避免日常念头与四阶段深化触碰 4s/8s 超时红线。
+- **并发与故障切换**：后台类请求共享单槽并发保护（防止后台润色挤占前台对话），超限时返回 `gateway_busy` 并安全回落规则；配置 `AI_FALLBACK_MODEL` 可在主模型超时/5xx/非法 JSON 时自动切备用模型重试一次。
+
 ### 4.3 世界时钟与活世界
 
 ```
@@ -120,7 +139,7 @@ POST /api/scarce-resources/resolve    显式裁定（到期也会由 resolveDueS
 | --- | --- |
 | 新动作/改动作效果 | `domain/types.ts`（Action）、`domain/actions.ts`、`domain/actions/<动作>.ts`、`routes/game.ts`、`verify-all.ts` 对应断言 |
 | 改数值/物品/功法/文案数据 | `server/src/domain/data/`（见该目录 README）、`domain/world-data.ts`；改完跑 `npm run check` + `npm run verify` |
-| 改 AI 提示词/校验/防幻觉 | `game/free-encounter.ts`、`game/ai-gateway.ts`、`game/ai-provider.ts`、`shared/text-scrub.ts`、`docs/architecture-and-anti-hallucination.md` |
+| 改 AI 提示词/校验/防幻觉 | `domain/world-style-guards.ts`（题材风格与共用闸门）、`shared/world-modules.ts`（模块注册表与独立开关）、`docs/WORLD_MODULAR_GUIDE.md`（模块化接入与调整手册）、`game/free-encounter.ts`、`game/ai-gateway.ts`、`game/ai-provider.ts`、`shared/text-scrub.ts`、`docs/architecture-and-anti-hallucination.md` |
 | 改托管策略/授权边界 | `game/host-runner.ts`、`domain/host-policy.ts`、`game/llm-world-engine.ts`、`scripts/verify-host-policy.ts` |
 | 改世界引擎/志向解法 | `game/llm-world-engine.ts`、`domain/aspiration-lens.ts`、`world-event-*.ts`、`world-inquiry.ts`、`personal-letter.ts`、`domain/data/event-archetypes.ts`、`scripts/verify-world-*.ts` |
 | 改传记/久别摘要/羁绊 | `db/repositories/llm-world-state-repo.ts`、`game/return-summary.ts`、`game/npc-bonds.ts`、`routes/host.ts` |
@@ -150,7 +169,15 @@ POST /api/scarce-resources/resolve    显式裁定（到期也会由 resolveDueS
 | `npm run verify:aspiration` | `scripts/verify-aspiration-lens.ts` | 志向差异化解法：7 志向 `ASP` 选项、检定加值与切换保留旧经历 |
 | `npm run verify:policy` | `scripts/verify-host-policy.ts` | 托管低风险授权边界：默认全关与全部硬红线拦截 |
 | `npm run verify:bonds` | `scripts/verify-npc-bonds.ts` | 故人深化与宿敌成长：限幅、幂等、行程同步与事务回滚 |
-| `npm run verify:features` | 串行执行以上 6 个专项 | 一键回归全部新增玩法专项（72 项） |
+| `npm run verify:age` | `scripts/verify-age-lifespan.ts` | 骨龄与寿元体系：混合流速、境界增寿、延寿丹上限、奇遇损寿红线、NPC 年岁与传记纪年 |
+| `npm run verify:daily` | `scripts/verify-host-daily-ai.ts` | 托管日常自主念头与途中手记：安全候选池、夜不扰眠、规则加权随机、fast 槽位路由与防幻觉拦截 |
+| `npm run verify:living` | `scripts/verify-npc-living-world.ts` | 活世界 NPC 三合一：默认活世界开关、随机生活引擎、奇遇人物落户与夜半敲门 |
+| `npm run verify:npc` | `scripts/verify-dynamic-npc.ts` | 阶段一 · 动态 NPC 扩展：开放古风命名、`persona_hint`、`npc_persona_seed` 冻结档案与对话/来信/再遇反哺 |
+| `npm run verify:traits` | `scripts/verify-player-traits.ts` | 阶段二 · 人物命格与成长词条：1 先天 + 4 后天上限、数值硬钳制、`player_trait_forge` 与检定/托管/奇遇反哺 |
+| `npm run verify:town` | `scripts/verify-town-gazette.ts` | 阶段三 · 小镇随机风貌与时局：3 日周期全服共享、世界变量加权、`town_gazette` 采风与对话/奇遇/结算反哺 |
+| `npm run verify:sects` | `scripts/verify-dynamic-sects.ts` | 阶段四 · 宗门随机化：4 日周期核心宗门风波、江湖随机小宗门冻结档案与拜山论道立场闭环 |
+| `npm run verify:features` | 串行执行以上 13 个专项 | 一键回归全部新增玩法专项 |
+| `npm run demo:world` / `demo:world:live` | `scripts/demo-random-world.ts` | 四阶段端到端六幕演练（默认零 Token 拟真模拟；`--live` 接入 `.env` 真实模型） |
 | `npm run smoke` | `scripts/live-smoke.ts` | 真模型冒烟（默认零网络，`-- --run` 才发真实请求） |
 
 ## 8. 开发纪律（改代码前必看）

@@ -1,24 +1,32 @@
-import { LLM_WORLD_ENGINE_ENABLED as engine } from '../shared/config.ts';
-import { legacyFallback, slotDue, spendSlot, tickEventGauge, worldEventStatus, otherBreakpoint, setAspiration } from './llm-world-engine.ts';
+import { HOST_DAILY_AI_ENABLED, LLM_WORLD_ENGINE_ENABLED as engine } from '../shared/config.ts';
+import { legacyFallback, MANUAL_TRIGGER_ACTIONS, slotDue, spendSlot, tickEventGauge, worldEventStatus, otherBreakpoint, setAspiration } from './llm-world-engine.ts';
+import {
+  buildDailyCandidates, createDailyAiMemory, maybeGenerateTravelNote,
+  pickDailyHostAction, pickRuleCandidate, recordDailyStepFact, type DailyAiMemory
+} from './host-daily-ai.ts';
 /**
  * 前台托管调度器（独立项目新增）。
  * 不塞进 world-clock：独立模块按玩家策略推进；所有状态变更只通过现有 runAction 提交，
  * 不直接篡改 Player / WorldState。重大节点（奇遇/战斗/待领/委托/异常）立即暂停。
  */
-import { loadPlayerById } from '../db/repositories/player-repo.ts';
+import { loadPlayerById, savePlayer } from '../db/repositories/player-repo.ts';
+import { markLifespanWarned, playerAgeViewOf, shouldPauseForLifespan } from '../domain/age-lifespan.ts';
 import { runAction, buildSnapshot, world } from './runtime.ts';
 import { aspirationChoiceFor, releaseInvalidProposal, getPendingFreeEncounter, requestFreeProposal, resolveFreeEncounter, discardFreeEncounter, proposing } from './free-encounter.ts';
 import { listPendingRewards, claimPendingReward } from './reward-service.ts';
+import { playerTraitsViewOf } from './player-traits-service.ts';
+import { townGazetteForLocation } from './town-gazette-service.ts';
+import { dynamicSectAtLocation, listDynamicSectsForPlayer, sectAffairForLocation } from './dynamic-sects-service.ts';
 import { autoPolicyOf, saveAutoPolicy } from '../db/repositories/llm-world-state-repo.ts';
 import { evaluateAutoChoice, canAutoClaimReward, normalizeAutoPolicy } from '../domain/host-policy.ts';
 import { isAiEnabled } from './ai-gateway.ts';
+import { domainLog } from './domain-log.ts';
 import { playerWeights } from '../domain/personality.ts';
 import { displayNameOf } from '../domain/acquaintance.ts';
 import { EVENT_ARCHETYPES } from '../domain/data/event-archetypes.ts';
 import { deriveStats } from '../domain/derive.ts';
-import { staminaOf, staminaCostOf } from '../domain/stamina.ts';
 import { LOCATIONS } from '../domain/world-data.ts';
-import type { Action, ActionType, ExitDir, Player } from '../domain/types.ts';
+import type { ExitDir, Player } from '../domain/types.ts';
 
 export type HostStrategy = 'travel' | 'explore' | 'cultivate';
 export type HostVerbosity = 'verbose' | 'brief' | 'terse';
@@ -29,12 +37,15 @@ export interface HostConfig {
   path: string[];
   intervalMs: number;
   aiEncounterChance: number;
+  /** 日常托管是否启用「规则+大模型」随机念头与途中手记。 */
+  dailyAi: boolean;
 }
 export interface HostLog {
   id: number;
   tick: number;
-  kind: 'fact' | 'break' | 'summary';
+  kind: 'fact' | 'break' | 'summary' | 'thought' | 'note';
   text: string;
+  ruleFact?: string;
   eventIds?: number[];
   action?: string;
   ai?: boolean;
@@ -51,10 +62,12 @@ export interface HostState {
   logs: HostLog[];
   timer?: ReturnType<typeof setInterval>;
   logSeq: number;
+  /** 日常自主游历与途中手记的短期滚动记忆。 */
+  dailyMemory: DailyAiMemory;
   /** 并发互斥：同一时刻只允许一个推进（避免慢 AI 期间定时器/手动单步重入）。 */
   inflight?: boolean;
   inflightStartedAt?: number;
-  /** 当前等待语义：ai_proposal / ai_result；供 /host/status 与 UI 展示“AI 推演中…”。 */
+  /** 当前等待语义：ai_proposal / ai_result / ai_daily；供 /host/status 与 UI 展示。 */
   activity?: string | null;
 }
 export interface HostStepResult {
@@ -70,12 +83,14 @@ export interface HostStepResult {
 }
 
 const STATES = new Map<string, HostState>();
+const MANUAL_PROPOSAL_TASKS = new Map<string, Promise<void>>();
 const DEFAULT_CONFIG: HostConfig = {
   strategy: 'travel',
   verbosity: 'brief',
   path: ['zhenzhong', 'guandao', 'shanlin'],
   intervalMs: 1500,
-  aiEncounterChance: 0.2
+  aiEncounterChance: 0.2,
+  dailyAi: HOST_DAILY_AI_ENABLED
 };
 
 function cloneConfig(c: HostConfig): HostConfig {
@@ -84,7 +99,17 @@ function cloneConfig(c: HostConfig): HostConfig {
 function ensureState(playerId: string): HostState {
   let st = STATES.get(playerId);
   if (!st) {
-    st = { config: cloneConfig(DEFAULT_CONFIG), running: false, paused: false, routeIndex: 0, steps: 0, consecutiveErrors: 0, logs: [], logSeq: 0 };
+    st = {
+      config: cloneConfig(DEFAULT_CONFIG),
+      running: false,
+      paused: false,
+      routeIndex: 0,
+      steps: 0,
+      consecutiveErrors: 0,
+      logs: [],
+      logSeq: 0,
+      dailyMemory: createDailyAiMemory()
+    };
     STATES.set(playerId, st);
   }
   return st;
@@ -127,40 +152,6 @@ function firstStepFrom(from: string, to: string): ExitDir | null {
 export function detectBreakpoint(p: Player): string | null {
   if (getPendingFreeEncounter(p.id)) return 'free_encounter';
   return otherBreakpoint(p);
-}
-
-function actionOf(p: Player, st: HostState): Action {
-  const w = playerWeights(p);
-  const hpRatio = p.hpMax > 0 ? p.hp / p.hpMax : 0;
-  /* 性情：越谨慎越早停下调息；越贪婪在安全镇内越倾向于细搜。 */
-  const restThreshold = 0.22 + w.caution / 1000;
-  if (hpRatio <= restThreshold) return { type: 'rest' as ActionType };
-  const choose = (): Action => {
-    if (st.config.strategy === 'cultivate') return { type: 'cultivate' as ActionType };
-    if (st.config.strategy === 'explore') {
-      const tag = LOCATIONS[p.loc]?.tag;
-      if (w.greed >= 70 && tag === '镇') return { type: 'search' as ActionType };
-      return { type: 'explore' as ActionType };
-    }
-    const route = st.config.path.length ? st.config.path : ['zhenzhong', 'guandao', 'shanlin'];
-    const target = route[st.routeIndex % route.length]!;
-    if (p.loc === target) {
-      const tag = LOCATIONS[p.loc]?.tag;
-      if (w.greed >= 70 && w.caution < 60 && tag === '镇') return { type: 'search' as ActionType };
-      return { type: 'explore' as ActionType };
-    }
-    const dir = firstStepFrom(p.loc, target);
-    if (dir) return { type: 'move' as ActionType, dir };
-    st.routeIndex++;
-    return { type: 'explore' as ActionType };
-  };
-  const picked = choose();
-  const now = Date.now();
-  /* 精力不足：先歇息（若正处于歇息冷却，仍会由规则层拒绝，连续失败触发熔断暂停）。 */
-  try {
-    if (staminaOf(p, now) < staminaCostOf(picked)) return { type: 'rest' as ActionType };
-  } catch { /* 状态异常交给规则层拒绝与熔断 */ }
-  return picked;
 }
 
 function displayTextFor(outcome: { events: Array<{ text?: string }>; error?: string }, verbosity: HostVerbosity): string {
@@ -215,6 +206,14 @@ async function hostStepCore(playerId: string, st: HostState): Promise<HostStepRe
   if (!p) return { ok: false, paused: true, pauseReason: 'player_not_found', error: 'player_not_found', logs: st.logs };
   /* 已有待决节点：直接停住，不由托管代玩家做决定。 */
   if(releaseInvalidProposal(p)) pushLog(st,'summary','人事已变，旧机缘已散。');
+  if (shouldPauseForLifespan(p, world().day)) {
+    const av = playerAgeViewOf(p, world().day);
+    markLifespanWarned(p, world().day);
+    savePlayer(p);
+    pushLog(st, 'break', `寿元警示：现年 ${av.ageLabel}，寿元上限 ${av.lifespanMax} 岁（余 ${av.remainingYears} 年），请尽快破境或寻延寿灵丹。`);
+    pause(st, 'lifespan_low');
+    return { ok: true, paused: true, pauseReason: 'lifespan_low', logs: st.logs, snapshot: buildSnapshot(p) };
+  }
   const bp = detectBreakpoint(p);
   if (bp) {
     const policy = autoPolicyOf(playerId);
@@ -297,6 +296,7 @@ async function hostStepCore(playerId: string, st: HostState): Promise<HostStepRe
       st.steps++;
       st.lastError = roll.error.startsWith('schema:') ? roll.error :
         ['ai_disabled','invalid_json','timeout','stale_context','budget_exceeded'].includes(roll.error) ? roll.error : 'proposal_unavailable';
+      domainLog('HOST_PROPOSAL_FALLBACK', { loc: p.loc, error: roll.error, stale, fallback: fallback ?? null });
       pushLog(st,'summary',stale ? '情势已变，本次提案作罢。' :
         fallback ? '途中遇见「'+fallback+'」。' : '四下无事，继续前行。');
       const reason = detectBreakpoint(after);
@@ -307,7 +307,35 @@ async function hostStepCore(playerId: string, st: HostState): Promise<HostStepRe
     p = fresh;
   }
 
-  const action = actionOf(p, st);
+  const locBeforePick = p.loc;
+  const picked = await pickDailyHostAction({
+    player: p,
+    world: world(),
+    config: st.config,
+    routeIndex: st.routeIndex,
+    stepNo: st.steps + 1,
+    memory: st.dailyMemory,
+    firstStepFn: firstStepFrom,
+    onAiStart: () => { st.activity = 'ai_daily'; },
+    onAiEnd: () => { if (st.activity === 'ai_daily') st.activity = null; }
+  });
+  let action = picked.action;
+  if (picked.source === 'ai') {
+    const freshBeforeAct = loadPlayerById(playerId);
+    if (!freshBeforeAct) return { ok: false, paused: true, pauseReason: 'player_not_found', error: 'player_not_found', logs: st.logs };
+    const bpAfterAi = detectBreakpoint(freshBeforeAct);
+    if (bpAfterAi) {
+      if (!st.paused || st.pauseReason !== bpAfterAi) pause(st, bpAfterAi);
+      return { ok: true, paused: true, pauseReason: bpAfterAi, logs: st.logs, snapshot: buildSnapshot(freshBeforeAct) };
+    }
+    p = freshBeforeAct;
+    if (p.loc !== locBeforePick) {
+      const safeCands = buildDailyCandidates(p, world(), st.config, st.routeIndex, st.steps + 1, st.dailyMemory, firstStepFrom);
+      action = pickRuleCandidate(safeCands).action;
+    } else if (picked.thought) {
+      pushLog(st, 'thought', picked.thought, { ai: true, action: action.type });
+    }
+  }
   let outcome;
   try {
     const from = p.loc;
@@ -325,13 +353,23 @@ async function hostStepCore(playerId: string, st: HostState): Promise<HostStepRe
   st.steps++;
   st.consecutiveErrors = outcome.ok ? 0 : st.consecutiveErrors + 1;
   if (!outcome.ok) st.lastError = outcome.error;
-  pushLog(st, 'fact', displayTextFor(outcome, st.config.verbosity), {
+  const factLine = displayTextFor(outcome, st.config.verbosity);
+  pushLog(st, 'fact', factLine, {
     action: action.type,
     ...(outcome.eventIds?.length ? { eventIds: outcome.eventIds } : {})
   });
 
   /* 到达目标后，下次选择探索；探索完成后推进目标点。 */
   const fresh = loadPlayerById(playerId);
+  if (fresh && outcome.ok) {
+    recordDailyStepFact(st.dailyMemory, st.steps, {
+      tick: currentTick(),
+      loc: fresh.loc,
+      locName: LOCATIONS[fresh.loc]?.name ?? fresh.loc,
+      action: action.type,
+      text: displayTextFor(outcome, 'brief')
+    }, action);
+  }
   if (fresh && (st.config.strategy === 'travel')) {
     const route = st.config.path.length ? st.config.path : ['zhenzhong', 'guandao', 'shanlin'];
     const target = route[st.routeIndex % route.length];
@@ -346,6 +384,19 @@ async function hostStepCore(playerId: string, st: HostState): Promise<HostStepRe
     if (after) {
       pause(st, after);
       return { ok: true, paused: true, pauseReason: after, action: action.type, logs: st.logs, snapshot: buildSnapshot(fresh) };
+    }
+    if (outcome.ok) {
+      const note = await maybeGenerateTravelNote({
+        player: fresh,
+        world: world(),
+        dailyAi: st.config.dailyAi,
+        memory: st.dailyMemory,
+        onAiStart: () => { st.activity = 'ai_daily'; },
+        onAiEnd: () => { if (st.activity === 'ai_daily') st.activity = null; }
+      });
+      if (note.ok) {
+        pushLog(st, 'note', note.text, { ai: true, ruleFact: note.ruleFact });
+      }
     }
   }
   return { ok: outcome.ok, paused: false, ...(outcome.ok ? {} : { error: outcome.error }), action: action.type, logs: st.logs, ...(fresh ? { snapshot: buildSnapshot(fresh) } : {}) };
@@ -381,6 +432,14 @@ export function hostPause(playerId: string): { ok: boolean; status: ReturnType<t
   return { ok: true, status: hostStatus(playerId) };
 }
 
+export function clearHostPauseIf(playerId: string, reason: string): void {
+  const st = STATES.get(playerId);
+  if (st && st.paused && st.pauseReason === reason) {
+    st.paused = false;
+    st.pauseReason = undefined;
+  }
+}
+
 export function hostDiscardFree(playerId: string, eventId?:string): boolean {
   const st = ensureState(playerId);
   const ok = discardFreeEncounter(playerId,eventId,'discarded');
@@ -412,6 +471,10 @@ function hostConfigPatch(cur: HostConfig, patch: Record<string, unknown>): HostC
     const n = Number(patch.aiEncounterChance);
     if (!Number.isFinite(n) || n < 0 || n > 1) return 'bad_ai_chance';
     next.aiEncounterChance = n;
+  }
+  if (patch.dailyAi !== undefined) {
+    if (typeof patch.dailyAi !== 'boolean') return 'bad_daily_ai';
+    next.dailyAi = patch.dailyAi;
   }
   return next;
 }
@@ -451,6 +514,11 @@ export function hostStatus(playerId: string) {
   const st = ensureState(playerId);
   const p = loadPlayerById(playerId);
   if (!p) return { ok: false, error: 'player_not_found' };
+  const BREAKPOINT_REASONS = new Set(['free_encounter', 'encounter', 'battle', 'pending_reward', 'quest_offer', 'npc_offer']);
+  if (st.paused && st.pauseReason && BREAKPOINT_REASONS.has(st.pauseReason) && !detectBreakpoint(p)) {
+    st.paused = false;
+    st.pauseReason = undefined;
+  }
   const pendingFree = getPendingFreeEncounter(playerId);
   const autoPolicy = autoPolicyOf(playerId);
   const confirmReason = pendingFree && 'schema_version' in pendingFree.proposal
@@ -482,7 +550,8 @@ export function hostStatus(playerId: string) {
     activity: st.activity ?? null,
     waitingText: proposing(playerId) || st.activity === 'ai_proposal' ? 'AI 拟奇遇中…'
       : st.activity === 'ai_result' ? 'AI 推演中…'
-        : st.inflight ? '托管推进中…' : null,
+        : st.activity === 'ai_daily' ? '心念流转中…'
+          : st.inflight ? '托管推进中…' : null,
     lastError: st.lastError ?? null,
     logs: st.logs.slice(-50),
     snapshot: buildSnapshot(p),
@@ -494,8 +563,14 @@ export function hostStatus(playerId: string) {
     battle,
     weights: playerWeights(p),
     fate: p.flags.fate ?? null,
+    traitsView: playerTraitsViewOf(playerId),
+    townGazette: townGazetteForLocation(p.loc),
+    sectAffair: sectAffairForLocation(p.loc),
+    localDynamicSect: dynamicSectAtLocation(p.loc, playerId),
+    dynamicSects: listDynamicSectsForPlayer(playerId),
     statuses: p.flags.statuses ?? [],
     dormant: p.flags.dormant ?? null,
+    age: playerAgeViewOf(p, world().day),
     derived: deriveStats(p, world().tick)
   };
 }
@@ -503,4 +578,55 @@ export function hostStatus(playerId: string) {
 export function hostResetForTests(): void {
   for (const st of STATES.values()) clearTimer(st);
   STATES.clear();
+  MANUAL_PROPOSAL_TASKS.clear();
+}
+
+/**
+ * 手动动作满机缘后在后台异步发起世界奇遇提案（不阻塞 `/api/action` 返回）。
+ * 与托管调度、手动 `/free-encounter/roll` 共享同一并发互斥与断点门禁；失败时静默回退固定池，绝不抛未捕获异常。
+ */
+export function maybeTriggerManualWorldEvent(playerId: string, actionType: string): boolean {
+  if (!engine || !MANUAL_TRIGGER_ACTIONS.has(actionType)) return false;
+  if (!slotDue(playerId)) return false;
+  const st = ensureState(playerId);
+  if (st.running || st.inflight || proposing(playerId) || MANUAL_PROPOSAL_TASKS.has(playerId)) return false;
+  const p = loadPlayerById(playerId);
+  if (!p || detectBreakpoint(p)) return false;
+
+  const startLoc = p.loc;
+  st.activity = 'ai_proposal';
+  const task = (async () => {
+    try {
+      const roll = await requestFreeProposal(playerId);
+      const fresh = loadPlayerById(playerId);
+      if (!fresh) return;
+      if (roll.ok) {
+        pushLog(st, 'fact', `途中偶遇「${roll.proposal.title}」，等待拍板`, { ai: true });
+        return;
+      }
+      const existing = detectBreakpoint(fresh);
+      const stale = roll.stale || fresh.loc !== startLoc || !!existing;
+      if (stale && !existing) {
+        spendSlot(playerId);
+        return;
+      }
+      if (!stale) {
+        const fallback = legacyFallback(playerId);
+        domainLog('MANUAL_PROPOSAL_FALLBACK', { loc: startLoc, error: roll.error, fallback: fallback ?? null });
+        if (fallback) pushLog(st, 'summary', `途中遇见「${fallback}」。`);
+      }
+    } catch (e) {
+      domainLog('MANUAL_PROPOSAL_ERROR', { loc: startLoc, error: e instanceof Error ? e.message.slice(0, 120) : 'unknown' });
+    } finally {
+      if (st.activity === 'ai_proposal') st.activity = null;
+      MANUAL_PROPOSAL_TASKS.delete(playerId);
+    }
+  })();
+  MANUAL_PROPOSAL_TASKS.set(playerId, task);
+  return true;
+}
+
+/** 供验收脚本等待某角色当前后台手动奇遇提案落定。 */
+export function waitManualWorldEvent(playerId: string): Promise<void> {
+  return MANUAL_PROPOSAL_TASKS.get(playerId) ?? Promise.resolve();
 }

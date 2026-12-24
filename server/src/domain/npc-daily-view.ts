@@ -2,6 +2,7 @@
 import type {Player,WorldState} from './types.ts';
 import {townDailyActivity,townDailyQuestion,townDailyReply,guardTownDailyReply} from './npc-daily-town.ts';
 import {sectDailyActivity,sectDailyQuestion,sectDailyReply,sectDailyProfile} from './npc-daily-sect.ts';
+import {randomLifeReplyFor} from './npc-random-life.ts';
 export function dailyActivityText(w:WorldState,p:Player,id:string,owners:ReadonlySet<string>=new Set()):string|undefined {
   return townDailyActivity(w,p,id,owners)??sectDailyActivity(w,p,id,owners);
 }
@@ -9,7 +10,7 @@ export function dailyQuestionFor(w:WorldState,p:Player,id:string,raw:string):'cu
   return townDailyQuestion(w,p,id,raw)??sectDailyQuestion(w,p,id,raw);
 }
 export function dailyReplyFor(w:WorldState,p:Player,id:string,raw:string):string|undefined {
-  return townDailyReply(w,p,id,raw)??sectDailyReply(w,p,id,raw);
+  return townDailyReply(w,p,id,raw)??sectDailyReply(w,p,id,raw)??randomLifeReplyFor(w,p,id,raw);
 }
 export function guardDailyReply(w:WorldState,p:Player|undefined,id:string,question:string,text:string):string {
   if(!p||!sectDailyProfile(w,id))return guardTownDailyReply(w,p,id,question,text);

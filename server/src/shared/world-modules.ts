@@ -1,0 +1,177 @@
+/**
+ * 「规则 + 大模型」随机世界模块注册表与统一开关中枢（零 DB / IO 依赖）。
+ *
+ * 设计目的：
+ * 1. 所有随机世界子模块（动态 NPC 人设深化、角色命格词条、周期小镇风貌、核心宗门风波、
+ *    江湖随机小宗门、托管日常 AI、奇遇提案演绎）均在此集中登记其环境变量开关、AI kind、
+ *    槽位与可调参数；
+ * 2. 关闭任一模块的 AI 开关（设为 `0`）时，对应模块自动静默退回规则兜底，游戏主循环、
+ *    存储与数值结算 100% 正常运行，便于灰度、降本或分模块调试；
+ * 3. 提供只读诊断快照 `worldModulesSnapshot()`，供运维/接口/验收脚本一键核查当前生效风格与模块状态。
+ */
+import { activeWorldStyle, listWorldStyleIds } from '../domain/world-style-guards.ts';
+
+export type WorldModuleId =
+  | 'dynamic_npc'
+  | 'player_traits'
+  | 'town_gazette'
+  | 'sect_affairs'
+  | 'dynamic_sects'
+  | 'host_daily_ai'
+  | 'free_encounter';
+
+export interface WorldModuleDescriptor {
+  readonly id: WorldModuleId;
+  readonly label: string;
+  readonly phase: string;
+  readonly envFlag: string;
+  readonly aiKinds: readonly string[];
+  readonly slot: 'fast' | 'narrative' | 'judge' | 'mixed';
+  readonly fallbackDesc: string;
+}
+
+export const WORLD_MODULE_REGISTRY: readonly WorldModuleDescriptor[] = Object.freeze([
+  Object.freeze({
+    id: 'dynamic_npc',
+    label: '动态偶遇活人与冻结人设',
+    phase: '阶段一',
+    envFlag: 'WORLD_MOD_DYNAMIC_NPC_AI',
+    aiKinds: ['npc_persona_seed'],
+    slot: 'fast',
+    fallbackDesc: '关闭 AI 时保留规则外貌/口吻/执念池并继承 persona_hint'
+  }),
+  Object.freeze({
+    id: 'player_traits',
+    label: '角色先天命格与后天词条',
+    phase: '阶段二',
+    envFlag: 'WORLD_MOD_PLAYER_TRAITS_AI',
+    aiKinds: ['player_trait_forge'],
+    slot: 'fast',
+    fallbackDesc: '关闭 AI 时保留规则词条名、批注、伏笔与全部检定/托管数值'
+  }),
+  Object.freeze({
+    id: 'town_gazette',
+    label: '周期小镇随机风貌与流言',
+    phase: '阶段三',
+    envFlag: 'WORLD_MOD_TOWN_GAZETTE_AI',
+    aiKinds: ['town_gazette'],
+    slot: 'fast',
+    fallbackDesc: '关闭 AI 时保留按世界变量加权抽出的规则镇志与温和倍率修正'
+  }),
+  Object.freeze({
+    id: 'sect_affairs',
+    label: '核心宗门周期动态风波',
+    phase: '阶段四·上',
+    envFlag: 'WORLD_MOD_SECT_AFFAIRS_AI',
+    aiKinds: ['sect_affair_gen'],
+    slot: 'fast',
+    fallbackDesc: '关闭 AI 时保留规则周期通告、同门议论与宗门环境修正'
+  }),
+  Object.freeze({
+    id: 'dynamic_sects',
+    label: '江湖随机中小宗门与洞府',
+    phase: '阶段四·下',
+    envFlag: 'WORLD_MOD_DYNAMIC_SECTS_AI',
+    aiKinds: ['dynamic_sect_forge'],
+    slot: 'fast',
+    fallbackDesc: '关闭 AI 时保留按 worldSeed 确定的规则名号、祖训、门主与拜山论道'
+  }),
+  Object.freeze({
+    id: 'host_daily_ai',
+    label: '托管日常起心动念与途中手记',
+    phase: '基础扩展',
+    envFlag: 'HOST_DAILY_AI_ENABLED',
+    aiKinds: ['host_daily_intent', 'host_travel_note'],
+    slot: 'fast',
+    fallbackDesc: '关闭 AI 时完全按规则加权随机执行托管日常并跳过途中手记'
+  }),
+  Object.freeze({
+    id: 'free_encounter',
+    label: '随机奇遇提案与结果演绎',
+    phase: '核心主链',
+    envFlag: 'WORLD_MOD_FREE_ENCOUNTER_AI',
+    aiKinds: ['free_encounter_proposal', 'free_encounter_result'],
+    slot: 'mixed',
+    fallbackDesc: '关闭或超时/拒收时无缝回退固定奇遇池与已落库规则事实文本'
+  })
+]);
+
+const MODULE_BY_ID: ReadonlyMap<WorldModuleId, WorldModuleDescriptor> = new Map(
+  WORLD_MODULE_REGISTRY.map(m => [m.id, m])
+);
+
+/** 检查某随机世界模块的 AI 深化开关是否开启（默认全部开启，环境变量设为 `'0'` 即可单独关闭）。 */
+export function isWorldModuleAiEnabled(id: WorldModuleId): boolean {
+  const desc = MODULE_BY_ID.get(id);
+  if (!desc) return true;
+  if (typeof process === 'undefined') return true;
+  return process.env[desc.envFlag] !== '0';
+}
+
+function boundedIntEnv(name: string, fallback: number, min: number, max: number): number {
+  if (typeof process === 'undefined') return fallback;
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const n = Number.parseInt(raw, 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+/** 获取各随机世界模块的可调周期/数量参数（安全上下限钳制，默认值与核心规则常量一致）。 */
+export function worldModuleTunables(): {
+  townGazetteCycleDays: number;
+  sectAffairCycleDays: number;
+  dynamicSectCount: number;
+} {
+  return {
+    townGazetteCycleDays: boundedIntEnv('WORLD_TOWN_GAZETTE_CYCLE_DAYS', 3, 1, 14),
+    sectAffairCycleDays: boundedIntEnv('WORLD_SECT_AFFAIR_CYCLE_DAYS', 4, 1, 14),
+    dynamicSectCount: boundedIntEnv('WORLD_DYNAMIC_SECT_COUNT', 3, 1, 4)
+  };
+}
+
+export interface WorldModuleStatusView {
+  id: WorldModuleId;
+  label: string;
+  phase: string;
+  envFlag: string;
+  aiEnabled: boolean;
+  aiKinds: readonly string[];
+  slot: WorldModuleDescriptor['slot'];
+  fallbackDesc: string;
+}
+
+export interface WorldModulesSnapshot {
+  style: {
+    activeId: string;
+    activeLabel: string;
+    genreLabel: string;
+    availableIds: string[];
+  };
+  tunables: ReturnType<typeof worldModuleTunables>;
+  modules: WorldModuleStatusView[];
+}
+
+/** 输出当前生效的题材风格、模块开关与可调参数只读快照（零密钥，可安全下发或用于诊断）。 */
+export function worldModulesSnapshot(): WorldModulesSnapshot {
+  const style = activeWorldStyle();
+  return {
+    style: {
+      activeId: style.id,
+      activeLabel: style.label,
+      genreLabel: style.voice.genreLabel,
+      availableIds: listWorldStyleIds()
+    },
+    tunables: worldModuleTunables(),
+    modules: WORLD_MODULE_REGISTRY.map(m => ({
+      id: m.id,
+      label: m.label,
+      phase: m.phase,
+      envFlag: m.envFlag,
+      aiEnabled: isWorldModuleAiEnabled(m.id),
+      aiKinds: m.aiKinds,
+      slot: m.slot,
+      fallbackDesc: m.fallbackDesc
+    }))
+  };
+}

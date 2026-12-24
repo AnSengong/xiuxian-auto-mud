@@ -11,6 +11,7 @@ import { cultivationName, parseCultivationStage } from '../../domain/cultivation
 import { parseItemStacks } from '../../domain/quest-items.ts';
 import { parseQuestArchive } from '../../domain/quest-capacity.ts';
 import { parsePlayerDemographics } from '../../domain/data/player-demographics.ts';
+import { parsePlayerAgeRecord } from '../../domain/age-lifespan.ts';
 import { parsePeerResultSaid } from '../../domain/sect-peer-display.ts';
 import { parsePeerInteraction } from '../../domain/sect-peer-interaction.ts';
 /**
@@ -237,9 +238,10 @@ function rowToPlayer(row: Record<string, unknown>): Player {
       ...(parsePlayerDemographics(f.demographics) ? { demographics: parsePlayerDemographics(f.demographics)! } : {}),
       /* ★ T-166：命格（影子模式；同上 —— 漏登记 = 重启后读不到）。 */
       ...(fateOf(f.fate) ? { fate: fateOf(f.fate)! } : {}),
-      /* 独立项目：持久状态 / 五维性情权重 / Phase2 休眠占位（读档白名单必须同步登记） */
+      /* 独立项目：持久状态 / 五维性情权重 / 骨龄寿元 / Phase2 休眠占位（读档白名单必须同步登记） */
       ...(parsePlayerStatuses(f.statuses) ? { statuses: parsePlayerStatuses(f.statuses)! } : {}),
       ...(parseWeights(f.personalityWeights) ? { personalityWeights: parseWeights(f.personalityWeights)! } : {}),
+      ...(parsePlayerAgeRecord(f.ageRecord) ? { ageRecord: parsePlayerAgeRecord(f.ageRecord)! } : {}),
       ...(f.dormant !== undefined && f.dormant !== null && typeof f.dormant === 'object' && !Array.isArray(f.dormant)
         ? { dormant: structuredClone(f.dormant) } : {}),
       ...(typeof f.encounterDay === 'number' && Number.isInteger(f.encounterDay) && f.encounterDay >= 0

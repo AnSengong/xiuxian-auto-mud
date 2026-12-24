@@ -12,6 +12,7 @@
 import { getDb, transaction } from '../db/driver.ts';
 import { appendEventsWithIds } from '../db/repositories/event-repo.ts';
 import { rememberEntry } from '../db/repositories/llm-world-state-repo.ts';
+import { playerAgeViewOf } from '../domain/age-lifespan.ts';
 import { loadPlayerById, savePlayer } from '../db/repositories/player-repo.ts';
 import { ITEMS, LOCATIONS } from '../domain/world-data.ts';
 import type { GameEvent, Player } from '../domain/types.ts';
@@ -190,7 +191,7 @@ export function ensureDefaultScarceResources(): void {
     reward: { reason: '山林稀缺灵草竞夺所得', items: [{ name: '灵芝草', n: 2 }], stones: 8 },
     fallbackLoc: 'yaopu',
     fallbackHint: '若错过这株灵草，可改往药铺向陈药师打听近况或采收普通药材。',
-    ttlTicks: 48
+    ttlTicks: 16
   });
   openScarceResource({
     resourceId: 'sc_guandao_cache_1',
@@ -201,7 +202,7 @@ export function ensureDefaultScarceResources(): void {
     reward: { reason: '官道遗落灵石匣所得', stones: 15, cult: 12 },
     fallbackLoc: 'zhenzhong',
     fallbackHint: '若被旁人先手取走，可回镇中心打探行商近况或接取日常差事。',
-    ttlTicks: 36
+    ttlTicks: 14
   });
 }
 
@@ -297,7 +298,8 @@ function settleResourceInTx(row: ResourceRow, tick: number, explicitReason?: str
     .run(reason, receiptKey, row.resource_id, winner.id);
   rememberEntry(winner.id, {
     id: `sc_win_${row.resource_id}`, tick, day: w.day,
-    title: `夺得 · ${row.title}`, body: winText, factId: winFactId, eventType: 'scarce_win'
+    title: `夺得 · ${row.title}`, body: winText, factId: winFactId, eventType: 'scarce_win',
+    playerAge: playerAgeViewOf(winner, w.day).ageYears
   });
 
   for (const loser of claims.slice(1)) {
@@ -308,9 +310,11 @@ function settleResourceInTx(row: ResourceRow, tick: number, explicitReason?: str
     }]).ids[0] ?? factId;
     db.prepare(`UPDATE scarce_claims SET status='lost', reason=? WHERE resource_id=? AND player_id=?`)
       .run(loseReason, row.resource_id, loser.player_id);
+    const loserPlayer = loadPlayerById(loser.player_id);
     rememberEntry(loser.player_id, {
       id: `sc_loss_${row.resource_id}`, tick, day: w.day,
-      title: `错过 · ${row.title}`, body: loseText, factId: loseFactId, eventType: 'scarce_loss'
+      title: `错过 · ${row.title}`, body: loseText, factId: loseFactId, eventType: 'scarce_loss',
+      ...(loserPlayer ? { playerAge: playerAgeViewOf(loserPlayer, w.day).ageYears } : {})
     });
   }
 

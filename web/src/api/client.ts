@@ -18,12 +18,12 @@ export interface ApiResult<T> {
   error?: string;
 }
 
-async function request<T>(method: string, path: string, body?: unknown, useToken = true): Promise<ApiResult<T>> {
+async function request<T>(method: string, path: string, body?: unknown, useToken = true, timeoutMs = 12000): Promise<ApiResult<T>> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   const token = getToken();
   if (useToken && token) headers['X-Token'] = token;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch('/api' + path, {
       method,
@@ -54,10 +54,10 @@ export const api = {
   hostStatus: () => request<Record<string, unknown>>('GET', '/host/status'),
   hostStart: (patch: Record<string, unknown> = {}) => request<Record<string, unknown>>('POST', '/host/start', patch),
   hostPause: () => request<Record<string, unknown>>('POST', '/host/pause', {}),
-  hostStep: () => request<Record<string, unknown>>('POST', '/host/step', {}),
+  hostStep: () => request<Record<string, unknown>>('POST', '/host/step', {}, true, 25000),
   hostConfig: (patch: Record<string, unknown>) => request<Record<string, unknown>>('PATCH', '/host/config', patch),
-  freeRoll: () => request<Record<string, unknown>>('POST', '/free-encounter/roll', {}),
-  freeResolve: (choiceId: string, event_id?: string) => request<Record<string, unknown>>('POST', '/free-encounter/resolve', { choiceId, event_id }),
+  freeRoll: () => request<Record<string, unknown>>('POST', '/free-encounter/roll', {}, true, 25000),
+  freeResolve: (choiceId: string, event_id?: string) => request<Record<string, unknown>>('POST', '/free-encounter/resolve', { choiceId, event_id }, true, 25000),
   openLetter: (id:string) => request<Record<string, unknown>>('POST', '/host/letter/open', { id }),
   chronicle: (params: { kind?: string; person?: string; fromDay?: string; toDay?: string; limit?: number } = {}) => {
     const qs = new URLSearchParams();
@@ -73,6 +73,17 @@ export const api = {
   returnSummary: () => request<Record<string, unknown>>('GET', '/host/return-summary'),
   returnSummaryAck: () => request<Record<string, unknown>>('POST', '/host/return-summary/ack', {}),
   bonds: () => request<Record<string, unknown>>('GET', '/host/bonds'),
+  traits: () => request<Record<string, unknown>>('GET', '/host/traits'),
+  traitForge: (traitId?: string) => request<Record<string, unknown>>('POST', '/host/traits/forge', traitId ? { traitId } : {}, true, 20000),
+  traitDismiss: (traitId: string) => request<Record<string, unknown>>('POST', '/host/traits/dismiss', { traitId }),
+  townGazette: () => request<Record<string, unknown>>('GET', '/host/town-gazette'),
+  townGazetteRefresh: () => request<Record<string, unknown>>('POST', '/host/town-gazette/refresh', {}, true, 20000),
+  sectAffair: () => request<Record<string, unknown>>('GET', '/host/sect-affair'),
+  sectAffairRefresh: () => request<Record<string, unknown>>('POST', '/host/sect-affair/refresh', {}, true, 20000),
+  dynamicSects: () => request<Record<string, unknown>>('GET', '/host/dynamic-sects'),
+  dynamicSectForge: (sectId: string) => request<Record<string, unknown>>('POST', '/host/dynamic-sects/forge', { sectId }, true, 20000),
+  dynamicSectVisit: (sectId: string, action: 'visit' | 'exchange' | 'challenge' = 'visit') =>
+    request<Record<string, unknown>>('POST', '/host/dynamic-sects/visit', { sectId, action }),
   freeDiscard: (event_id?: string) => request<Record<string, unknown>>('POST', '/host/free-encounter/discard', { event_id }),
   pendingClaim: (id: number) => request<Record<string, unknown>>('POST', '/pending-rewards/claim', { id }),
   pendingDiscard: (id: number) => request<Record<string, unknown>>('POST', '/pending-rewards/discard', { id }),

@@ -967,6 +967,21 @@ export interface NpcPersonality {
  * ⚠️ 两个版本号各自躺在自己那一半里（`identity.generatorVersion` / `personality.generatorVersion`），
  * 因为两个生成器是**各改各的**；都不参与"要不要重新生成"的判定（架构 §5.6）。
  */
+export interface NpcPersonaDossier {
+  /** 外貌白描（≤40字） */
+  appearance: string;
+  /** 说话口吻/习惯（≤30字） */
+  speechStyle: string;
+  /** 身世/前尘简述（≤60字） */
+  backstory: string;
+  /** 当下执念或所求（≤40字） */
+  obsession: string;
+  /** 来源：ai（大模型深化）或 rule（规则确定性兜底） */
+  source: 'ai' | 'rule';
+  /** 生成时的世界刻 */
+  seededAtTick: number;
+}
+
 export interface NpcPersistentDef {
   identity: NpcIdentity;
   personality: NpcPersonality;
@@ -975,6 +990,11 @@ export interface NpcPersistentDef {
    * （`npc-past.pastOf`），不让整份快照作废。
    */
   past?: NpcPast;
+  /**
+   * 独立项目：动态落户人物的冻结人设档案（外貌、口吻、身世、执念）。
+   * 可选字段；损坏或缺失时自动忽略，不影响 identity 与 personality。
+   */
+  dossier?: NpcPersonaDossier;
   /** promote 发生的世界刻（诊断 / 排查用；不参与任何取值判定） */
   promotedAt?: number;
   /**
@@ -1623,6 +1643,8 @@ export interface PlayerFlags {
   personalityWeights?: PersonalityWeights;
   /** 独立项目：最小持久状态层（来源/属性修正/到期刻/解除条件）。 */
   statuses?: PlayerStatus[];
+  /** 独立项目：骨龄与寿元档案（混合流速：世界日 + 闭关/破境/奇遇流逝；延寿/损寿修正）。 */
+  ageRecord?: import('./age-lifespan.ts').PlayerAgeRecord;
   /**
    * Phase 2 休眠扩展占位：只存不复用、不参与任何已实现公式、不喂进 Prompt。
    * 字段清单：lifespan、pill_toxicity、sanity_erosion、soul_strength、charisma、karma、aura_leak、
@@ -2703,6 +2725,8 @@ export interface WorldState {
    * 「睡没睡」不存：由世界时辰 + 这个人 + 他在不在落脚点当场算（`npc-schedule.isAsleep`）。
    */
   npcSchedule?: boolean;
+  /** 独立活世界开关：持续的 NPC 随机生活循环（不落库、`newWorld()` 不预置）。 */
+  npcRandomLife?: boolean;
   /** Runtime assembly enables peer life on every boot; pure unassembled worlds remain inert. Not persisted. */
   sectPeerLife?: boolean;
   /**

@@ -1,10 +1,15 @@
 import { settleWorldChoice } from './world-event-settlement.ts';
+import { enrichDynamicNpcDossier, type EncounterMaterializeResult } from './encounter-npc-materializer.ts';
+import { enrichTraitWithAi, listActiveTraits, traitCheckBonusOf } from './player-traits-service.ts';
+import { townGazetteForLocation } from './town-gazette-service.ts';
+import { dynamicSectAtLocation, sectAffairForLocation } from './dynamic-sects-service.ts';
 import { itemPool, limitsFor, WORLD_EFFECTS } from './world-event-options.ts';
 import { ASPIRATION_LENSES, aspirationChoiceOf, type AspirationChoice } from '../domain/aspiration-lens.ts';
 import { ALLOWED_EVENT_STATUS_IDS, EVENT_ARCHETYPES, eventCast } from '../domain/data/event-archetypes.ts';
 import { activeStatuses } from '../domain/status.ts';
 import { relationOf, relationBand } from '../domain/relations.ts';
 import { isNpcAliveAt } from '../domain/personality.ts';
+import { dossierOf } from '../domain/npc-identity.ts';
 import { chainView, knowsChain } from './llm-world-engine.ts';
 import { randomUUID } from 'node:crypto';
 import { ASPIRATIONS, progressOf, recentDecisions, rememberEntryOnce } from '../db/repositories/llm-world-state-repo.ts';
@@ -23,20 +28,25 @@ import { otherBreakpoint, publicSource, selectSource, spendSlot, stillValid, typ
 import { getDb, transaction } from '../db/driver.ts';
 import { loadPlayerById, savePlayer } from '../db/repositories/player-repo.ts';
 import { appendEventsWithIds } from '../db/repositories/event-repo.ts';
-import { world } from './runtime.ts';
+import { publishWorldEncounterEvents, world } from './runtime.ts';
 import { ITEMS, LOCATIONS, NPCS } from '../domain/world-data.ts';
 import { displayNameOf } from '../domain/acquaintance.ts';
 import { npcDefOf } from '../domain/npc-registry.ts';
 import { playerStageName } from '../domain/cultivation/player-stage.ts';
+import { activeWorldStyle } from '../domain/world-style-guards.ts';
+import { isAllowedWorldShiftTarget, qualitativeBandOfVar } from '../domain/world-shift.ts';
+import { isWorldModuleAiEnabled } from '../shared/world-modules.ts';
+import { honorificGuidanceOf, npcAgeProfileOf, playerAgeViewOf } from '../domain/age-lifespan.ts';
 import { gainCult } from '../domain/store.ts';
 import { addToBag } from './reward-service.ts';
 import { checkAttr, CHECK_ATTRS, type CheckAttr, type CheckResult } from '../domain/check.ts';
 import { requestAi, takeStructured } from './ai-gateway.ts';
 import { aiBudget, isAiEnabled } from './ai-gateway.ts';
-import { guardPolishedText, chineseNumbersIn } from './presenter.ts';
+import { guardPolishedTextReason, chineseNumbersIn } from './presenter.ts';
+import { domainLog } from './domain-log.ts';
 import { structuredOfResult } from './cognition-runner.ts';
 import { AI_TIMEOUT_MS, LLM_WORLD_ENGINE_ENABLED as engine } from '../shared/config.ts';
-import type { Player } from '../domain/types.ts';
+import type { GameEvent, Player, WorldVarKey } from '../domain/types.ts';
 
 export const FREE_CATEGORIES = ['env_hazard', 'ruin', 'npc_meet', 'opportunity', 'loot', 'ambush'] as const;
 export type FreeCategory = (typeof FREE_CATEGORIES)[number];
@@ -82,7 +92,11 @@ export interface FreeResolveResult {
   check?: CheckResult | null;
   choiceId?: string;
   event_id?: string;
-  applied?: { stones?: number; cult?: number; mp?: number; hp?: number; item?: string; pending?: boolean; retreat?: boolean; rumor?: boolean };
+  applied?: {
+    stones?: number; cult?: number; mp?: number; hp?: number; item?: string; pending?: boolean;
+    retreat?: boolean; rumor?: boolean; lifespanDelta?: number;
+    worldShift?: { key: WorldVarKey; name: string; delta: number; beforeBand: string; afterBand: string };
+  };
   aiUsed?: boolean;
 }
 
@@ -180,7 +194,7 @@ export interface WorldProposal {
   narrative: string;
   tone: typeof TONES[number];
   involved_location_id: string;
-  involved_npcs: Array<({kind:'npc';id:string}|{kind:'archetype';archetype_id:string;name?:string}) & {role:typeof ROLES[number]}>;
+  involved_npcs: Array<({kind:'npc';id:string}|{kind:'archetype';archetype_id:string;name?:string;persona_hint?:string}) & {role:typeof ROLES[number]}>;
   choices: Array<Omit<FreeEncounterChoice,'intent_tag'|'outcome'> & {
     intent_tag: typeof EVENT_INTENTS[number];
     effects: WorldEffect[];
@@ -188,9 +202,41 @@ export interface WorldProposal {
   }>;
 }
 type Proposal = FreeEncounterProposal | WorldProposal;
-type InspectEnv = { loc:string; aliveNpcIds:ReadonlySet<string>; limits?:ReturnType<typeof limitsFor>; names?:string[] };
-const invalidProse = (s:string) => /[0-9０-９]|系统|玩家|概率|奖励|面板|好感度|存档|读档|冷却|刷新|必定成功|必然成功|已经击杀|已获赠|当场斩杀|内耗|情绪价值|原生家庭|边界感|心理创伤|治愈自己|不是.{0,15}而是/.test(s)
-  || chineseNumbersIn(s).size > 0 || !plainNameRisk(s);
+type InspectEnv = {
+  loc:string; aliveNpcIds:ReadonlySet<string>; limits?:ReturnType<typeof limitsFor>; names?:string[];
+  takenDynamicNames?: ReadonlySet<string>;
+};
+const invalidProse = (s:string) => {
+  const g = activeWorldStyle().guards;
+  return g.digitRe.test(s) || g.metaBannedRe.test(s)
+    || /奖励|刷新|必定成功|必然成功|已经击杀|已获赠|当场斩杀|心理创伤/.test(s)
+    || chineseNumbersIn(s).size > 0 || !plainNameRisk(s);
+};
+
+const STATIC_NPC_NAME_SET: ReadonlySet<string> = new Set(Object.values(NPCS).map(n => n.name));
+
+/**
+ * 校验奇遇临时/动态人物姓名：
+ * - 若延续既有事件链且已有锁定的旧名（lockedName），必须沿用旧名；
+ * - 否则允许原型的预设候选名，或任意符合当前题材 `nameRules.npcNameRe` 的合法姓名（不命中违禁/泛称词，不与静态 NPC 或其他已落户活人重名）。
+ */
+export function isValidDynamicNpcName(
+  name: unknown,
+  opts: { allowNames?: readonly string[]; lockedName?: string; takenNames?: ReadonlySet<string> } = {}
+): name is string {
+  if (typeof name !== 'string') return false;
+  const trimmed = name.trim();
+  if (trimmed !== name || trimmed.length === 0) return false;
+  if (opts.lockedName !== undefined) return trimmed === opts.lockedName;
+  if (opts.allowNames?.includes(trimmed)) return true;
+  const { npcNameRe, bannedDynamicNpcNameRe } = activeWorldStyle().guards.nameRules;
+  if (!npcNameRe.test(trimmed)) return false;
+  if (bannedDynamicNpcNameRe.test(trimmed)) return false;
+  if (STATIC_NPC_NAME_SET.has(trimmed)) return false;
+  if (opts.takenNames?.has(trimmed)) return false;
+  if (chineseNumbersIn(trimmed).size > 0 || !plainNameRisk(trimmed)) return false;
+  return true;
+}
 
 export function inspectFreeEncounterProposal(raw: unknown, env: InspectEnv):
   {ok:true; proposal:Proposal} | {ok:false; error:string} {
@@ -204,7 +250,7 @@ export function inspectFreeEncounterProposal(raw: unknown, env: InspectEnv):
   if (!EVENT_TYPES.some(x=>x===raw.event_type)) return reject('event_type');
   if (!TONES.some(x=>x===raw.tone)) return reject('tone');
   if (typeof raw.title!=='string' || invalidProse(raw.title)) return reject('title_invalid');
-  if (typeof raw.narrative!=='string' || raw.narrative.trim().length<100 || raw.narrative.length>220 ||
+  if (typeof raw.narrative!=='string' || raw.narrative.trim().length<60 || raw.narrative.length>220 ||
     invalidProse(raw.narrative)) return reject('narrative_invalid');
   if (!Array.isArray(raw.involved_npcs) || raw.involved_npcs.length>4) return reject('npc_list_invalid');
   if(!Object.hasOwn(LOCATIONS,env.loc) || raw.involved_location_id!==env.loc) return reject('location_not_current');
@@ -215,11 +261,22 @@ export function inspectFreeEncounterProposal(raw: unknown, env: InspectEnv):
     if(!isRecord(n) || !ROLES.some(x=>x===n.role)) return reject('npc_shape');
     if(n.kind==='npc' && exactKeys(n,['kind','id','role']) && typeof n.id==='string') {
       ids.push(n.id);
-    } else if(n.kind==='archetype' && exactKeys(n,['kind','archetype_id','role',...(Object.hasOwn(n,'name')?['name']:[])])) {
+    } else if(n.kind==='archetype' && exactKeys(n,['kind','archetype_id','role',
+      ...(Object.hasOwn(n,'name')?['name']:[]),
+      ...(Object.hasOwn(n,'persona_hint')?['persona_hint']:[])])) {
       const a=allowedCast.find(a=>a.id===n.archetype_id);
       if(!a || cast.has(a.id)) return reject('archetype_invalid');
       const pool:readonly string[]=env.limits?.names[a.id]??a.names;
-      if(n.name!==undefined && (typeof n.name!=='string' || !pool.includes(n.name))) return reject('archetype_name');
+      if(n.name!==undefined && !isValidDynamicNpcName(n.name, {
+        allowNames: pool,
+        lockedName: env.limits?.lockedArchetypeName,
+        takenNames: env.takenDynamicNames
+      })) return reject('archetype_name');
+      if(n.persona_hint!==undefined) {
+        if(typeof n.persona_hint!=='string' || n.persona_hint.trim().length<4 || n.persona_hint.length>36 || invalidProse(n.persona_hint))
+          return reject('archetype_hint_invalid');
+        prose.push(n.persona_hint);
+      }
       if(typeof n.name==='string') names.add(n.name);
       cast.add(a.id);
     } else return reject('npc_shape');
@@ -240,13 +297,15 @@ export function inspectFreeEncounterProposal(raw: unknown, env: InspectEnv):
         return reject('effect_type');
       if(types.has(e.type)) return reject('duplicate_effect');
       types.add(e.type);
-      const targeted=['status_add','relation_delta','trigger_battle'].includes(e.type);
+      const targeted=['status_add','relation_delta','trigger_battle','world_shift'].includes(e.type);
       if(!exactKeys(e,targeted?['type','magnitude','target']:['type','magnitude'])) return reject('effect_keys');
       if(!FREE_MAGNITUDES.some(m=>m===e.magnitude)) return reject('magnitude_invalid');
       if(targeted && typeof e.target!=='string') return reject('target_invalid');
       if(e.type==='status_add' && !ALLOWED_EVENT_STATUS_IDS.some(x=>x===e.target)) return reject('status_invalid');
       if(e.type==='relation_delta' && !ids.some(x=>x===e.target)) return reject('relation_target');
       if(e.type==='trigger_battle' && !env.limits?.beasts.some(x=>x===e.target)) return reject('battle_target');
+      if(e.type==='world_shift' && !(env.limits?.worldShifts.some(x=>x.target===e.target) ?? isAllowedWorldShiftTarget(env.loc, e.target)))
+        return reject('world_shift_target');
     }
     if(types.has('retreat') && types.size!==1) return reject('retreat_exclusive');
     if(types.has('trigger_battle') && [...types].some(t=>!['mp_cost','hp_damage','trigger_battle'].includes(t))) return reject('battle_unsettled');
@@ -329,25 +388,62 @@ function pendingRowOf(row: Record<string,unknown>) {
 function worldContext(p:Player,source:EventSource) {
   const w=world(), state=progressOf(p.id,w.tick);
   const chain=source.mode==='chain'?state.chain:null;
+  const pAge=playerAgeViewOf(p,w.day);
   // 追问旧事时，只授权在场且亲历过、或经规则渠道获知此事的人作答。
-  const npcs=aliveNpcsAt(p).filter(n=>!chain || knowsChain(p,n.id,chain)).map(n=>({
-    ...n,...(chain?{evidence:chain.informed?.includes(n.id)?'本人转述，未曾目击':'有知情记录'}:{}),
-    relation:relationBand(relationOf(w.npc[n.id]!,p.id).score)
-  }));
+  const npcs=aliveNpcsAt(p).filter(n=>!chain || knowsChain(p,n.id,chain)).map(n=>{
+    const def=npcDefOf(w,n.id);
+    const nAge=npcAgeProfileOf(w,n.id,def?.realm??0);
+    const dossier=dossierOf(w,n.id);
+    const honor=honorificGuidanceOf({
+      npcAge:nAge.ageYears, npcRealm:def?.realm??0,
+      playerAge:pAge.ageYears, playerRealm:p.realm,
+      playerGender:p.flags.demographics?.gender
+    });
+    return {
+      ...n,...(chain?{evidence:chain.informed?.includes(n.id)?'本人转述，未曾目击':'有知情记录'}:{}),
+      relation:relationBand(relationOf(w.npc[n.id]!,p.id).score),
+      age_years:nAge.ageYears, life_stage:nAge.lifeStageLabel, aging_note:nAge.agingNote,
+      address_hint:honor.npcCallsPlayer,
+      ...(dossier?{appearance:dossier.appearance,speech_style:dossier.speechStyle,obsession:dossier.obsession}:{})
+    };
+  });
   const limits=limitsFor(p,state.chain,!!chain,npcs.length,state.clues.length);
-  const env:InspectEnv={loc:p.loc,aliveNpcIds:new Set(npcs.map(n=>n.id)),names:npcs.map(n=>n.name),limits};
+  const takenDynamicNames = new Set<string>(
+    Object.values(w.npcDefs ?? {}).map(d => d.identity?.name).filter((x): x is string => typeof x === 'string' && x.length > 0)
+  );
+  const env:InspectEnv={
+    loc:p.loc,aliveNpcIds:new Set(npcs.map(n=>n.id)),names:npcs.map(n=>n.name),limits,takenDynamicNames
+  };
   const recent=recentDecisions(p.id);
+  const playerTraits = listActiveTraits(p.id).slice(0, 5).map(t => ({
+    kind: t.kindLabel, name: t.name, summary: t.summary, foreshadow: t.foreshadow
+  }));
+  const gazette = townGazetteForLocation(p.loc);
+  const sectAffair = sectAffairForLocation(p.loc);
+  const localSect = dynamicSectAtLocation(p.loc, p.id);
   const view={
     schema_version:2,player:{loc:p.loc,location_name:LOCATIONS[p.loc]!.name,location_tags:[LOCATIONS[p.loc]!.tag],
       realm_name:playerStageName(p),aspiration:ASPIRATIONS[state.aspiration],time:{day:w.day,hour:w.hour},
+      age_years:pAge.ageYears,age_label:pAge.ageLabel,lifespan_max:pAge.lifespanMax,
+      remaining_lifespan:pAge.remainingYears,life_stage:pAge.lifeStageLabel,
       recent_statuses:activeStatuses(p,w.tick).map(s=>s.name).slice(-5),
-      recent_event_titles:recent.map(x=>x.title),recent_event_types:recent.map(x=>x.event_type)},
+      recent_event_titles:recent.map(x=>x.title),recent_event_types:recent.map(x=>x.event_type),
+      ...(playerTraits.length ? { traits: playerTraits } : {})},
+    ...(gazette ? { town_gazette: { town_name: gazette.townName, theme: gazette.seedLabel, title: gazette.title, sketch: gazette.sketch, rumors: gazette.rumors } } : {}),
+    ...(sectAffair ? { sect_affair: { sect_name: sectAffair.sectName, kind: sectAffair.affairLabel, title: sectAffair.title, notice: sectAffair.notice, rumors: sectAffair.rumors } } : {}),
+    ...(localSect ? { dynamic_sect: { name: localSect.name, style: localSect.styleLabel, alignment: localSect.alignmentLabel, creed: localSect.creed, leader: `${localSect.leaderTitle}${localSect.leaderName}`, signature_art: localSect.signatureArt, standing: localSect.relation?.band ?? '萍水初识' } } : {}),
     aspiration_lens:ASPIRATION_LENSES[state.aspiration],
     source:publicSource(source),present_npcs:npcs,active_chain:chain?chainView(chain):null,
     clues:state.clues.map(({title,hint})=>({title,hint})),
     available_archetypes:limits.cast.map(a=>a.id),archetype_labels:Object.fromEntries(limits.cast.map(a=>[a.id,a.label])),
-    name_candidates:limits.names,allowed_event_types:EVENT_TYPES,allowed_effects:limits.effects,
+    name_candidates:limits.names,
+    name_policy:limits.lockedArchetypeName
+      ? `延续既有事件链，必须沿用旧人姓名「${limits.lockedArchetypeName}」`
+      : '新偶遇可自由拟定 2~4 字古风中文姓名（勿用数字或与已知熟人重名），name_candidates 仅作风格参考；可附 persona_hint（≤36字外貌/执念白描）',
+    existing_dynamic_names:[...takenDynamicNames].slice(0,24),
+    allowed_event_types:EVENT_TYPES,allowed_effects:limits.effects,
     allowed_status_ids:ALLOWED_EVENT_STATUS_IDS,beasts_by_region:limits.beasts,items_by_tag:{materials:limits.items},
+    allowed_world_shifts:limits.worldShifts.map(s=>({target:s.target,label:s.label,current_band:qualitativeBandOfVar(w,s.varKey)})),
     allowed_intents:EVENT_INTENTS,allowed_check_attrs:CHECK_ATTRS.filter(x=>x!=='soul_strength'),
     allowed_roles:ROLES,allowed_tones:TONES
   };
@@ -358,6 +454,45 @@ export function proposing(id:string):boolean { return requesting.has(id); }
 type Roll = {ok:true;proposal:Proposal;event_id?:string;fallback:'fixed_pool'} |
   {ok:false;error:string;fallback:'fixed_pool';stale?:boolean};
 
+/** 仅剥离模型常见无害空字段（如非目标效果上的 target:null、无 start_chain 时的 chain_next:null），不放宽任何安全白名单。 */
+function normalizeLiveWorldProposal(raw: unknown): unknown {
+  if (!isRecord(raw) || raw.schema_version !== 2) return raw;
+  const out: Record<string, unknown> = { ...raw };
+  if (out.category === null || out.category === '') delete out.category;
+  if (Array.isArray(out.involved_npcs)) {
+    out.involved_npcs = out.involved_npcs.map(n => {
+      if (!isRecord(n)) return n;
+      if (n.kind === 'archetype') {
+        const copy = { ...n };
+        if (copy.name === null || copy.name === '') delete copy.name;
+        if (copy.persona_hint === null || copy.persona_hint === '') delete copy.persona_hint;
+        return copy;
+      }
+      return n;
+    });
+  }
+  if (Array.isArray(out.choices)) {
+    out.choices = out.choices.map(c => {
+      if (!isRecord(c)) return c;
+      const copy: Record<string, unknown> = { ...c };
+      if (Array.isArray(copy.effects)) {
+        copy.effects = copy.effects.map(e => {
+          if (!isRecord(e)) return e;
+          const targeted = typeof e.type === 'string' && ['status_add', 'relation_delta', 'trigger_battle', 'world_shift'].includes(e.type);
+          if (!targeted && (e.target === null || e.target === '')) {
+            const ec = { ...e }; delete ec.target; return ec;
+          }
+          return e;
+        });
+      }
+      const hasChain = Array.isArray(copy.effects) && copy.effects.some(e => isRecord(e) && e.type === 'start_chain');
+      if (!hasChain && copy.chain_next === null) delete copy.chain_next;
+      return copy;
+    });
+  }
+  return out;
+}
+
 export async function requestFreeProposal(playerId:string): Promise<Roll> {
   const fail = (error:string, stale=false):Roll => ({ok:false,error,stale,fallback:'fixed_pool'});
   if (requesting.has(playerId)) return fail('inflight',true);
@@ -365,7 +500,9 @@ export async function requestFreeProposal(playerId:string): Promise<Roll> {
   if (!p || !(p.loc in LOCATIONS)) return fail('bad_location',true);
   const blocked = () => getPendingFreeEncounter(playerId) !== null;
   if (blocked() || (engine && otherBreakpoint(p))) return fail('pending',true);
-  if (!isAiEnabled()) return fail('ai_disabled');
+  if (!isAiEnabled() || !isWorldModuleAiEnabled('free_encounter')) {
+    return fail(!isAiEnabled() ? 'ai_disabled' : 'module_disabled');
+  }
   const npcs = aliveNpcsAt(p);
   const w = world();
   const state = progressOf(playerId,w.tick);
@@ -378,21 +515,29 @@ export async function requestFreeProposal(playerId:string): Promise<Roll> {
     const r = await requestAi({
       kind:'free_encounter_proposal',view:{kind:'free_encounter_proposal',ruleText:snapshot,loc:p.loc},
       accounting:{playerId:p.id,scope:'personal'},
-      budget:{...aiBudget('light',Math.max(12000,AI_TIMEOUT_MS),'off'),maxOutputTokens:engine ? 1024 : 500}
+      budget:{...aiBudget('light',Math.max(10000,Math.min(12000,AI_TIMEOUT_MS)),'off'),maxRetries:0,maxOutputTokens:engine ? 1024 : 500}
     });
     const fresh = loadPlayerById(playerId);
     if (!fresh || blocked() || otherBreakpoint(fresh) || !stillValid(fresh,p.loc,[],source))
       return fail('stale_context',true);
     let reason = '';
     const proposal = takeStructured({...r,json:structuredOfResult(r)}, raw => {
-      const result = inspectFreeEncounterProposal(raw,context?.env??{loc:p.loc,aliveNpcIds:new Set(npcs.map(n=>n.id))});
+      const cleaned = engine ? normalizeLiveWorldProposal(raw) : raw;
+      const result = inspectFreeEncounterProposal(cleaned,context?.env??{loc:p.loc,aliveNpcIds:new Set(npcs.map(n=>n.id))});
       if (!result.ok) {reason=result.error;return null;}
       if (engine !== ('schema_version' in result.proposal)) {reason='schema_version';return null;}
       return result.proposal;
     });
-    if (!proposal) return fail(r.ok ? 'schema:'+(reason||'validator_reject') : r.error ?? 'invalid_json');
+    if (!proposal) {
+      const errCode = r.ok ? 'schema:'+(reason||'validator_reject') : r.error ?? 'invalid_json';
+      domainLog('FREE_PROPOSAL_REJECTED', { loc: p.loc, reason: errCode, aiOk: r.ok, model: r.model, fallbackUsed: !!r.fallbackUsed, chars: r.text?.length ?? 0 });
+      return fail(errCode);
+    }
     if ((engine && !inspectFreeEncounterProposal(proposal,worldContext(fresh,source).env).ok) ||
-        !stillValid(fresh,p.loc,peopleOf(proposal),source)) return fail('stale_context',true);
+        !stillValid(fresh,p.loc,peopleOf(proposal),source)) {
+      domainLog('FREE_PROPOSAL_REJECTED', { loc: p.loc, reason: 'stale_context', aiOk: r.ok, model: r.model, fallbackUsed: !!r.fallbackUsed });
+      return fail('stale_context',true);
+    }
     const tick = world().tick;
     transaction(()=>{
       const body = event_id ? {event_id,proposal,source} : proposal;
@@ -462,11 +607,13 @@ export function discardFreeEncounter(playerId:string,eventId?:string,recordReaso
       const factId = appendEventsWithIds(w, [{
         t: 'sys', actor: playerId, loc: locId, audience: 'self', memo: true, text: body
       }]).ids[0] ?? 0;
+      const pForAge = loadPlayerById(playerId);
       rememberEntryOnce(playerId, {
         id: `${recordReason === 'expired' ? 'exp' : 'disc'}_${eventId}`,
         tick: w.tick, day: w.day, title, body, factId,
         subjectId: peopleOf(parsed.proposal)[0],
-        eventType: recordReason
+        eventType: recordReason,
+        ...(pForAge ? { playerAge: playerAgeViewOf(pForAge, w.day).ageYears } : {})
       });
     }
   }
@@ -478,6 +625,9 @@ const MAG_INDEX: Record<FreeMagnitude, 1 | 2 | 3> = { small: 1, medium: 2, large
 /** 玩家拍板：先规则检定与落账（同步事务），再让 LLM 做结果演绎（失败回退事实原文）。 */
 export async function resolveFreeEncounter(playerId: string, choiceId: string, eventId?: string): Promise<FreeResolveResult> {
   const afterCommit:Array<()=>void>=[];
+  let newlyMaterialized: EncounterMaterializeResult | null = null;
+  let newlyGrantedTrait: { traitId: string; themeHint: string } | null = null;
+  let cascadeEvents: GameEvent[] = [];
   let outcome: FreeResolveResult | null = null;
   try {
     outcome = transaction<FreeResolveResult>(() => {
@@ -501,7 +651,13 @@ export async function resolveFreeEncounter(playerId: string, choiceId: string, e
       }
       if (eventId && otherBreakpoint(p)) return {ok:false,error:'pending'};
       const seed = `${playerId}:${eventId ?? parsed.createdTick}:${choiceId}`;
-      const bonusMod = aspChoice ? aspChoice.checkBonus : 0;
+      const aspBonus = aspChoice ? aspChoice.checkBonus : 0;
+      const traitBonus = choice.check_req ? traitCheckBonusOf(p.id, choice.check_req.attr) : 0;
+      const townGz = choice.check_req ? townGazetteForLocation(p.loc) : null;
+      const sectAf = choice.check_req ? sectAffairForLocation(p.loc) : null;
+      const townCheckBonus = townGz?.mods.exploreCheckMod ?? 0;
+      const sectCheckBonus = sectAf?.mods.checkMod ?? 0;
+      const bonusMod = aspBonus + traitBonus + townCheckBonus + sectCheckBonus;
       const check = choice.check_req ? checkAttr(p, choice.check_req.attr, choice.check_req.dc, seed, bonusMod) : null;
       if ('effects' in choice) {
         if (!eventId || !('schema_version' in parsed.proposal)) return {ok:false,error:'pending_corrupt'};
@@ -509,8 +665,18 @@ export async function resolveFreeEncounter(playerId: string, choiceId: string, e
           discardFreeEncounter(playerId,eventId,'expired');
           return {ok:false,error:'stale_context'};
         }
-        const note = aspChoice ? `志向「${aspChoice.aspirationLabel}」契合（检定 +${aspChoice.checkBonus}）` : undefined;
-        return settleWorldChoice({p,proposal:parsed.proposal,choice,eventId,source:parsed.source,check,note,afterCommit});
+        const notes: string[] = [];
+        if (aspChoice) notes.push(`志向「${aspChoice.aspirationLabel}」契合（检定 +${aspChoice.checkBonus}）`);
+        if (traitBonus !== 0) notes.push(`命格词条修正（检定 ${traitBonus > 0 ? '+' : ''}${traitBonus}）`);
+        if (townCheckBonus > 0 && townGz) notes.push(`${townGz.townName}「${townGz.seedLabel}」时局助力（检定 +${townCheckBonus}）`);
+        if (sectCheckBonus > 0 && sectAf) notes.push(`${sectAf.sectName}「${sectAf.affairLabel}」风波助力（检定 +${sectCheckBonus}）`);
+        const note = notes.length ? notes.join('；') : undefined;
+        return settleWorldChoice({
+          p,proposal:parsed.proposal,choice,eventId,source:parsed.source,check,note,afterCommit,
+          onMaterialized: m => { newlyMaterialized = m; },
+          onTraitGranted: t => { newlyGrantedTrait = t; },
+          onCascadeEvents: evs => { cascadeEvents = evs; }
+        });
       }
       const effect=choice.outcome;
       const passed = !check || check.outcome === 'success' || check.outcome === 'crit_success' || check.outcome === 'partial';
@@ -614,6 +780,38 @@ export async function resolveFreeEncounter(playerId: string, choiceId: string, e
   if (outcome.ruleText === undefined || outcome.narration === undefined) return { ok: false, error: 'resolve_failed' };
   let settled: FreeResolveResult & { ruleText: string; narration: string } = { ...outcome, ruleText: outcome.ruleText, narration: outcome.narration };
 
+  /* 公开/场景级后效（world_shift / rumor_add）经统一 persistBatch 管线沉淀 NPC 观察、传闻、机会队列与认知。 */
+  if (cascadeEvents.length) {
+    try {
+      publishWorldEncounterEvents(cascadeEvents);
+    } catch (e) {
+      domainLog('FREE_CASCADE_FAILED', { error: e instanceof Error ? e.message.slice(0, 120) : 'cascade_failed' });
+    }
+  }
+
+  /* 若本次结算刚落户新的动态活人，经 fast 槽位深化其冻结人设档案（失败/超时静默保留规则档案）。 */
+  if (newlyMaterialized) {
+    const mat: EncounterMaterializeResult = newlyMaterialized;
+    try {
+      await enrichDynamicNpcDossier({
+        npcId: mat.npcId,
+        loc: mat.loc,
+        proposalTitle: mat.proposalTitle,
+        choiceLabel: mat.choiceLabel,
+        intentTag: mat.intentTag,
+        ...(mat.personaHint ? { personaHint: mat.personaHint } : {})
+      });
+    } catch { /* 人设深化失败不影响已落库结算 */ }
+  }
+
+  /* 若本次结算触发了后天历劫词条，经 fast 槽位深化其文案（失败保留规则词条，不改数值）。 */
+  if (newlyGrantedTrait) {
+    const gt: { traitId: string; themeHint: string } = newlyGrantedTrait;
+    try {
+      await enrichTraitWithAi(playerId, gt.traitId, gt.themeHint);
+    } catch { /* 词条深化失败不影响已落库结算 */ }
+  }
+
   /* 结果演绎：仅在事实已落库之后调用；失败/审核不过保留规则事实原文。 */
   const p = loadPlayerById(playerId);
   if (!p) return settled;
@@ -626,11 +824,12 @@ export async function resolveFreeEncounter(playerId: string, choiceId: string, e
         loc: p.loc
       },
       accounting: { playerId: p.id, scope: 'personal' },
-      budget: aiBudget('light', Math.max(8000, AI_TIMEOUT_MS), 'off')
+      budget: { ...aiBudget('light', Math.max(8000, Math.min(10000, AI_TIMEOUT_MS)), 'off'), maxRetries: 0 }
     });
     if (r.ok && r.text) {
-      const safe = guardPolishedText(settled.ruleText, r.text, settled.ruleText);
-      if (safe) {
+      const guarded = guardPolishedTextReason(settled.ruleText, r.text, settled.ruleText);
+      if (guarded.ok) {
+        const safe = guarded.text;
         const factEventId = settled.factEventId;
         const choiceId = settled.choiceId;
         const ruleText = settled.ruleText;
@@ -643,6 +842,8 @@ export async function resolveFreeEncounter(playerId: string, choiceId: string, e
           });
         } catch { /* 展示缓存失败不影响已落库事实 */ }
         settled = next;
+      } else {
+        domainLog('FREE_RESULT_POLISH_REJECTED', { loc: p.loc, reason: guarded.reason, detail: guarded.detail ?? '' });
       }
     }
   } catch { /* AI 失败不影响已落库结算 */ }

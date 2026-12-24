@@ -22,6 +22,7 @@
  *    **世界只演化一次，与在线人数无关。**
  */
 import { tickNpcFortune } from './npc-fortune.ts';
+import { tickNpcRandomLife, tickNpcRandomLifeRumor } from './npc-random-life.ts';
 import { socialExchangeActors } from './living-world/social-exchange.ts';
 import { reserveSocialActors } from './living-world/social-reservation.ts';
 import {mentorLifeActors} from './ch3-mentor-autonomy.ts';
@@ -45,6 +46,7 @@ import { incidentBeastsAt, tickIncidents } from './incident.ts';
 import { tickLifecycle } from './npc-lifecycle.ts';
 /* ★ T-048：生面孔的**唯一生成入口**（身份 / 人格 / id / 额度 / spawnTick 都在那一处一起发生） */
 import { spawnTransient } from './npc-identity.ts';
+import { randomNpcBirthBinding } from './random-npc-scope.ts';
 /* ★ T-055：信息传播。它属于**世界演化**（已有 Knowledge → NPC 间社会传播），
    所以挂 `tickClock`（逐 tick）而**不是** `persistBatch`（那是"谁看见了"那一层）。
    跨地点不传：只有同地点的 NPC 才可能；跨地点靠持有者自己走过去（见 propagation.ts 文件头）。 */
@@ -222,9 +224,10 @@ export function worldTick(
   intentOptions?.onApplied?.(intentApplied);
   for (const event of intentApplied.events) events.push(event);
 
+  let movedThisTick = new Set<string>();
   const releaseSocial = reserveSocialActors(state.world,new Set([...socialExchangeActors(state.world),...mentorLifeActors(state.world)]));
   try {
-  const movedThisTick = tickNpcMove(state, events, stats, new Set(intents.map(i=>i.actorId)));
+  movedThisTick = tickNpcMove(state, events, stats, new Set(intents.map(i=>i.actorId)));
   /* ★ T-061：T-027 的「走动过的不做事」对 **Intent 移动**同样成立 ——
      他本 tick 已经挪过一步（执行器已把这次的移动机会用掉）⇒ 不该再顺手做一件本职行为。 */
   for (const id of intentApplied.moved) movedThisTick.add(id);
@@ -290,6 +293,8 @@ export function worldTick(
   tickIncidents(state, events);                          /* T-095 世界事件（出事） */
   /* ★ T-179：NPC 机缘（每个世界日子时一拍；随机取 lod.draw 哈希 ⇒ 不碰 Math.random，追加在最后也不让别人的骰子错位） */
   tickNpcFortune(state, events);                         /* T-179 NPC 机缘 */
+  /* ★ 永不枯竭的 NPC 随机生活循环（受 world.npcRandomLife 门控，lod.draw 哈希确定性驱动，不碰 Math.random） */
+  tickNpcRandomLife(state, events, movedThisTick);
 
     /*
      * ★ T-057：这一处是**唯一的**"本函数产出了多少事件"的记数点。
@@ -394,7 +399,7 @@ function settleLifecycleAndSpawn(state: TickState, stats?: SimulationStats): str
  * 于是稳态大约同时有 2~3 个路人，**永远碰不到 `MAX_TRANSIENT = 24`**（上限只是保险丝）。
  * 这个数刻意取小：T-048 的验收是"生成能力"，不是"城镇人口模拟"。
  */
-export const SPAWN_CHANCE = 0.08;
+export const SPAWN_CHANCE = 0.15;
 
 /**
  * 可以生成生面孔的地点（**排序后**）。
@@ -404,7 +409,8 @@ export const SPAWN_CHANCE = 0.08;
  * 而排序把它钉成一条与书写顺序无关的稳定清单。
  */
 // Registered configurations can add locations after module initialization.
-const spawnLocations = (): readonly string[] => Object.keys(LOCATIONS).sort();
+const spawnLocations = (): readonly string[] =>
+  Object.keys(LOCATIONS).filter((loc) => randomNpcBirthBinding(loc) !== null).sort();
 
 /**
  * 由 `(worldSeed, namespace, tick)` 派生一个 `[0,1)` 的**确定性**随机数 —— 纯函数。
@@ -479,6 +485,7 @@ export function tickClock(state: TickState, events: GameEvent[], stats?: Simulat
   /* T-027：世界级事件。**必须挂在这里**（逐 tick）—— 它是按世界日判定的
      （`tick % 12 === 0`），放到「每次演化只跑一次」的 worldTick 里会被 rest 整步跳过。 */
   tickWorldEvents(state, events, stats);                 /* wave2:T-027 世界级事件 */
+  tickNpcRandomLifeRumor(state, events);                 /* 每日随机生活风闻（受 world.npcRandomLife 门控） */
   /*
    * ★ T-055（M5-C）：信息传播 —— 「某个 NPC 知道的」 ⇒ 「同地点的另一个 NPC 听到了」。
    *

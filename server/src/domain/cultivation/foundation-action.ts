@@ -15,6 +15,7 @@ import { advanceGoldenLayer, attemptGoldenCore, goldenViewOf, type GoldenSelecti
 import { cultivationName } from './stage.ts';
 import type { FoundationPreparationView } from '../../shared/foundation-view.ts';
 import { expandedViewOf } from './expanded-action.ts';
+import { advancePlayerEventMonths, lifespanBreakthroughNote, playerAgeViewOf } from '../age-lifespan.ts';
 
 export function blockersOf(p: Player): FoundationPreparation['blockers'] {
   return [
@@ -111,12 +112,15 @@ export function attemptFoundation(state: GameState, events: GameEvent[], expecte
   // No random roll. Every required quantity was checked against real, non-quest inventory.
   for (const cost of ready.costs) if (!removeItem(p, cost.itemId, cost.quantity)) throw new Error('foundation_inventory_changed');
   const hpBefore = p.hpMax, mpBefore = p.mpMax, atkBefore = p.atk;
+  const beforeAge = playerAgeViewOf(p, state.world.day);
   p.cultivation = ready.target; // realm=9 remains a bounded legacy projection, never 10..27.
   p.cult = 0; p.cultNeed = CH3_FOUNDATION.nextCultivationRequired;
   p.hpMax += CH3_FOUNDATION.hpGrowth; p.mpMax += CH3_FOUNDATION.mpGrowth; p.atk += CH3_FOUNDATION.atkGrowth;
   p.hp = p.hpMax; p.mp = p.mpMax;
+  advancePlayerEventMonths(p, state.world.day, 6);
+  const lifeNote = lifespanBreakthroughNote(beforeAge, p, state.world.day);
   const record = ((p.flags.chapter2 ??= {}).breakthrough ??= {});
-  const text = `筑基成功，踏入筑基一层。气血上限 ${hpBefore}→${p.hpMax}，灵力上限 ${mpBefore}→${p.mpMax}，攻伐 ${atkBefore}→${p.atk}。已消耗${ready.costs.map(c => c.itemId + '×' + c.quantity).join('、')}。`;
+  const text = `筑基成功，踏入筑基一层。气血上限 ${hpBefore}→${p.hpMax}，灵力上限 ${mpBefore}→${p.mpMax}，攻伐 ${atkBefore}→${p.atk}。${lifeNote ? lifeNote + '。' : ''}已消耗${ready.costs.map(c => c.itemId + '×' + c.quantity).join('、')}。`;
   record.attemptSeq = seq + 1;
   record.receipt = { seq: seq + 1, realm: 9, at: state.now ?? 0, success: true, mode: 'perfect', loss: 0,
     ganwuBefore: record.ganwu ?? 0, ganwuAfter: record.ganwu ?? 0, pills: [], text, cultivationKind: 'foundation', policyVersion: CH3_FOUNDATION.revision };
@@ -144,6 +148,7 @@ function advanceFoundationLayer(state: GameState, events: GameEvent[], seq: numb
   if (!changeStones(p, { low: -cost.stones })) throw new Error('foundation_stones_changed');
   const next = stage.layer + 1;
   const hpBefore = p.hpMax, mpBefore = p.mpMax, atkBefore = p.atk;
+  const beforeAge = playerAgeViewOf(p, state.world.day);
   p.hpMax = Math.round(p.hpMax * (1 + CH3_FOUNDATION_LAYERS.hpPct));
   p.mpMax = Math.round(p.mpMax * (1 + CH3_FOUNDATION_LAYERS.mpPct));
   p.atk += CH3_FOUNDATION_LAYERS.atkStep;
@@ -152,10 +157,12 @@ function advanceFoundationLayer(state: GameState, events: GameEvent[], seq: numb
   p.cult = Math.max(0, p.cult - p.cultNeed);
   p.cultNeed = foundationCultNeedOf(next);
   if (p.cult > p.cultNeed) p.cult = p.cultNeed;
+  advancePlayerEventMonths(p, state.world.day, 6);
+  const lifeNote = lifespanBreakthroughNote(beforeAge, p, state.world.day);
   const name = cultivationName(p.cultivation);
   const record = ((p.flags.chapter2 ??= {}).breakthrough ??= {});
   const spent = '已消耗' + cost.materials.map(m => m.itemId + '×' + m.quantity).join('、') + '与' + cost.stones + '下品灵石。';
-  const text = `晋升${name}。${spent}气血上限 ${hpBefore}→${p.hpMax}，灵力上限 ${mpBefore}→${p.mpMax}，攻伐 ${atkBefore}→${p.atk}。${next >= CH3_FOUNDATION_LAYERS.maxLayer ? '筑基九层已成，结丹尚未开放。' : ''}`;
+  const text = `晋升${name}。${spent}气血上限 ${hpBefore}→${p.hpMax}，灵力上限 ${mpBefore}→${p.mpMax}，攻伐 ${atkBefore}→${p.atk}。${lifeNote ? lifeNote + '。' : ''}${next >= CH3_FOUNDATION_LAYERS.maxLayer ? '筑基九层已成，结丹尚未开放。' : ''}`;
   record.attemptSeq = seq + 1;
   record.receipt = { seq: seq + 1, realm: 9, at: state.now ?? 0, success: true, mode: 'perfect', loss: 0,
     ganwuBefore: record.ganwu ?? 0, ganwuAfter: record.ganwu ?? 0, pills: [], text, cultivationKind: 'foundation', policyVersion: CH3_FOUNDATION.revision };

@@ -23,7 +23,19 @@ export const AI_CALL_LIMITS = Object.freeze({
   playtest_agent: 300, // T-139: per isolated run owner; game limits remain independent.
   /* 独立项目新增：随机奇遇提案 + 结果演绎（共享每日总限额另由 AI_PERSONAL/SHARED_DAY_LIMIT 控制） */
   free_encounter_proposal: 60,
-  free_encounter_result: 60
+  free_encounter_result: 60,
+  /* 独立项目新增：托管日常自主念头（fast 槽位候选择行）与途中手记（fast 槽位攒步微叙事） */
+  host_daily_intent: 64,
+  host_travel_note: 48,
+  /* 独立项目新增：动态落户 NPC 人设深化（每名新落户活人一生至多深化一次） */
+  npc_persona_seed: 24,
+  /* 独立项目新增：人物命格与后天历练词条执笔（个人日限额） */
+  player_trait_forge: 16,
+  /* 独立项目新增：小镇周期风貌与坊间流言执笔（全服共享，每镇每周期至多一次） */
+  town_gazette: 24,
+  /* 独立项目新增：核心宗门风波 + 江湖随机小宗门执笔（全服共享，低频冻结） */
+  sect_affair_gen: 16,
+  dynamic_sect_forge: 12
 });
 /** Preserve the original closed planning table; the separately reviewed quota has its own policy. */
 export type AiBudgetKind = keyof typeof AI_CALL_LIMITS | 'npc_chat_adjudication';

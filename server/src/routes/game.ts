@@ -41,7 +41,11 @@ import { runWithNpcIntent } from '../game/npc-cn-intent/index.ts';
 import { runWithNpcChatAdjudication } from '../game/npc-chat-adjudication.ts';
 import {createActionRequestBudget} from '../game/action-request-budget.ts';
 import { auditNote } from '../game/audit-log.ts';
-import { RED_EDGE_CUSTOMER_PRICE_ENABLED } from '../shared/config.ts';
+import { LLM_WORLD_ENGINE_ENABLED, RED_EDGE_CUSTOMER_PRICE_ENABLED } from '../shared/config.ts';
+import { tickEventGauge } from '../game/llm-world-engine.ts';
+import { maybeTriggerManualWorldEvent } from '../game/host-runner.ts';
+import { progressOf } from '../db/repositories/llm-world-state-repo.ts';
+import { LLM_WORLD_EVENT_GAUGE_THRESHOLD } from '../shared/config.ts';
 
 const VALID = new Set<string>(ACTION_TYPES as readonly string[]);
 const DIRS = new Set<string>(['n', 's', 'e', 'w']);
@@ -220,10 +224,17 @@ export function registerGame(app: FastifyInstance): void {
       current => runWithNpcIntent(current, action,
       current => {
         p = current.player;
+        const fromLoc = current.player.loc;
         settlementBefore = structuredClone(p);
         if (action.type === 'tournament') tournamentBefore = buildSnapshot(p).tournament;
-        return runAction(current.player, action);
+        return runAction(
+          current.player,
+          action,
+          LLM_WORLD_ENGINE_ENABLED ? actor => tickEventGauge(actor, action.type, actor.loc !== fromLoc) : undefined
+        );
       }, undefined, refreshIntentState,requestBudget), refreshIntentState,{budget:requestBudget});
+    const worldEventTriggered = outcome.ok ? maybeTriggerManualWorldEvent(p.id, action.type) : false;
+    const engineProgress = LLM_WORLD_ENGINE_ENABLED ? progressOf(p.id, world().tick) : null;
     if (!outcome.ok && outcome.error) {
       /* 非法意图返回 400 而不是 500 —— 这是玩家输入问题，不是服务端故障 */
       reply.code(400);
@@ -238,7 +249,22 @@ export function registerGame(app: FastifyInstance): void {
       eventIds: outcome.eventIds ?? [], guidance: snapshot.guidance, tick: snapshot.world.tick }) : undefined;
     const sceneSettlement = sceneSettlementOf(settlementBefore, p, action, outcome.events, outcome.eventIds ?? [], outcome.ok, ch1RewardReceipt,
       { tournamentBefore, tournamentAfter: snapshot.tournament });
-    return { ...outcome, ...(action.talkTurnId?{talkTurnId:action.talkTurnId}:{}), snapshot, ...(ch1RewardReceipt ? { ch1RewardReceipt } : {}), ...(sceneSettlement ? { sceneSettlement } : {}) };
+    return {
+      ...outcome,
+      ...(action.talkTurnId ? { talkTurnId: action.talkTurnId } : {}),
+      snapshot,
+      ...(ch1RewardReceipt ? { ch1RewardReceipt } : {}),
+      ...(sceneSettlement ? { sceneSettlement } : {}),
+      ...(worldEventTriggered ? { worldEventTriggered: true } : {}),
+      ...(engineProgress ? {
+        worldEngineGauge: {
+          gauge: engineProgress.gauge,
+          threshold: LLM_WORLD_EVENT_GAUGE_THRESHOLD,
+          cooldownSteps: engineProgress.cooldown,
+          triggering: worldEventTriggered
+        }
+      } : {})
+    };
   });
 
   /** 世界快照：当前地点 / 出口 / 在场 NPC 与玩家 / 世界时间 / 自身状态 */

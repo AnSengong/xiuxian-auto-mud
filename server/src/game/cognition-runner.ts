@@ -84,7 +84,7 @@ import {
 import { personalityOf } from '../domain/npc-identity.ts';
 import { layerOf, memoryOf } from '../domain/npc-memory.ts';
 import { relationBand, relationOf } from '../domain/relations.ts';
-import { aiBudget, requestAi, type AiRequest, type AiResult } from './ai-gateway.ts';
+import { aiBudget, requestAi, waitForLivingWorldAiCapacity, type AiRequest, type AiResult } from './ai-gateway.ts';
 import { enqueueIntent, type IntentQueue } from './intent-queue.ts';
 import { domainLog } from './domain-log.ts';
 
@@ -574,6 +574,13 @@ export function createCognitionRunner(opts: CognitionRunnerOptions): CognitionRu
     /* ---- 异步段：只碰 provider 与队列 ---- */
     let result: AiResult;
     try {
+      /* 真实网关下错峰等待同拍 npc_dialogue 释放后台槽位，避免同一次交谈自撞 gateway_busy（单测注入的假 transport 不受影响）。 */
+      if (transport === GATEWAY_TRANSPORT) {
+        await new Promise<void>(resolve => setTimeout(resolve, 40));
+        if (stats.stopped) return;
+        await waitForLivingWorldAiCapacity(() => !stats.stopped, 4500);
+        if (stats.stopped) return;
+      }
       result = await transport({ kind: 'cognition', view, budget: aiBudget('heavy') });
     } catch (e) {
       /* 传输层本该永不抛（`requestAi` 的契约），但注入的实现可能抛 ⇒ 兜底，绝不冒泡 */

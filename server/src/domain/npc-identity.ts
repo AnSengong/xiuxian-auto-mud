@@ -41,7 +41,7 @@
  * 所以优先级里第 ② 层现在是**空的一层**，但它有真实的读取代码与定向断言（不是空壳）。
  */
 import type {
-  NpcIdentity, NpcPersistentDef, NpcPersonality, NpcTier, WorldState
+  NpcIdentity, NpcPersonaDossier, NpcPersistentDef, NpcPersonality, NpcTier, WorldState
 } from './types.ts';
 import { npcDefOf, staticNpcDef } from './npc-registry.ts';
 import { hashSeed, worldSeedOf } from './store.ts';
@@ -471,6 +471,37 @@ export function storedPersonalityOf(world: WorldState, npcId: string): NpcPerson
   return storedPersistentDefOf(world, npcId)?.personality ?? null;
 }
 
+/** 读取动态落户 NPC 的冻结人设档案（外貌/口吻/身世/执念）。无则返回 null。 */
+export function dossierOf(world: WorldState, npcId: string): NpcPersonaDossier | null {
+  const d = storedPersistentDefOf(world, npcId)?.dossier;
+  return d ? { ...d } : null;
+}
+
+function asDossier(v: unknown): NpcPersonaDossier | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const o = v as Record<string, unknown>;
+  const appearance = o['appearance'];
+  const speechStyle = o['speechStyle'];
+  const backstory = o['backstory'];
+  const obsession = o['obsession'];
+  const source = o['source'];
+  const seededAtTick = o['seededAtTick'];
+  if (!isNonEmptyString(appearance) || appearance.length > 48) return null;
+  if (!isNonEmptyString(speechStyle) || speechStyle.length > 36) return null;
+  if (!isNonEmptyString(backstory) || backstory.length > 72) return null;
+  if (!isNonEmptyString(obsession) || obsession.length > 48) return null;
+  if (source !== 'ai' && source !== 'rule') return null;
+  if (!isFiniteNumber(seededAtTick) || seededAtTick < 0) return null;
+  return {
+    appearance,
+    speechStyle,
+    backstory,
+    obsession,
+    source,
+    seededAtTick: Math.trunc(seededAtTick)
+  };
+}
+
 /* ============================ 校验 ============================ */
 
 function isNonEmptyString(v: unknown): v is string {
@@ -554,10 +585,12 @@ function asPersistentDef(v: unknown): NpcPersistentDef | null {
    * 回落派生（pastOf ②③），**不**连带判整份快照作废（那会让身份与人格一起被重造，代价不对等）。
    */
   const past = asPast(o['past']);
+  const dossier = asDossier(o['dossier']);
   return {
     identity,
     personality,
     ...(past ? { past } : {}),
+    ...(dossier ? { dossier } : {}),
     ...(isFiniteNumber(at) ? { promotedAt: at } : {}),
     ...(isNonEmptyString(reason) ? { reason } : {}),
     ...(isFiniteNumber(src) && src > 0 ? { sourceEventId: src } : {})

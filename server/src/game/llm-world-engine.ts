@@ -167,10 +167,14 @@ export function setAspiration(id: string, value: unknown): boolean {
   return true;
 }
 
+/** 手动模式下满机缘后会自动异步触发奇遇的活跃行旅/探查动作（歇息与闭关仅累计机缘，不打断静修）。 */
+export const MANUAL_TRIGGER_ACTIONS: ReadonlySet<string> = new Set(['move', 'explore', 'search', 'hunt']);
+
 export function tickEventGauge(p: Player, action: string, moved: boolean): void {
   if (!enabled) return;
-  const points = action==='move' ? (moved ? 3 : 0) : ['explore','search'].includes(action) ? 2 :
-    ['cultivate','rest'].includes(action) ? 1 : 0;
+  const points = action==='move' ? (moved ? 3 : 0) : ['explore','search','hunt'].includes(action) ? 2 :
+    ['cultivate','meditate','rest'].includes(action) ? 1 : 0;
+  if (points <= 0) return;
   const tick = world().tick;
   const state = progressOf(p.id,tick);
   if (state.cooldown > 0) state.cooldown--;

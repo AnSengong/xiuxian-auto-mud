@@ -7,7 +7,7 @@ import { chapterPolicy, type ChapterPolicy } from './chapter-guard.ts';
 
 export const CHAPTER_CUE_MAX_ITEMS = 2;
 export const CHAPTER_CUE_MAX_CHARS = 60;
-export interface ChapterCue { source: 'martial' | 'case_report' | 'heart' | 'bridge' | 'story'; text: string }
+export interface ChapterCue { source: 'martial' | 'case_report' | 'heart' | 'bridge' | 'story' | 'town_gazette' | 'sect_affair'; text: string }
 
 export function chapterCueOf(player: Player, npcId: string, policy: ChapterPolicy = chapterPolicy(player, npcId, '')): ChapterCue[] {
   const c = player.flags.chapter1;

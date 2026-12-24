@@ -56,7 +56,7 @@ export const SHOPS: Readonly<Record<string, ShopDef>> = {
   /* 酒肆：填肚子的；★ MAP-COG-2 掌柜兼卖一张镇外简图（南来北往的人留下的手绘） */
   wangzhanggui: { goods: ['干粮', '镇外山道简图'] },
   /* 药铺：疗伤、补气、冲关（引气丹 60 —— 规格 §2.3 写明的三条来源之一） */
-  chenyaoshi: { goods: ['疗伤丹', '聚气散', '引气丹'] },
+  chenyaoshi: { goods: ['疗伤丹', '聚气散', '引气丹', '长青灵露', '固元延寿丹'] },
   /* 铁匠铺：兵器与护具（护具表 `data/armor.ts` 的 `from` 写着"铁匠铺可买"） */
   zhaotieshan: { goods: ['木棍', '短刀', '粗铁剑', '优质铁剑', '夹棉护衣', '软甲', '铁叶甲', '青布道袍'] }
 };

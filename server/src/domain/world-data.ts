@@ -554,6 +554,14 @@ export const ITEMS: Record<string, ItemDef> = {
     key: '引气丹', type: 'use', gate: 'qi', price: 60,
     desc: '蜡封的丹丸，入喉一线热。凡人气满而不得其门时，含它冲关。'
   },
+  '长青灵露': {
+    key: '长青灵露', type: 'use', price: 90,
+    desc: '山间灵泉所凝的青碧玉露，饮之可滋养本源，延寿三年（凡丹延寿一生至多六十年）。'
+  },
+  '固元延寿丹': {
+    key: '固元延寿丹', type: 'use', price: 180,
+    desc: '凝草木生机炼成的延寿丹丸，服之可固本培元、增寿十年（凡丹延寿一生至多六十年）。'
+  },
   '干粮': { key: '干粮', type: 'use', food: 30, price: 5, desc: '硬得硌牙，管饱。' },
   '兽皮': { key: '兽皮', type: 'mat', price: 12, desc: '硝得还行，能做件软甲。' },
   '铜钱串': { key: '铜钱串', type: 'mat', price: 1, desc: '七八枚，锈在一起了。' },

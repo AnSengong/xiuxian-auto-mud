@@ -10,7 +10,7 @@ import {
   requestFreeProposal, getPendingFreeEncounter, resolveFreeEncounter, discardFreeEncounter
 } from '../game/free-encounter.ts';
 import { listPendingRewards, claimPendingReward, discardPendingReward } from '../game/reward-service.ts';
-import { setHostActivity } from '../game/host-runner.ts';
+import { setHostActivity, clearHostPauseIf } from '../game/host-runner.ts';
 import {
   listScarceResources, bidScarceResource, resolveScarceContention
 } from '../game/scarce-resources.ts';
@@ -75,6 +75,7 @@ export function registerExtensions(app: FastifyInstance): void {
     let r;
     try { r = await resolveFreeEncounter(p.id, choiceId, typeof body.event_id==='string' ? body.event_id : undefined); }
     finally { setHostActivity(p.id, null); }
+    if (r.ok) clearHostPauseIf(p.id, 'free_encounter');
     return { ...r, ...(r.ok ? { snapshot: snapshotOf(p.id), pendingRewards: listPendingRewards(p.id) } : {}) };
   });
   app.post('/free-encounter/discard', async (req, reply) => {

@@ -171,6 +171,37 @@ export const DEFAULT_NPC_REALM0 = 0;
 /** 静态表外的人，说明栏只有这一句 —— 真实身份归 T-046，人格归 T-047 */
 const DYNAMIC_DESC = '生面孔。你在这镇上没见过此人。';
 
+const ENCOUNTER_OCCUPATION_FLAVOR: Readonly<Record<string, { desc: string; lines: readonly string[] }>> = {
+  游方散修: {
+    desc: '风尘仆仆的游方散修，腰间悬着旧玉佩与灵符，眼神沉静。',
+    lines: ['"四海为家，难得在这小地方又撞见故人。"', '"山外风声紧得很，道友行走也多加留神。"', '"修行一道，一半靠打坐，一半靠见识。"']
+  },
+  行脚游商: {
+    desc: '挑着货箱的行脚游商，走南闯北，消息灵通得很。',
+    lines: ['"巧了，咱们竟又碰上了！近来可顺当？"', '"这几处地界的行情一日三变，我多走两步也能多听些风声。"', '"买卖不在大小，交情才是长久的本钱。"']
+  },
+  采药客: {
+    desc: '背着竹编药篓的采药客，衣袖间带着淡淡草木苦香。',
+    lines: ['"前日山里露水重，好些嫩草都冒了头。"', '"多亏上回照应，这一带的山径我走得熟，往后有事尽管开口。"', '"采药讲究时机，错过了这一茬，就得等明年了。"']
+  },
+  受伤修士: {
+    desc: '脸色仍带几分苍白的修士，气息已稳下许多，眉宇间仍有戒色。',
+    lines: ['"伤势好了大半，欠你的这份人情我记着。"', '"江湖险恶，能信得过的人不多，道友算一个。"', '"等我把旧伤彻底调理利索，还要再往山外走一遭。"']
+  },
+  邪修: {
+    desc: '周身隐有阴冷灵气的黑袍修士，眼神晦暗难明。',
+    lines: ['"哼，冤家路窄，倒真能在这儿再遇上你。"', '"别多管闲事，各走各的道对谁都好。"', '"正邪不过胜败二字，早晚咱们还得再较量一回。"']
+  },
+  山贼: {
+    desc: '满脸风霜、眼神凶悍的绿林汉子，手总有意无意按在腰刀上。',
+    lines: ['"怎么，上回的事还没算清？"', '"在这片地界晃悠，招子最好放亮些。"', '"老子记性好得很，谁给过脸、谁砸过场，一笔都忘不了。"']
+  },
+  宗门使者: {
+    desc: '衣冠整肃的宗门使者，举止有度，似带着公干在外奔走。',
+    lines: ['"道友别来无恙，前番际会至今记忆犹新。"', '"宗门差事繁杂，我也只能在各处镇甸短暂歇脚。"', '"若日后有机缘上山，不妨报我名号一叙。"']
+  }
+};
+
 /**
  * 动态 NPC 的兜底台词（**闭集**，全部是通用寒暄）。
  *
@@ -330,39 +361,33 @@ export function npcNameOf(world: WorldState, id: string): string | null {
 
 function dynamicDef(world: WorldState, id: string): ResolvedNpc {
   const seed = hashSeed(worldSeedOf(world), 'dynamic', id);
-  /*
-   * ★ T-049：**快照存在时，姓名由快照给**（下面的 `frozen`）。
-   *
-   * 为什么必须补这一条：姓名是 `hashSeed(worldSeed, 'dynamic', id)` 派生的，
-   * 而 promote 之后的权威是 `npcdef:<id>` 的快照（架构 §5.6 / D-054）。
-   * 若这里仍然现算，那么**换一个世界种子就会让一个"被世界记住的人"换名字** ——
-   * 而"此后不得由生成器重造这个人"正是 §5.6 要保证的事
-   * （身份快照里的 `name` 与它必须永远是同一个值；T-046 有一条"只有一处姓名"的断言）。
-   *
-   * ⚠️ 世界种子在正常运行中不会变（它落 `world_meta` 的 `seed` 键），
-   * 所以这条在今天是**兜底**而非热修 —— 但"依赖某个字段恰好不变"不算保证，
-   * 快照优先才是。这一行让 §5.6 在**姓名**上也成为无条件成立的性质。
-   */
+  const frozen = world.npcDefs?.[id]?.identity;
+  const occupation0 = frozen?.occupation0 ?? DEFAULT_NPC_OCCUPATION;
+  const flavor = id.startsWith('enc_') ? ENCOUNTER_OCCUPATION_FLAVOR[occupation0] : undefined;
+  const isEncounterNpc = id.startsWith('enc_');
   return {
     id,
     name: dynamicName(world, id, seed),
-    tier: 0,
-    desc: DYNAMIC_DESC,
-    lines: pickSeededUnique(DYNAMIC_LINES, seed, DYNAMIC_LINE_COUNT, 'line'),
+    tier: frozen?.tier0 ?? 0,
+    desc: flavor?.desc ?? DYNAMIC_DESC,
+    lines: flavor?.lines ?? pickSeededUnique(DYNAMIC_LINES, seed, DYNAMIC_LINE_COUNT, 'line'),
     loc: world.npc[id]?.loc ?? '',
     /* 静态表外的人 = transient 档（架构 §7 三档语义）；升格后由运行时改写 */
     persistence: 'transient',
-    /* 出身初值全部走兜底档位（T-046）—— 生成器（T-048）将来会给出真正的 seed 派生值 */
-    realm: DEFAULT_NPC_REALM0,
-    gender: DEFAULT_NPC_GENDER,
-    age0: DEFAULT_NPC_AGE0,
-    origin: world.npc[id]?.randomNpcBinding?.origin ?? DEFAULT_NPC_ORIGIN,
-    ...(world.npc[id]?.randomNpcBinding ? { home: world.npc[id]!.randomNpcBinding!.birthLocation, roam: true } : {}),
-    occupation0: DEFAULT_NPC_OCCUPATION,
-    faction0: DEFAULT_NPC_FACTION,
-    realm0: DEFAULT_NPC_REALM0,
-    currentFaction: DEFAULT_NPC_FACTION,
-    currentOccupation: DEFAULT_NPC_OCCUPATION,
+    realm: frozen?.realm0 ?? DEFAULT_NPC_REALM0,
+    gender: frozen?.gender ?? DEFAULT_NPC_GENDER,
+    age0: frozen?.age0 ?? DEFAULT_NPC_AGE0,
+    origin: frozen?.origin ?? world.npc[id]?.randomNpcBinding?.origin ?? DEFAULT_NPC_ORIGIN,
+    ...(world.npc[id]?.randomNpcBinding
+      ? { home: world.npc[id]!.randomNpcBinding!.birthLocation, roam: true }
+      : isEncounterNpc
+        ? { roam: true }
+        : {}),
+    occupation0,
+    faction0: frozen?.faction0 ?? DEFAULT_NPC_FACTION,
+    realm0: frozen?.realm0 ?? DEFAULT_NPC_REALM0,
+    currentFaction: frozen?.faction0 ?? DEFAULT_NPC_FACTION,
+    currentOccupation: occupation0,
     currentGoals: []
   };
 }
