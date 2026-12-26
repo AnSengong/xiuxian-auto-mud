@@ -110,9 +110,10 @@ export const AI_KINDS = [
   'player_trait_forge',
   /* 独立项目新增：小镇周期风貌与坊间流言执笔（全服按周期共享受限 JSON） */
   'town_gazette',
-  /* 独立项目新增：核心宗门动态风波 + 江湖随机中小宗门执笔（全服共享受限 JSON） */
+  /* 独立项目新增：核心宗门动态风波 + 江湖随机中小宗门 + 隐世家族执笔（全服共享受限 JSON） */
   'sect_affair_gen',
-  'dynamic_sect_forge'
+  'dynamic_sect_forge',
+  'hidden_clan_forge'
 ] as const;
 export type AiKind = (typeof AI_KINDS)[number];
 
@@ -155,7 +156,8 @@ export const AI_KIND_LABELS: Readonly<Record<AiKind, string>> = Object.freeze({
   player_trait_forge: '人物命格与历练词条（受限 JSON）',
   town_gazette: '小镇周期风貌志（受限 JSON）',
   sect_affair_gen: '核心宗门周期风波（受限 JSON）',
-  dynamic_sect_forge: '江湖随机小宗门执笔（受限 JSON）'
+  dynamic_sect_forge: '江湖随机小宗门执笔（受限 JSON）',
+  hidden_clan_forge: '隐世家族底蕴执笔（受限 JSON）'
 });
 
 /**
@@ -220,7 +222,9 @@ export const AI_FALLBACKS: Readonly<Record<AiKind, string>> = Object.freeze({
   sect_affair_gen:
     '保留规则宗门风波：`dynamic-sects-service#enrichSectAffairWithAi` 在关闭/超时/预算耗尽或校验不过时静默保留本周期规则生成的宗门告示与同门议论，不改风波类型与数值修正。',
   dynamic_sect_forge:
-    '保留规则江湖小宗门：`dynamic-sects-service#enrichDynamicSectWithAi` 在关闭/超时/预算耗尽或校验不过时静默保留规则生成的宗门名号、祖训与秘传名，绝不改动流派、倾向与准入境界。'
+    '保留规则江湖小宗门：`dynamic-sects-service#enrichDynamicSectWithAi` 在关闭/超时/预算耗尽或校验不过时静默保留规则生成的宗门名号、祖训与秘传名，绝不改动流派、倾向与准入境界。',
+  hidden_clan_forge:
+    '保留规则隐世家族：`hidden-clans-service#enrichHiddenClanWithAi` 在关闭/超时/预算耗尽或校验不过时静默保留规则生成的氏族名号、家主长老名、家规秘闻与家传秘术，绝不改动锚点、发现门禁与数值规则。'
 });
 
 /**

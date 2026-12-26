@@ -59,34 +59,69 @@ export function introLineOf(w: WorldState, id: string): string | null {
   return INTRO_LINES[id] ?? INTRO_DEFAULT.replace('{short}', shortOf(def.name));
 }
 
+/** 保护名表：记录与未知人名存在子串碰撞的已知/免遮蔽更长人名（如已知「陆迟砚」包含未知「陆迟」），不改变 unknownNamePairs 返回结构。 */
+const PROTECTED_SUPERSTRINGS = new WeakMap<ReadonlyArray<[string, string]>, readonly string[]>();
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /** 这名玩家不认识的人：每个名字写法 → 称呼（长的写法在前，免得「周大眼」先把「猎户·周大眼」切碎） */
 export function unknownNamePairs(w: WorldState, p: Player): Array<[string, string]> {
   const pairs: Array<[string, string]> = [];
+  const unmaskedNames: string[] = [];
   for (const id of Object.keys(w.npc)) {
-    if (knowsNpc(p, id)) continue;
-    const label = strangerLabelOf(w, id);
-    if (!label) continue;
     const name = npcNameOf(w, id);
     if (name === null) continue;
-    pairs.push([name, label]);
     const short = shortOf(name);
+    const label = knowsNpc(p, id) ? null : strangerLabelOf(w, id);
+    if (!label) {
+      unmaskedNames.push(name);
+      if (short !== name && short.length >= 2) unmaskedNames.push(short);
+      continue;
+    }
+    pairs.push([name, label]);
     if (short !== name && short.length >= 2) pairs.push([short, label]);
   }
-  return pairs.sort((a, b) => b[0].length - a[0].length);
+  pairs.sort((a, b) => b[0].length - a[0].length);
+  if (pairs.length && unmaskedNames.length) {
+    const protectedList = [...new Set(unmaskedNames)].filter(known =>
+      pairs.some(([unk]) => known.length > unk.length && known.includes(unk))
+    );
+    if (protectedList.length) PROTECTED_SUPERSTRINGS.set(pairs, protectedList);
+  }
+  return pairs;
 }
 
-/** 引号（“” / "" / 「」）里的话是别人说的 —— 名字不替换；只替换引号外面的叙述 */
-export function maskNarration(text: string, pairs: ReadonlyArray<[string, string]>): string {
+/** 引号（“” / "" / 「」）里的话是别人说的 —— 名字不替换；只替换引号外面的叙述（单遍最长匹配，避免短名误切已知更长人名） */
+export function maskNarration(
+  text: string,
+  pairs: ReadonlyArray<[string, string]>,
+  extraProtected?: readonly string[]
+): string {
   if (!pairs.length || !text) return text;
+  const protectedNames = extraProtected ?? PROTECTED_SUPERSTRINGS.get(pairs);
+  const replaceMap = new Map<string, string>();
+  for (const [name, label] of pairs) {
+    if (name && !replaceMap.has(name)) replaceMap.set(name, label);
+  }
+  if (protectedNames) {
+    for (const known of protectedNames) {
+      if (known) replaceMap.set(known, known);
+    }
+  }
+  const keys = [...replaceMap.keys()].sort((a, b) => b.length - a.length);
+  if (!keys.length) return text;
+  const matcher = new RegExp(keys.map(escapeRegExp).join('|'), 'g');
+
   let out = '';
   let quote: string | null = null;
   let buf = '';
   const CLOSE: Record<string, string> = { '“': '”', '「': '」', '"': '"' };
   const flush = (): void => {
     if (!buf) return;
-    let s = buf;
-    if (quote === null) for (const [name, label] of pairs) if (s.includes(name)) s = s.split(name).join(label);
-    out += s; buf = '';
+    out += quote === null ? buf.replace(matcher, m => replaceMap.get(m) ?? m) : buf;
+    buf = '';
   };
   for (const ch of text) {
     if (quote === null && CLOSE[ch] !== undefined) { flush(); quote = CLOSE[ch]!; out += ch; continue; }
@@ -127,14 +162,30 @@ export function maskForViewer<E extends { text: string; speaker?: string; audien
  * 让你在人物列表里认得出是谁：「点王掌柜搭话」⇒「点王掌柜（酒肆掌柜）搭话」。每个名字只括注第一次出现。
  */
 export function annotateHearsayNames(text: string, pairs: ReadonlyArray<[string, string]>): string {
+  const protectedNames = PROTECTED_SUPERSTRINGS.get(pairs);
   let out = text;
   const done = new Set<string>();
   for (const [name, label] of pairs) {
     if (done.has(label)) continue;                         /* 全名括注过了，短名不再括一遍 */
-    const i = out.indexOf(name);
-    if (i < 0) continue;
-    if (out.startsWith('（' + label + '）', i + name.length)) { done.add(label); continue; }
-    out = out.slice(0, i + name.length) + '（' + label + '）' + out.slice(i + name.length);
+    let searchFrom = 0;
+    let hit = -1;
+    while (searchFrom <= out.length - name.length) {
+      const i = out.indexOf(name, searchFrom);
+      if (i < 0) break;
+      const insideProtected = protectedNames?.some(known => {
+        const minStart = Math.max(0, i - (known.length - name.length));
+        const maxStart = Math.min(i, out.length - known.length);
+        for (let s = minStart; s <= maxStart; s++) {
+          if (out.startsWith(known, s)) return true;
+        }
+        return false;
+      }) ?? false;
+      if (!insideProtected) { hit = i; break; }
+      searchFrom = i + 1;
+    }
+    if (hit < 0) continue;
+    if (out.startsWith('（' + label + '）', hit + name.length)) { done.add(label); continue; }
+    out = out.slice(0, hit + name.length) + '（' + label + '）' + out.slice(hit + name.length);
     done.add(label);
   }
   return out;

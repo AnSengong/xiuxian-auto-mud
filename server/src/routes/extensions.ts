@@ -14,6 +14,7 @@ import { setHostActivity, clearHostPauseIf } from '../game/host-runner.ts';
 import {
   listScarceResources, bidScarceResource, resolveScarceContention
 } from '../game/scarce-resources.ts';
+import { listWorldChatMessages, postWorldChatMessage } from '../game/world-chat-service.ts';
 import { aiSettingsView, saveAiSettings } from '../game/ai-settings.ts';
 import {
   AI_PROXY, AI_NO_PROXY, AI_PROXY_SLOTS, AI_FALLBACK_MODEL, AI_SLOT_FAST_MODEL, AI_SLOT_NARRATIVE_MODEL, AI_SLOT_JUDGE_MODEL,
@@ -106,6 +107,30 @@ export function registerExtensions(app: FastifyInstance): void {
     if (typeof resourceId !== 'string' || !resourceId.trim()) { reply.code(400); return { ok: false, error: 'bad_resource_id' }; }
     const r = resolveScarceContention(resourceId.trim());
     return { ...r, items: listScarceResources(p.id), snapshot: snapshotOf(p.id), pendingRewards: listPendingRewards(p.id) };
+  });
+
+  /* ---------------- 跨地点全服 / 同宗 / 世家传音频道 ---------------- */
+  app.get('/world-chat', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const q = (req.query ?? {}) as { channel?: string; since?: string; limit?: string };
+    const channel = typeof q.channel === 'string' && q.channel.trim() ? q.channel.trim() : 'world';
+    const since = Number(q.since ?? 0) || 0;
+    const limit = Number(q.limit ?? 40) || 40;
+    const r = listWorldChatMessages(p.id, channel, since, limit);
+    if (!r.ok) { reply.code(r.error === 'channel_forbidden' ? 403 : 400); return r; }
+    return r;
+  });
+  app.post('/world-chat', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const body = (req.body ?? {}) as { channel?: unknown; text?: unknown };
+    const channel = typeof body.channel === 'string' && body.channel.trim() ? body.channel.trim() : 'world';
+    const text = typeof body.text === 'string' ? body.text : '';
+    const r = postWorldChatMessage(p.id, channel, text);
+    if (!r.ok) {
+      reply.code(r.error === 'channel_forbidden' ? 403 : r.error === 'rate_limited' ? 429 : 400);
+      return r;
+    }
+    return r;
   });
 
   /* ---------------- AI 模型/三槽位/预算 只读状态 ---------------- */

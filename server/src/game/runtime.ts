@@ -194,7 +194,7 @@ import type { LifeVoiceInput } from './life-voice.ts';
 /* ★ T-193：NPC 作息（人物卡挂「睡下了」） */
 import { restLabelOf, hiddenAsleep, doorOf } from '../domain/npc-schedule.ts';
 /* ★ T-198：认人（不认识的人用外貌称呼；出口处替换） */
-import { displayNameOf, strangerLabelOf, unknownNamePairs, maskForViewer } from '../domain/acquaintance.ts';
+import { displayNameOf, strangerLabelOf, unknownNamePairs, maskForViewer, maskNarration } from '../domain/acquaintance.ts';
 import { createWorldClock } from './world-clock.ts';
 import type { WorldClock } from './world-clock.ts';
 /* ★ World Idle Freeze：无人在线超过 grace ⇒ 世界冻结（纯状态机，定时器在本文件里起） */
@@ -2508,7 +2508,7 @@ export interface Snapshot {
    * `route`（★ T-163）：去过的、**不相邻**的地点，沿去过的路要走几段（1 段的就是「可去之处」，不给）。
    * 前端据此显示「赶路前往（N 段）」；没有 `route` ⇒ 不能一口气赶过去。
    */
-  map: Array<{ id: string; name: string; tag: string; here: boolean; near: boolean; visited: boolean; route?: number; carriage?: { ok: boolean; reason?: string; cost: number; seconds: number; stamina: number } }>;
+  map: Array<{ id: string; name: string; tag: string; here: boolean; near: boolean; visited: boolean; links?: Array<{ dir: string; to: string }>; route?: number; carriage?: { ok: boolean; reason?: string; cost: number; seconds: number; stamina: number } }>;
   /**
    * 此地**可战之物**（T-018：野 / 山才有）。
    *
@@ -2792,12 +2792,13 @@ function buildSnapshotProjection(p: Player,worldIncidents:ReturnType<typeof worl
     .filter((def) => hiddenAsleep(WORLD, p, def.id) && !chapter2CastRefusal(WORLD, p, def.id))
     .map((def) => { const d = doorOf(WORLD, def.id, (id) => displayNameOf(WORLD, p, id)); return d ? { npcId: def.id, ...d } : null; })
     .filter((d): d is { npcId: string; line: string; label: string } => d !== null);
-  const npcs = npcDefsAt(WORLD, p.loc).filter((def) => isNpcAliveAt(WORLD, def.id, p.loc) && !hiddenAsleep(WORLD, p, def.id) && !chapter2CastRefusal(WORLD, p, def.id)).map((def) => { const quirk = pastOf(WORLD, def.id)?.quirk; const appearanceLabel = strangerLabelOf(WORLD, def.id); return {
+  const strangerPairs = unknownNamePairs(WORLD, p);
+  const npcs = npcDefsAt(WORLD, p.loc).filter((def) => isNpcAliveAt(WORLD, def.id, p.loc) && !hiddenAsleep(WORLD, p, def.id) && !chapter2CastRefusal(WORLD, p, def.id)).map((def) => { const quirk = pastOf(WORLD, def.id)?.quirk; const appearanceLabel = strangerLabelOf(WORLD, def.id); const rawActivity = peerActivityOf(WORLD, def.id) ?? def.activity; const maskedActivity = rawActivity ? maskNarration(rawActivity, strangerPairs) : undefined; return {
     /* ★ T-198：没打过交道的人 ⇒ 外貌称呼（「赤膊的铁匠」）；说过话 ⇒ 名字 */
     id: def.id, name: displayNameOf(WORLD, p, def.id), tier: def.tier as number, desc: def.desc,
     /* ★ UX-B7c：同行同门与你相熟时的一句实际加成（服务端拼好，前端只摆） */
     ...(Object.hasOwn(PARTY_COMPANIONS, def.id) && bondOf(WORLD, def.id, p.id)?.perk ? { partyPerk: bondOf(WORLD, def.id, p.id)!.perk } : {}),
-    ...(peerActivityOf(WORLD,def.id) || def.activity ? {activity:(peerActivityOf(WORLD,def.id) ?? def.activity)!}:{}),
+    ...(maskedActivity ? { activity: maskedActivity } : {}),
     ...(dailyActivityText(WORLD,p,def.id,new Set(INTENT_QUEUE.items.map(i=>i.actorId)))?{dailyActivity:dailyActivityText(WORLD,p,def.id,new Set(INTENT_QUEUE.items.map(i=>i.actorId)))!}:{}),
     ...(appearanceLabel ? { appearanceLabel } : {}),    /* ★ T-210：只读公开外貌，头像不随认识后的姓名变化 */
     /* T-028：「他记得我做过什么」。档位文字与"由来"都在服务端拼好，
@@ -2876,8 +2877,13 @@ function buildSnapshotProjection(p: Player,worldIncidents:ReturnType<typeof worl
   const nearSet = new Set(Object.values(loc.exits).filter(Boolean) as string[]);
 
   /* ★ MAP-COG-1b：未知地点**不进全图**（名字是认知的产物）；可去 / 路线 / 车马照旧只认 visited 与门禁 */
-  const map = Object.keys(LOCATIONS).filter((id) => placeVisibleTo(p, id)).map((id) => {
+  const visibleMapIds = Object.keys(LOCATIONS).filter((id) => placeVisibleTo(p, id));
+  const visibleMapSet = new Set(visibleMapIds);
+  const map = visibleMapIds.map((id) => {
     const l = LOCATIONS[id]!;
+    const links = Object.entries(l.exits)
+      .filter(([, dest]) => typeof dest === 'string' && visibleMapSet.has(dest))
+      .map(([dir, to]) => ({ dir, to: to as string }));
     return {
       id,
       name: l.name,
@@ -2885,6 +2891,7 @@ function buildSnapshotProjection(p: Player,worldIncidents:ReturnType<typeof worl
       here: id === p.loc,
       near: nearSet.has(id),
       visited: (p.visited?.[id] ?? 0) > 0,
+      ...(links.length ? { links } : {}),
       ...routeField(p, id, nearSet)                        /* ★ T-163 */
     };
   });

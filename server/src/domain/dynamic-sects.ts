@@ -327,7 +327,13 @@ const STYLE_ITEMS: Readonly<Record<DynamicSectStyle, readonly string[]>> = {
 };
 
 const STATIC_SECT_NAMES = new Set(Object.values(SECTS).map(s => s.name));
-const STATIC_NPC_NAMES = new Set(Object.values(NPCS).map(n => n.name));
+const STATIC_NPC_NAMES = new Set<string>(
+  Object.values(NPCS).flatMap(n => {
+    const raw = n.name.trim();
+    const parts = raw.split(/[·・]/).map(s => s.trim()).filter(Boolean);
+    return parts.length > 1 ? [raw, parts[parts.length - 1]!] : [raw];
+  })
+);
 
 /** 确定性构造一座江湖随机中小宗门/洞府（规则骨架 + 规则兜底文案）。 */
 export function buildRuleDynamicSect(worldSeed: number, slotIndex: number, tick: number): DynamicSectRecord {
@@ -408,7 +414,11 @@ export interface ValidatedDynamicSectCopy {
   signatureArt: string;
 }
 
-export function validateDynamicSectCopy(raw: unknown, takenSectNames?: ReadonlySet<string>): ValidatedDynamicSectCopy | null {
+export function validateDynamicSectCopy(
+  raw: unknown,
+  takenSectNames?: ReadonlySet<string>,
+  takenNpcNames?: ReadonlySet<string>
+): ValidatedDynamicSectCopy | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const o = raw as Record<string, unknown>;
   if (Object.keys(o).sort().join(',') !== 'creed,intro,leaderName,name,signatureArt') return null;
@@ -421,7 +431,7 @@ export function validateDynamicSectCopy(raw: unknown, takenSectNames?: ReadonlyS
 
   if (!nameRules.sectNameRe.test(name)) return null;
   if (STATIC_SECT_NAMES.has(name) || takenSectNames?.has(name)) return null;
-  if (!nameRules.npcNameRe.test(leaderName) || STATIC_NPC_NAMES.has(leaderName)) return null;
+  if (!nameRules.npcNameRe.test(leaderName) || STATIC_NPC_NAMES.has(leaderName) || takenNpcNames?.has(leaderName)) return null;
   if (!nameRules.artNameRe.test(signatureArt)) return null;
   if (creed.length < 6 || creed.length > 44) return null;
   if (intro.length < 20 || intro.length > 120) return null;

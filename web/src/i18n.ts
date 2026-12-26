@@ -29,6 +29,13 @@ export const CHECK_ATTR_LABELS: Record<string, string> = {
   resolve: '道心',
   sense: '神识',
   luck: '气运',
+  constitution: '体魄',
+  body: '体魄',
+  mind: '心智',
+  spirit: '灵识',
+  charm: '魅力',
+  agility: '身法',
+  speed: '身法',
   atk: '攻伐',
   def: '防御',
   defense: '防御',
@@ -43,10 +50,14 @@ export const PAUSE_REASON_LABELS: Record<string, string> = {
   free_encounter: '世界奇遇待拍板',
   encounter: '途遇抉择待处理',
   battle: '交手回合待出招',
+  secret_realm: '正在秘境探索中',
   pending_reward: '战利品待领取',
   quest_offer: '委托待决定',
   npc_offer: '人物邀约待回应',
   lifespan_low: '寿元将尽须处置',
+  no_cultivation_art: '尚未习得引气功法',
+  cult_full: '修为已满可尝试破境',
+  circuit_breaker: '连续异常自动暂停',
   player_not_found: '角色状态异常',
   manual: '手动暂停'
 };
@@ -75,11 +86,22 @@ export const EVENT_TYPE_LABELS: Record<string, string> = {
   omen: '异象',
   chance: '机缘',
   reunion: '重逢',
+  bond_ally: '结交知己',
+  bond_rival: '结怨交恶',
   scarce_win: '争锋夺得',
   scarce_loss: '争锋错过',
   discarded: '放弃',
   expired: '散去',
-  lifespan: '寿元'
+  lifespan: '寿元',
+  trait_innate: '先天命格',
+  trait_breakthrough: '破境历练',
+  trait_bond: '故人印记',
+  trait_ordeal: '劫难淬炼',
+  dynamic_sect_visit: '拜访宗门',
+  hidden_clan_discover: '隐世察微',
+  hidden_clan_interact: '拜会世家',
+  hidden_clan_referral: '世家引荐',
+  clan_campaign: '跨势力战役'
 };
 
 export const TONE_LABELS: Record<string, string> = {
@@ -215,6 +237,50 @@ export function sourceModeLabel(mode: string): string {
   if (mode === 'opportunity') return '当地变故';
   if (mode === 'ambient') return '偶然相遇';
   return '随机奇遇';
+}
+
+const ERROR_CODE_LABELS: Record<string, string> = {
+  bad_trade_revision: '货单已更新，请重新点开商铺再试',
+  bad_quoted_price: '货价已变动，请刷新后再试',
+  insufficient_items: '行囊中该物品数量不足',
+  insufficient_stones: '灵石不足',
+  insufficient_funds: '灵石不足',
+  stale_revision: '挂单状态刚刚变化，请刷新后再试',
+  self_purchase: '不能购买自己的挂单',
+  invalid_quantity: '数量须为有效正整数',
+  invalid_price: '价格须为有效正整数',
+  item_bound: '绑定或任务物品不可寄售',
+  item_equipped: '请先卸下穿戴中的装备再寄售',
+  item_missing: '行囊中没有该物品',
+  listing_not_found: '挂单不存在或已结束',
+  listing_closed: '该挂单已结束',
+  listing_expired: '该挂单已到期',
+  not_at_auction_hall: '请前往云集大街或收购行操作',
+  bag_full: '行囊已满，请先清理物品',
+  rate_limited: '操作过于频繁，请稍候片刻',
+  stale_context: '人事已变，请刷新后查看当前状态',
+  unknown: '请稍后再试'
+};
+
+export function errorLabel(raw: string): string {
+  if (!raw) return '请稍后再试';
+  if (/[\u4e00-\u9fff]/.test(raw)) return raw;
+  const key = raw.trim().toLowerCase();
+  return ERROR_CODE_LABELS[key] ?? raw;
+}
+
+/** 将服务端事件文案里偶发的 UTC ISO 时间戳转为易读本地时间（如 12月27日 10:48）。 */
+export function humanizeIsoTimestamps(text: string): string {
+  if (!text || !text.includes('T') || !text.includes('Z')) return text;
+  return text.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, (iso) => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    const m = d.getMonth() + 1;
+    const day = d.getDate();
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${m}月${day}日 ${hh}:${mm}`;
+  });
 }
 
 /** 从规则结算分号串中提炼简明徽章列表（用于融合式奇遇卡片底部展示）。 */

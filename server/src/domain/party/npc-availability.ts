@@ -19,7 +19,7 @@ import { npcDefOf } from '../npc-registry.ts';
 import { dutyOf } from '../social.ts';
 import type { NpcPartyFacts, OccupancyToken } from './contracts.ts';
 import type { PartyBook } from './rules.ts';
-import { partyNpcRoleOf } from '../data/party-npcs.ts';
+import { partyNpcRoleFor } from '../data/party-npcs.ts';
 
 /** 默认占用时长：2 小时（覆盖组队 + 一趟副本；真正的副本期限由 TEAM-01-F 续期，续的是令牌不是名单） */
 export const OCCUPANCY_TTL_MS = 2 * 60 * 60 * 1000;
@@ -117,7 +117,13 @@ export function npcPartyFactsOf(w: WorldState, npcId: string, ctx: NpcFactsConte
   const def = npcDefOf(w, npcId), st = w.npc[npcId];
   const holder = occupantOf(ctx.occupancy, npcId);
   const occupiedBy = holder !== undefined && holder !== ctx.partyId ? holder : undefined;
-  const base = { listed: partyNpcRoleOf(npcId) !== undefined, alreadyInThisParty: !!ctx.partyNpcIds?.includes(npcId), ...(occupiedBy === undefined ? {} : { occupiedBy }) };
+  const resolvedRole = partyNpcRoleFor(npcId, def);
+  const base = {
+    listed: resolvedRole !== undefined,
+    ...(resolvedRole ? { resolvedRole } : {}),
+    alreadyInThisParty: !!ctx.partyNpcIds?.includes(npcId),
+    ...(occupiedBy === undefined ? {} : { occupiedBy })
+  };
   // 世界里没有这个人：只当"他不在了"，别让档位这一项抢先拒绝（档位取个中性值，说明里读起来是"他不在此地"而不是"他不是能随队的人"）
   if (!def || !st) return { ...base, present: false, anchored: false, tier: 1, transient: false, departed: true, asleep: false, headingHome: false, escorted: false, dutyBusy: 0 };
   return {

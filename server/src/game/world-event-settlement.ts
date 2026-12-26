@@ -342,7 +342,7 @@ export function settleWorldChoice({p,proposal,choice,eventId,source,check,note,a
     subjectId:witnessIds[0] ?? materialized?.npcId,eventType:proposal.event_type,playerAge:playerAgeViewOf(p,w.day).ageYears});
   for(const b of pendingBonds) {
     recordBondLedgerInTx(w,{playerId:p.id,npcId:b.npcId,eventKind:b.eventKind,delta:b.delta,
-      scoreBefore:b.scoreBefore,scoreAfter:b.scoreAfter,reason:b.reason,factEventId,idempotencyKey:b.key});
+      scoreBefore:b.scoreBefore,scoreAfter:b.scoreAfter,reason:b.reason,factEventId,idempotencyKey:b.key},afterCommit);
   }
   const ordealReason: 'crit_success' | 'near_death' | null =
     check?.outcome === 'crit_success'

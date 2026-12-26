@@ -25,6 +25,7 @@ import { INCIDENT_KINDS, type Action, type ActionType, type ExitDir, type Player
 import { ASPIRATIONS, progressOf } from '../db/repositories/llm-world-state-repo.ts';
 import { listActiveTraits, traitHostBiasOf } from './player-traits-service.ts';
 import { townGazetteForLocation } from './town-gazette-service.ts';
+import { activeGlobalPulseOf, hasGlobalPulse } from './world-pulse.ts';
 import { aiBudget, isAiEnabled, requestAi, takeStructured } from './ai-gateway.ts';
 import { chineseNumbersIn, guardPolishedTextReason } from './presenter.ts';
 import { domainLog } from './domain-log.ts';
@@ -387,8 +388,21 @@ function buildIntentPayload(
     const gz = townGazetteForLocation(p.loc);
     if (gz) townFlavor = { title: gz.title, theme: gz.seedLabel, rumor: gz.rumors[0] };
   } catch { townFlavor = null; }
+  let pulseObj: ReturnType<typeof activeGlobalPulseOf> | null = null;
+  try {
+    const pPulse = activeGlobalPulseOf(w, { loc: p.loc, player: p });
+    if (hasGlobalPulse(pPulse)) pulseObj = pPulse;
+  } catch { pulseObj = null; }
   return JSON.stringify({
     ...(townFlavor ? { town_gazette: townFlavor } : {}),
+    ...(pulseObj ? {
+      global_pulse: {
+        ...(pulseObj.activeIncidents.length ? { active_incidents: pulseObj.activeIncidents.map(i => i.summary) } : {}),
+        ...(pulseObj.majorWorldIncidents.length ? { major_world_incidents: pulseObj.majorWorldIncidents.map(i => `${i.title}（${i.phase}）`) } : {}),
+        ...(pulseObj.situationHighlights.length ? { situation_highlights: pulseObj.situationHighlights } : {}),
+        ...(pulseObj.localScarce.length ? { local_scarce_resources: pulseObj.localScarce.map(s => s.title) } : {})
+      }
+    } : {}),
     player: {
       ...(traitSummary.length ? { traits: traitSummary } : {}),
       name: p.name,

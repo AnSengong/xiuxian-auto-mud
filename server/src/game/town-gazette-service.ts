@@ -28,6 +28,7 @@ import { aiBudget, isAiEnabled, requestAi, takeStructured } from './ai-gateway.t
 import { structuredOfResult } from './cognition-runner.ts';
 import { domainLog } from './domain-log.ts';
 import { world } from './runtime.ts';
+import { activeGlobalPulseOf } from './world-pulse.ts';
 
 interface GazetteRow {
   town_id: string;
@@ -142,11 +143,15 @@ export async function enrichTownGazetteWithAi(locOrTownId: string): Promise<Enri
     route_safety: bandOf('route_safety', w.vars.route_safety, 'steady'),
     food_pressure: bandOf('zhen_food_pressure', w.vars.zhen_food_pressure, 'steady')
   };
+  const pulse = activeGlobalPulseOf(w, { loc: town.locations[0] });
   const payload = JSON.stringify({
     town_name: town.name,
     town_flavor: town.flavor,
     period_theme: current.seedLabel,
     public_situation: publicSituation,
+    ...(pulse.activeIncidents.length ? { active_incidents: pulse.activeIncidents.map(i => i.summary) } : {}),
+    ...(pulse.majorWorldIncidents.length ? { major_world_incidents: pulse.majorWorldIncidents.map(i => `${i.title}（${i.phase}）`) } : {}),
+    ...(pulse.situationHighlights.length ? { situation_highlights: pulse.situationHighlights } : {}),
     fallback_reference: {
       title: current.title,
       sketch: current.sketch,
@@ -163,7 +168,11 @@ export async function enrichTownGazetteWithAi(locOrTownId: string): Promise<Enri
     });
     const copy = takeStructured({ ...r, json: structuredOfResult(r) }, raw => validateGazetteCopy(raw));
     if (!copy) {
-      domainLog('TOWN_GAZETTE_REJECTED', { townId: current.townId, cycle: current.cycle, aiOk: r.ok, error: r.error ?? 'validator_reject' });
+      domainLog('TOWN_GAZETTE_REJECTED', {
+        townId: current.townId, cycle: current.cycle, aiOk: r.ok,
+        error: r.error ?? 'validator_reject',
+        sample: typeof r.text === 'string' ? r.text.slice(0, 140) : ''
+      });
       return { ok: true, upgraded: false, gazette: current, reason: r.ok ? 'validator_reject' : (r.error ?? 'ai_failed') };
     }
     const updated = transaction<TownGazetteRecord | null>(() => {

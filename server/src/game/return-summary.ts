@@ -12,10 +12,12 @@ import { getDb } from '../db/driver.ts';
 import { progressOf } from '../db/repositories/llm-world-state-repo.ts';
 import { loadPlayerById } from '../db/repositories/player-repo.ts';
 import { LOCATIONS } from '../domain/world-data.ts';
+import { maskNarration, unknownNamePairs } from '../domain/acquaintance.ts';
 import { playerAgeViewOf } from '../domain/age-lifespan.ts';
 import { getPendingFreeEncounter } from './free-encounter.ts';
 import { listPendingRewards } from './reward-service.ts';
 import { world } from './runtime.ts';
+import { activeGlobalPulseOf } from './world-pulse.ts';
 
 export interface ReturnSummary {
   worldTick: number;
@@ -50,6 +52,7 @@ export interface ReturnSummary {
     nearLimit: boolean;
     worldYearsElapsed: number;
   };
+  globalAlerts: Array<{ kind: 'incident' | 'world_incident' | 'situation'; title: string; summary: string }>;
   hasUpdates: boolean;
   badgeCount: number;
 }
@@ -67,19 +70,33 @@ export function buildReturnSummary(playerId: string): ReturnSummary | null {
   const elapsedDays = Math.max(0, w.day - lastSeenDay);
   const worldPaused = elapsedTicks === 0;
 
-  const worldChanges = worldPaused ? [] : (
-    db.prepare(`SELECT id, tick, loc, text FROM world_events
+  const strangerPairs = unknownNamePairs(w, p);
+  const rawChanges = worldPaused ? [] : (
+    db.prepare(`SELECT id, tick, loc, text, kind, actor, audience FROM world_events
       WHERE tick > ? AND tick <= ?
         AND (actor = ? OR audience = 'world' OR (audience = 'scene' AND loc = ?))
-      ORDER BY tick DESC, id DESC LIMIT 8`)
-      .all(lastSeenTick, w.tick, playerId, p.loc) as Array<{ id: number; tick: number; loc: string | null; text: string }>
-  ).map(r => ({
-    id: Number(r.id),
-    tick: Number(r.tick),
-    loc: r.loc,
-    locName: r.loc ? (LOCATIONS[r.loc]?.name ?? r.loc) : null,
-    text: String(r.text)
-  }));
+      ORDER BY tick DESC, id DESC LIMIT 24`)
+      .all(lastSeenTick, w.tick, playerId, p.loc) as Array<{
+        id: number; tick: number; loc: string | null; text: string;
+        kind?: string; actor?: string | null; audience?: string | null;
+      }>
+  );
+  const worldChanges = rawChanges
+    .filter(r => {
+      // 过滤本人移动产生的第三人称场景回声（避免「沈拂衣从西边走了进来」与「你从西边走进了…」重复出现）
+      if (r.actor === playerId && r.audience === 'scene') {
+        if (r.kind === 'leave' || r.kind === 'move' || r.text.startsWith(p.name + '从') || r.text.startsWith(p.name + '向')) return false;
+      }
+      return true;
+    })
+    .slice(0, 8)
+    .map(r => ({
+      id: Number(r.id),
+      tick: Number(r.tick),
+      loc: r.loc,
+      locName: r.loc ? (LOCATIONS[r.loc]?.name ?? r.loc) : null,
+      text: maskNarration(String(r.text), strangerPairs)
+    }));
 
   const sealedLetters = (
     db.prepare(`SELECT entry_id AS id, day, title FROM player_chronicle
@@ -132,6 +149,12 @@ export function buildReturnSummary(playerId: string): ReturnSummary | null {
   const hasUpdates = badgeCount > 0 || chronicleUpdates.length > 0 || !!progress.chain || openScarceBidCount > 0;
 
   const age = playerAgeViewOf(p, w.day);
+  const pulse = activeGlobalPulseOf(w, { loc: p.loc, player: p });
+  const globalAlerts: ReturnSummary['globalAlerts'] = [
+    ...pulse.activeIncidents.map(i => ({ kind: 'incident' as const, title: `${i.locName}异变`, summary: i.summary })),
+    ...pulse.majorWorldIncidents.map(i => ({ kind: 'world_incident' as const, title: i.title, summary: `当前阶段：${i.phase}` })),
+    ...pulse.situationHighlights.map(line => ({ kind: 'situation' as const, title: '世局动向', summary: line }))
+  ].slice(0, 5);
   return {
     worldTick: w.tick,
     worldDay: w.day,
@@ -162,6 +185,7 @@ export function buildReturnSummary(playerId: string): ReturnSummary | null {
       nearLimit: age.nearLimit,
       worldYearsElapsed: age.worldYearsElapsed
     },
+    globalAlerts,
     hasUpdates,
     badgeCount
   };

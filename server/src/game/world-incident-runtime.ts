@@ -10,7 +10,7 @@ import { incidentDutyView, type IncidentPublicContext } from '../domain/world-in
  * 开关 `LGE_WORLD_INCIDENT`（默认关）：关闭只禁**新事件**与**新贡献**；进行中的事照常评估、收场（W11，否则关闭会让它永远悬着），
  * 已有记录、回执与回声照常可读。
  */
-import { LGE_WORLD_INCIDENT_ENABLED } from '../shared/config.ts';
+import { LGE_WORLD_INCIDENT_ENABLED, WORLD_INCIDENT_WINDOW_SCALE } from '../shared/config.ts';
 import { evaluateFact, factVisibilityOf } from '../domain/facts.ts';
 import {incidentTemplateForLedger} from '../db/repositories/world-incident-repo.ts';
 import { HEISHUI_SURGE, incidentTemplateOf } from '../domain/data/world-incidents.ts';
@@ -127,7 +127,7 @@ export function worldIncidentView(actorId: string, clock?: RuntimeClock, viewer?
       // Reuse this loaded ledger for the read and acquire a transaction only when advancement is due.
       if (clock && l.record.incident.status === 'active') {
         const t = incidentTemplateForLedger(l);
-        if (t && advanceIncident(t,l.record,{nowUtc:clock.nowUtc,worldTick:clock.world.tick,worldFrozen:clock.worldFrozen,rumorAgeTicks:Math.max(0,clock.world.tick-l.openedTick),advancesSoFar:0,contributions:l.contributions}).plan.advance) {
+        if (t && advanceIncident(t,l.record,{nowUtc:clock.nowUtc,worldTick:clock.world.tick,worldFrozen:clock.worldFrozen,rumorAgeTicks:Math.max(0,clock.world.tick-l.openedTick),advancesSoFar:0,contributions:l.contributions,windowScale:WORLD_INCIDENT_WINDOW_SCALE}).plan.advance) {
           const r = evaluateWorldIncident(clock,id);
           if (!r.ok) throw new Error('world_incident_' + r.code);
           l = loadIncidentLedgerView(id)!;

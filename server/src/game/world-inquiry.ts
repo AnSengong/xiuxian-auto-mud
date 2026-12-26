@@ -1,5 +1,6 @@
 import { getDb } from '../db/driver.ts';
 import { isNpcAliveAt } from '../domain/personality.ts';
+import { hiddenAsleep } from '../domain/npc-schedule.ts';
 import { progressOf, saveProgress, type ActiveChain } from '../db/repositories/llm-world-state-repo.ts';
 import type { Player, WorldState, GameEvent } from '../domain/types.ts';
 
@@ -7,7 +8,7 @@ import type { Player, WorldState, GameEvent } from '../domain/types.ts';
 export function inquiryFor(p:Player,w:WorldState,c:ActiveChain|null) {
   const id='chenyaoshi';
   if(!c || c.archetype_id!=='herb_gatherer' || c.incidentStart || c.expire_tick<=w.tick ||
-     !c.locations.includes(p.loc) || p.loc!=='yaopu' || !isNpcAliveAt(w,id,p.loc) || w.npc[id]?.departed ||
+     !c.locations.includes(p.loc) || p.loc!=='yaopu' || !isNpcAliveAt(w,id,p.loc) || w.npc[id]?.departed || hiddenAsleep(w,p,id) ||
      c.informed?.includes(id) || c.witnesses.includes(id)) return null;
   return {id,name:'ask:'+c.last_event_id};
 }

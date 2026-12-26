@@ -6,7 +6,8 @@ import {loadParty,partyViewFor,partyOccupancies,partyOfMember} from '../db/repos
 import {loadPlayerById,listPlayersAt,isPlayerOnline} from '../db/repositories/player-repo.ts';
 import {latestPartySession} from '../db/repositories/party-session-repo.ts';
 import {partyDungeonView,partyRewardViews,partyRewardReceipt} from '../db/repositories/party-dungeon-repo.ts';
-import {PARTY_COMPANIONS} from '../domain/data/party-npcs.ts';
+import {PARTY_COMPANIONS,partyNpcRoleFor} from '../domain/data/party-npcs.ts';
+import {npcDefOf} from '../domain/npc-registry.ts';
 import {partyDungeon,PARTY_DUNGEONS} from '../domain/data/party-dungeons.ts';
 import {partyTrialFacts,partyEntryLoc} from '../domain/party/entry.ts';
 import {bondOf} from '../domain/party/bond-band.ts';
@@ -54,12 +55,28 @@ export function partyUiView(p:Player,w:WorldState,now:number):PartyUiView|undefi
       const why=full?'队伍已满。':partyOfMember('player',peer.id)?'对方已在队伍中。':book!.invites.some(i=>i.targetId===peer.id&&i.consent==='pending'&&i.expiresAt>now)?'已发出邀请。':'';
       v.candidates.push({id:'player:'+peer.id,name:peer.name,control:control('invite-player-'+peer.id,'邀请 '+peer.name,'party_invite',{targetKind:'player',targetId:peer.id},why)});
     }
-    for(const id of Object.keys(PARTY_COMPANIONS)){
-      if(w.npc[id]?.loc!==p.loc||party.members.some(m=>m.kind==='npc'&&m.id===id))continue;
-      const r=npcPartyRefusal(npcInvitationFactsOf(w,id,{inviterId:p.id,inviterLoc:p.loc,occupancy,partyId:party.id}));
-      const why=full?'队伍已满。':r?partyErrorText('npc_'+r):'';
-      const bond=bondOf(w,id,p.id);
-      v.candidates.push({id:'npc:'+id,name:name('npc:'+id),control:control('invite-npc-'+id,'邀请 '+name('npc:'+id),'party_invite',{targetKind:'npc',targetId:id},why),role:ROLE[PARTY_COMPANIONS[id]!.role]??'同门',...(bond?{bond}:{})});
+    const seenNpcIds = new Set<string>();
+    const candidateNpcIds: string[] = [...Object.keys(PARTY_COMPANIONS)];
+    for (const dynId of Object.keys(w.npcDefs ?? {})) {
+      if (dynId.startsWith('enc_') && !candidateNpcIds.includes(dynId)) candidateNpcIds.push(dynId);
+    }
+    for (const id of candidateNpcIds) {
+      if (seenNpcIds.has(id)) continue;
+      seenNpcIds.add(id);
+      const st = w.npc[id];
+      if (!st || st.departed || st.loc !== p.loc || party.members.some(m => m.kind === 'npc' && m.id === id)) continue;
+      const role = partyNpcRoleFor(id, npcDefOf(w, id));
+      if (!role) continue;
+      const r = npcPartyRefusal(npcInvitationFactsOf(w, id, { inviterId: p.id, inviterLoc: p.loc, occupancy, partyId: party.id }));
+      const why = full ? '队伍已满。' : r ? partyErrorText('npc_' + r) : '';
+      const bond = bondOf(w, id, p.id);
+      v.candidates.push({
+        id: 'npc:' + id,
+        name: name('npc:' + id),
+        control: control('invite-npc-' + id, '邀请 ' + name('npc:' + id), 'party_invite', { targetKind: 'npc', targetId: id }, why),
+        role: ROLE[role] ?? '同行',
+        ...(bond ? { bond } : {})
+      });
     }
   }
   if(party&&!locked){

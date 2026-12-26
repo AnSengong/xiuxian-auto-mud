@@ -10,14 +10,14 @@ export function renderBioModalHtml(): string {
   const periods = arr(facets.periods).map(rec);
   const tabs: Array<[string, string]> = [
     ['all', '全部'], ['decision', '抉择'], ['letter', '书信'],
-    ['reunion', '重逢'], ['scarce', '争锋'], ['missed', '错过与放弃']
+    ['reunion', '重逢'], ['scarce', '争锋'], ['milestone', '世事与缘法'], ['missed', '错过与放弃']
   ];
   const tracedFact = state.bioFact ? rec(state.bioFact.fact) : null;
   const tracedSealed = state.bioFact ? bool(state.bioFact.sealed) : false;
 
   return `<div class="modal-mask" data-mask="bio">
     <div class="modal bio-modal">
-      <h2>修仙纪 · 人生传记</h2>
+      <div class="modal-head"><h2>修仙纪 · 人生传记</h2><button class="modal-x" data-act="close-bio" aria-label="关闭">×</button></div>
       <div class="chips" style="margin-bottom:8px">${tabs.map(([k, label]) =>
         `<button class="btn small ${state.bioFilter.kind === k ? 'primary' : ''}" data-act="bio-kind" data-kind="${k}">${label}（${num(counts[k])}）</button>`).join('')}</div>
       <div class="bio-filters">

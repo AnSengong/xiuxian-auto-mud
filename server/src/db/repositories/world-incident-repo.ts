@@ -33,6 +33,7 @@ import type { ActionPhaseKey, IncidentTemplate } from '../../domain/data/world-i
 import { incidentTemplateOf } from '../../domain/data/world-incidents.ts';
 import { regionalAccepts, regionalRootCause, regionalTemplateIssues } from '../../domain/situation-rules.ts';
 import { incidentSectNpc, regionalCanContribute, regionalMember } from '../../domain/world-incident/participants.ts';
+import { WORLD_INCIDENT_WINDOW_SCALE } from '../../shared/config.ts';
 import { evaluateFact } from '../../domain/facts.ts';
 import type { ContributionPlan } from '../../domain/actions/world-incident.ts';
 import { CONTRIBUTION_MESSAGES, INCIDENT_CHALLENGES, INCIDENT_REGION_LOCATIONS, incidentGameEvents, planCost } from '../../domain/actions/world-incident.ts';
@@ -214,7 +215,7 @@ type IncidentPatch = IncidentWorldPatch & { routeOccupationEnded?: true };
 function evaluateInTx(id: string, ledger: IncidentLedger, tpl: IncidentTemplate, ctx: EvalContext, patch:IncidentPatch): { ledger: IncidentLedger; advanced: boolean; newEventIds: number[] } {
   const a = advanceIncident(tpl, ledger.record, {
     nowUtc: ctx.nowUtc, worldTick: ctx.world.tick, worldFrozen: ctx.worldFrozen, rumorAgeTicks: Math.max(0, ctx.world.tick - ledger.openedTick),
-    advancesSoFar: 0, contributions: ledger.contributions
+    advancesSoFar: 0, contributions: ledger.contributions, windowScale: WORLD_INCIDENT_WINDOW_SCALE
   });
   if (!a.plan.advance) return { ledger, advanced: false, newEventIds: [] };
   const offices = tpl.regional ? [] : ctx.offices;
@@ -243,7 +244,7 @@ function incidentTransaction<T>(ctx:EvalContext,fn:(patch:IncidentPatch)=>T):T {
 export function evaluateIncident(id: string, ctx: EvalContext): EvalResult {
   try {
     const ledger = loadIncidentLedger(id), tpl = ledger && incidentTemplateForLedger(ledger);
-    if (ledger && tpl && !advanceIncident(tpl, ledger.record, {nowUtc:ctx.nowUtc,worldTick:ctx.world.tick,worldFrozen:ctx.worldFrozen,rumorAgeTicks:Math.max(0,ctx.world.tick-ledger.openedTick),advancesSoFar:0,contributions:ledger.contributions}).plan.advance) {
+    if (ledger && tpl && !advanceIncident(tpl, ledger.record, {nowUtc:ctx.nowUtc,worldTick:ctx.world.tick,worldFrozen:ctx.worldFrozen,rumorAgeTicks:Math.max(0,ctx.world.tick-ledger.openedTick),advancesSoFar:0,contributions:ledger.contributions,windowScale:WORLD_INCIDENT_WINDOW_SCALE}).plan.advance) {
       const i = ledger.record.incident;
       return {ok:true,advanced:false,phase:i.phase,revision:i.revision,eventIds:[]};
     }

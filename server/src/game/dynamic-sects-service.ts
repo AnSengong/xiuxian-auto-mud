@@ -48,6 +48,7 @@ import { domainLog } from './domain-log.ts';
 import { traitCheckBonusOf } from './player-traits-service.ts';
 import { grantInTransaction } from './reward-service.ts';
 import { world } from './runtime.ts';
+import { activeGlobalPulseOf } from './world-pulse.ts';
 
 /* ================= 一、核心宗门动态风波 ================= */
 
@@ -134,6 +135,7 @@ export async function enrichSectAffairWithAi(loc: string): Promise<{ ok: boolean
   }
 
   const w = world();
+  const pulse = activeGlobalPulseOf(w, { loc });
   const payload = JSON.stringify({
     sect_name: current.sectName,
     affair_type: current.affairLabel,
@@ -141,6 +143,9 @@ export async function enrichSectAffairWithAi(loc: string): Promise<{ ok: boolean
       route_safety: bandOf('route_safety', w.vars.route_safety, 'steady'),
       prosperity: bandOf('zhen_prosperity', w.vars.zhen_prosperity, 'steady')
     },
+    ...(pulse.activeIncidents.length ? { active_incidents: pulse.activeIncidents.map(i => i.summary) } : {}),
+    ...(pulse.majorWorldIncidents.length ? { major_world_incidents: pulse.majorWorldIncidents.map(i => `${i.title}（${i.phase}）`) } : {}),
+    ...(pulse.situationHighlights.length ? { situation_highlights: pulse.situationHighlights } : {}),
     fallback_reference: { title: current.title, notice: current.notice, rumors: current.rumors }
   });
 
@@ -153,7 +158,11 @@ export async function enrichSectAffairWithAi(loc: string): Promise<{ ok: boolean
     });
     const copy = takeStructured({ ...r, json: structuredOfResult(r) }, raw => validateSectAffairCopy(raw));
     if (!copy) {
-      domainLog('SECT_AFFAIR_GEN_REJECTED', { sectId: current.sectId, cycle: current.cycle, aiOk: r.ok, error: r.error ?? 'validator_reject' });
+      domainLog('SECT_AFFAIR_GEN_REJECTED', {
+        sectId: current.sectId, cycle: current.cycle, aiOk: r.ok,
+        error: r.error ?? 'validator_reject',
+        sample: typeof r.text === 'string' ? r.text.slice(0, 140) : ''
+      });
       return { ok: true, upgraded: false, affair: current, reason: r.ok ? 'validator_reject' : (r.error ?? 'ai_failed') };
     }
     const updated = transaction<SectAffairRecord | null>(() => {
@@ -310,12 +319,18 @@ export async function enrichDynamicSectWithAi(sectId: string): Promise<{ ok: boo
   }
 
   const takenNames = new Set(all.filter(s => s.sectId !== sectId).map(s => s.name));
+  const w = world();
+  const takenNpcNames = new Set<string>([
+    ...all.filter(s => s.sectId !== sectId).map(s => s.leaderName),
+    ...Object.values(w.npcDefs ?? {}).map(d => d.identity?.name).filter((x): x is string => typeof x === 'string' && x.length > 0)
+  ]);
   const payload = JSON.stringify({
     anchor_loc_name: current.anchorLocName,
     school_style: current.styleLabel,
     alignment: current.alignmentLabel,
     leader_title: current.leaderTitle,
     existing_sect_names: [...takenNames],
+    existing_npc_names: [...takenNpcNames].slice(0, 24),
     fallback_reference: {
       name: current.name, creed: current.creed, intro: current.intro,
       leaderName: current.leaderName, signatureArt: current.signatureArt
@@ -329,9 +344,12 @@ export async function enrichDynamicSectWithAi(sectId: string): Promise<{ ok: boo
       accounting: { scope: 'shared' },
       budget: { ...aiBudget('light', Math.max(5000, Math.min(8000, AI_TIMEOUT_MS)), 'off'), maxRetries: 0, maxOutputTokens: 500 }
     });
-    const copy = takeStructured({ ...r, json: structuredOfResult(r) }, raw => validateDynamicSectCopy(raw, takenNames));
+    const copy = takeStructured({ ...r, json: structuredOfResult(r) }, raw => validateDynamicSectCopy(raw, takenNames, takenNpcNames));
     if (!copy) {
-      domainLog('DYNAMIC_SECT_FORGE_REJECTED', { sectId, aiOk: r.ok, error: r.error ?? 'validator_reject' });
+      domainLog('DYNAMIC_SECT_FORGE_REJECTED', {
+        sectId, aiOk: r.ok, error: r.error ?? 'validator_reject',
+        sample: typeof r.text === 'string' ? r.text.slice(0, 140) : ''
+      });
       return { ok: true, upgraded: false, sect: current, reason: r.ok ? 'validator_reject' : (r.error ?? 'ai_failed') };
     }
     const updated = transaction<DynamicSectRecord | null>(() => {

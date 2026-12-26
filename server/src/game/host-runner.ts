@@ -17,6 +17,8 @@ import { listPendingRewards, claimPendingReward } from './reward-service.ts';
 import { playerTraitsViewOf } from './player-traits-service.ts';
 import { townGazetteForLocation } from './town-gazette-service.ts';
 import { dynamicSectAtLocation, listDynamicSectsForPlayer, sectAffairForLocation } from './dynamic-sects-service.ts';
+import { hiddenClanProbeHintAt, listVisibleHiddenClansForPlayer, visibleHiddenClanAtLocation } from './hidden-clans-service.ts';
+import { listClanCampaignsForPlayer } from './clan-campaigns-service.ts';
 import { autoPolicyOf, saveAutoPolicy } from '../db/repositories/llm-world-state-repo.ts';
 import { evaluateAutoChoice, canAutoClaimReward, normalizeAutoPolicy } from '../domain/host-policy.ts';
 import { isAiEnabled } from './ai-gateway.ts';
@@ -307,6 +309,19 @@ async function hostStepCore(playerId: string, st: HostState): Promise<HostStepRe
     p = fresh;
   }
 
+  if (st.config.strategy === 'cultivate') {
+    if (!Array.isArray(p.arts) || p.arts.length === 0) {
+      pushLog(st, 'break', '尚未习得引气功法，闭关修炼已自动暂停（请先游历求缘或拜师学艺）。');
+      pause(st, 'no_cultivation_art');
+      return { ok: true, paused: true, pauseReason: 'no_cultivation_art', logs: st.logs, snapshot: buildSnapshot(p) };
+    }
+    if (p.cultNeed > 0 && p.cult >= p.cultNeed) {
+      pushLog(st, 'break', `当前境界修为已圆满（${p.cult}/${p.cultNeed}），闭关修炼已自动暂停，请尝试破境。`);
+      pause(st, 'cult_full');
+      return { ok: true, paused: true, pauseReason: 'cult_full', logs: st.logs, snapshot: buildSnapshot(p) };
+    }
+  }
+
   const locBeforePick = p.loc;
   const picked = await pickDailyHostAction({
     player: p,
@@ -514,7 +529,7 @@ export function hostStatus(playerId: string) {
   const st = ensureState(playerId);
   const p = loadPlayerById(playerId);
   if (!p) return { ok: false, error: 'player_not_found' };
-  const BREAKPOINT_REASONS = new Set(['free_encounter', 'encounter', 'battle', 'pending_reward', 'quest_offer', 'npc_offer']);
+  const BREAKPOINT_REASONS = new Set(['free_encounter', 'encounter', 'battle', 'secret_realm', 'pending_reward', 'quest_offer', 'npc_offer']);
   if (st.paused && st.pauseReason && BREAKPOINT_REASONS.has(st.pauseReason) && !detectBreakpoint(p)) {
     st.paused = false;
     st.pauseReason = undefined;
@@ -568,6 +583,10 @@ export function hostStatus(playerId: string) {
     sectAffair: sectAffairForLocation(p.loc),
     localDynamicSect: dynamicSectAtLocation(p.loc, playerId),
     dynamicSects: listDynamicSectsForPlayer(playerId),
+    localHiddenClan: visibleHiddenClanAtLocation(p.loc, playerId),
+    hiddenClanProbe: hiddenClanProbeHintAt(playerId, p.loc),
+    hiddenClans: listVisibleHiddenClansForPlayer(playerId),
+    clanCampaigns: listClanCampaignsForPlayer(playerId),
     statuses: p.flags.statuses ?? [],
     dormant: p.flags.dormant ?? null,
     age: playerAgeViewOf(p, world().day),

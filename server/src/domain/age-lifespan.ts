@@ -357,7 +357,9 @@ function npcLifespanBaseByRealm(realm: number): number {
   return 480 + Math.min(9, r - 18) * 25;
 }
 
-/** 计算 NPC 当前年岁与寿元状态（纯函数，随世界日同步流逝，凡人渐老、修士长寿）。 */
+/** 计算 NPC 当前年岁与寿元状态（纯函数，随世界日同步流逝，凡人渐老、修士长寿）。
+ *  对于已落户的动态 NPC（`w.npcDefs[npcId].identity`），优先以冻结档案里的 `age0` 与 `birthTick`
+ *  作为唯一年岁真相，保证与 `npc_persona_seed` 人设描述、场景卡、羁绊及自由对话完全一致。 */
 export function npcAgeProfileOf(
   w: WorldState,
   npcId: string,
@@ -366,12 +368,22 @@ export function npcAgeProfileOf(
   const safeRealm = Math.max(0, Math.trunc(realm || 0));
   const seed = hashSeed(worldSeedOf(w), 'npc-age-v1', npcId);
   let baseAge = STATIC_NPC_BASE_AGE[npcId];
+  let anchorDay = 1;
   if (baseAge === undefined) {
-    if (safeRealm <= 0) baseAge = 18 + (seed % 41);          // 凡人 18..58
-    else if (safeRealm <= 9) baseAge = 22 + (seed % 50);     // 炼气 22..71
-    else baseAge = 45 + (seed % 115);                        // 筑基及以上 45..159
+    const dynIdentity = w.npcDefs?.[npcId]?.identity;
+    if (dynIdentity && Number.isInteger(dynIdentity.age0) && dynIdentity.age0 >= 1 && dynIdentity.age0 <= 1000) {
+      baseAge = dynIdentity.age0;
+      const bt = Number.isFinite(dynIdentity.birthTick) ? Math.max(0, Math.trunc(dynIdentity.birthTick)) : 0;
+      anchorDay = Math.floor(bt / 12) + 1;
+    } else if (safeRealm <= 0) {
+      baseAge = 18 + (seed % 41);          // 凡人 18..58
+    } else if (safeRealm <= 9) {
+      baseAge = 22 + (seed % 50);          // 炼气 22..71
+    } else {
+      baseAge = 45 + (seed % 115);         // 筑基及以上 45..159
+    }
   }
-  const elapsedYears = Math.floor(Math.max(0, Math.trunc(w.day || 1) - 1) / WORLD_DAYS_PER_YEAR);
+  const elapsedYears = Math.floor(Math.max(0, Math.trunc(w.day || 1) - anchorDay) / WORLD_DAYS_PER_YEAR);
   const ageYears = baseAge + elapsedYears;
   const isCultivator = safeRealm >= 1 || npcId === 'xuanqingzi' || npcId === 'limubai' || npcId === 'kaohe_zhanglao';
   const lifespanMax = npcLifespanBaseByRealm(safeRealm) + (STATIC_NPC_LIFESPAN_BONUS[npcId] ?? 0);

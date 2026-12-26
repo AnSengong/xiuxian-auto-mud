@@ -24,6 +24,29 @@ import {
   visitDynamicSect,
   type DynamicSectVisitAction
 } from '../game/dynamic-sects-service.ts';
+import {
+  enrichHiddenClanWithAi,
+  hiddenClanProbeHintAt,
+  interactHiddenClan,
+  issueClanReferral,
+  listVisibleHiddenClansForPlayer,
+  probeHiddenClan,
+  visibleHiddenClanAtLocation,
+  type HiddenClanAction
+} from '../game/hidden-clans-service.ts';
+import {
+  claimClanCampaignReward,
+  contributeClanCampaign,
+  listClanCampaignsForPlayer,
+  type ClanCampaignContribKind,
+  type ClanCampaignSide
+} from '../game/clan-campaigns-service.ts';
+import {
+  friendlySparWithNpc,
+  giftNpcItem,
+  inspectNpcInteraction,
+  requestNpcInteractionEvent
+} from '../game/npc-interaction-service.ts';
 import { worldModulesSnapshot } from '../shared/world-modules.ts';
 
 function requirePlayer(req: FastifyRequest, reply: FastifyReply) {
@@ -76,7 +99,7 @@ export function registerHost(app: FastifyInstance): void {
   app.get('/host/chronicle', async (req, reply) => {
     const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
     const q = (req.query ?? {}) as Record<string, unknown>;
-    const kind = typeof q.kind === 'string' && ['all', 'letter', 'decision', 'reunion', 'scarce', 'missed'].includes(q.kind)
+    const kind = typeof q.kind === 'string' && ['all', 'letter', 'decision', 'reunion', 'scarce', 'missed', 'milestone'].includes(q.kind)
       ? q.kind as ChronicleFilterKind : 'all';
     const person = typeof q.person === 'string' && q.person.trim() ? q.person.trim() : undefined;
     const fromDay = q.fromDay !== undefined && q.fromDay !== '' && Number.isFinite(Number(q.fromDay)) ? Number(q.fromDay) : undefined;
@@ -166,6 +189,114 @@ export function registerHost(app: FastifyInstance): void {
     const action: DynamicSectVisitAction = actRaw === 'exchange' || actRaw === 'challenge' ? actRaw : 'visit';
     if (!sectId) { reply.code(400); return { ok: false, error: 'bad_sect_id' }; }
     const res = visitDynamicSect(p.id, sectId, action);
+    if (!res.ok) reply.code(400);
+    return res;
+  });
+
+  /* ===== 隐世家族 REST 接口（严格半隐匿零剧透 + 多人引荐拜帖 + 客卿密托） ===== */
+  app.get('/host/hidden-clans', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return {
+      ok: true,
+      clans: listVisibleHiddenClansForPlayer(p.id),
+      localClan: visibleHiddenClanAtLocation(p.loc, p.id),
+      probeHint: hiddenClanProbeHintAt(p.id, p.loc)
+    };
+  });
+  app.post('/host/hidden-clans/probe', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const res = probeHiddenClan(p.id);
+    if (!res.ok) reply.code(400);
+    return res;
+  });
+  app.post('/host/hidden-clans/forge', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const clanId = typeof bodyObj(req).clanId === 'string' ? String(bodyObj(req).clanId).trim() : '';
+    if (!clanId) { reply.code(400); return { ok: false, error: 'bad_clan_id' }; }
+    const visible = listVisibleHiddenClansForPlayer(p.id).some(c => c.clanId === clanId);
+    if (!visible) { reply.code(403); return { ok: false, error: 'clan_not_discovered' }; }
+    return await enrichHiddenClanWithAi(clanId);
+  });
+  app.post('/host/hidden-clans/interact', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const b = bodyObj(req);
+    const clanId = typeof b.clanId === 'string' ? b.clanId.trim() : '';
+    const actRaw = typeof b.action === 'string' ? b.action.trim() : 'pay_respect';
+    const action: HiddenClanAction = actRaw === 'secret_errand' || actRaw === 'consult_lore' ? actRaw : 'pay_respect';
+    if (!clanId) { reply.code(400); return { ok: false, error: 'bad_clan_id' }; }
+    const res = interactHiddenClan(p.id, clanId, action);
+    if (!res.ok) reply.code(400);
+    return res;
+  });
+  app.post('/host/hidden-clans/refer', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const b = bodyObj(req);
+    const clanId = typeof b.clanId === 'string' ? b.clanId.trim() : '';
+    const targetPlayerId = typeof b.targetPlayerId === 'string' ? b.targetPlayerId.trim() : '';
+    if (!clanId || !targetPlayerId) { reply.code(400); return { ok: false, error: 'bad_referral_params' }; }
+    const res = issueClanReferral(p.id, targetPlayerId, clanId);
+    if (!res.ok) reply.code(400);
+    return res;
+  });
+
+  /* ===== 破隐出世 · 跨势力（隐世家族 × 宗门 × 全服）大型战役 REST 接口 ===== */
+  app.get('/host/campaigns', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return { ok: true, campaigns: listClanCampaignsForPlayer(p.id) };
+  });
+  app.post('/host/campaigns/contribute', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const b = bodyObj(req);
+    const campaignId = typeof b.campaignId === 'string' ? b.campaignId.trim() : '';
+    const contribKind = typeof b.contribKind === 'string' ? b.contribKind.trim() as ClanCampaignContribKind : 'investigate';
+    const sideRaw = typeof b.side === 'string' ? b.side.trim() : 'neutral';
+    const side: ClanCampaignSide = sideRaw === 'sect' || sideRaw === 'clan' ? sideRaw : 'neutral';
+    const idempotencyKey = typeof b.idempotencyKey === 'string' && b.idempotencyKey.trim() ? b.idempotencyKey.trim() : undefined;
+    if (!campaignId) { reply.code(400); return { ok: false, error: 'bad_campaign_id' }; }
+    const res = contributeClanCampaign(p.id, { campaignId, contribKind, side, idempotencyKey });
+    if (!res.ok) reply.code(400);
+    return res;
+  });
+  app.post('/host/campaigns/claim', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const campaignId = typeof bodyObj(req).campaignId === 'string' ? String(bodyObj(req).campaignId).trim() : '';
+    if (!campaignId) { reply.code(400); return { ok: false, error: 'bad_campaign_id' }; }
+    const res = claimClanCampaignReward(p.id, campaignId);
+    if (!res.ok) reply.code(400);
+    return res;
+  });
+
+  /* ===== NPC 快捷交互（查看交互项 / 赠礼 / 点到为止切磋 / 大模型随机互动事件） ===== */
+  app.get('/host/npc/:npcId/actions', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const npcId = String((req.params as { npcId?: unknown }).npcId ?? '').trim();
+    if (!npcId) { reply.code(400); return { ok: false, error: 'bad_npc_id' }; }
+    const res = inspectNpcInteraction(p.id, npcId);
+    if (!res.ok) reply.code(400);
+    return res;
+  });
+  app.post('/host/npc/:npcId/gift', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const npcId = String((req.params as { npcId?: unknown }).npcId ?? '').trim();
+    const itemName = typeof bodyObj(req).itemName === 'string' ? String(bodyObj(req).itemName).trim() : '';
+    if (!npcId || !itemName) { reply.code(400); return { ok: false, error: 'bad_gift_params' }; }
+    const res = giftNpcItem(p.id, npcId, itemName);
+    if (!res.ok) reply.code(400);
+    return res;
+  });
+  app.post('/host/npc/:npcId/spar', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const npcId = String((req.params as { npcId?: unknown }).npcId ?? '').trim();
+    if (!npcId) { reply.code(400); return { ok: false, error: 'bad_npc_id' }; }
+    const res = friendlySparWithNpc(p.id, npcId);
+    if (!res.ok) reply.code(400);
+    return res;
+  });
+  app.post('/host/npc/:npcId/event', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const npcId = String((req.params as { npcId?: unknown }).npcId ?? '').trim();
+    if (!npcId) { reply.code(400); return { ok: false, error: 'bad_npc_id' }; }
+    const res = await requestNpcInteractionEvent(p.id, npcId);
     if (!res.ok) reply.code(400);
     return res;
   });

@@ -22,6 +22,7 @@ import { hasLegacyFallback, tryLegacyFallback } from '../domain/encounter.ts';
 import { opportunitiesOf } from '../domain/quest-opportunity.ts';
 import { bandOf } from '../domain/world-evolution.ts';
 import { isNpcAliveAt } from '../domain/personality.ts';
+import { hiddenAsleep } from '../domain/npc-schedule.ts';
 import { LOCATIONS } from '../domain/world-data.ts';
 import type { GameEvent, Player, QuestOpportunity } from '../domain/types.ts';
 import { LLM_WORLD_ENGINE_ENABLED as enabled, LLM_WORLD_EVENT_COOLDOWN_STEPS as cooldown,
@@ -41,6 +42,7 @@ export function publicSource(s: EventSource) {
 export function otherBreakpoint(p: Player): string | null {
   if (p.flags.encounter) return 'encounter';
   if (p.flags.battle) return 'battle';
+  if (p.flags.secretRealm?.run) return 'secret_realm';
   if (p.flags.offer || p.flags.pendingCompanionOffer) return 'npc_offer';
   if (p.flags.questLog?.some(q => q.acceptedTick === undefined && q.settledTick === undefined &&
     q.expiredTick === undefined && q.closedTick === undefined)) return 'quest_offer';
@@ -139,7 +141,7 @@ export function selectSource(p: Player, progress: WorldProgress): EventSource {
 }
 
 export function stillValid(p: Player, loc: string, ids: string[], s: EventSource): boolean {
-  if (p.loc !== loc || !ids.every(id => isNpcAliveAt(world(), id, loc) && !world().npc[id]?.departed)) return false;
+  if (p.loc !== loc || !ids.every(id => isNpcAliveAt(world(), id, loc) && !world().npc[id]?.departed && !hiddenAsleep(world(), p, id))) return false;
   if (s.mode === 'ambient') return true;
   if(s.mode==='chain') {
     const c=progressOf(p.id,world().tick).chain;

@@ -400,6 +400,174 @@
   - `npm run verify`（`verify-all.ts`）：118/118 通过（0 失败，含源目录只读清单与哈希零变动）
 - 遗留/备注：无。
 
+### 2026-12-24 · fix: 全面修复人物 / NPC / 随机奇遇 / 全局大事件跨模块一致性并打通全局脉搏联动（本次提交）
+
+- 内容：
+  1. **P0 修复（3 处）**：
+     - 动态 NPC 年岁唯一真相：`server/src/domain/age-lifespan.ts` 的 `npcAgeProfileOf` 优先读取 `w.npcDefs[npcId].identity.age0` 与 `birthTick`，彻底消除动态活人人设档案与场景卡/羁绊/来信/自由对话年岁不一致问题；
+     - 未命名原型奇遇防串改：`server/src/game/encounter-npc-materializer.ts` 在更新已落户活人前严格校验 `isNpcAliveAt(w, npcId, p.loc) && !departed`，若未显式命名且默认名已被异地/已故活人占用则改选同原型未占用候选名，绝不跨地或对已故 NPC 改写关系；
+     - 场景卡片活计「认人」遮蔽：`server/src/game/runtime.ts` 快照投影 `activity` 经 `maskNarration(..., unknownNamePairs)` 脱敏，未相识前不再泄漏陌生 NPC 真名。
+  2. **P1 修复（3 处）**：
+     - 夜间入睡门禁统一：`free-encounter.ts`（`aliveNpcsAt` / `aspirationChoiceFor`）、`llm-world-engine.ts`（`stillValid`）与 `world-inquiry.ts`（`inquiryFor`）统一补齐 `hiddenAsleep` 过滤，与主快照、托管日常一致；
+     - 全系统人名防撞与未在场拦截：`free-encounter.ts` 拆分静态 NPC `·` 短名防撞，并将已落户动态活人及异地小宗门掌门纳入 `takenDynamicNames` 与 `unlisted_name` 校验；`dynamic-sects.ts` / `dynamic-sects-service.ts` 同步校验小宗门掌门不得与已落户动态活人重名；
+     - 奇遇/羁绊与 NPC 对话记忆双轨同步：`npc-bonds.ts#recordBondLedgerInTx` 同事务将羁绊事件沉淀至 `world_npcs.memory`（经 `afterCommit` 更新内存，失败完整回滚），并在 `dialogue-context.ts` 扩充相关回忆主题词，奇遇相助/结怨/重逢后立即对话即可真实召回。
+  3. **P2 全局大事件联动与稀缺资源补给**：
+     - 新增共享只读脉搏模块 `server/src/game/world-pulse.ts`，统一汇总活跃本地异变（`domain/incident.ts`）、开启 `LGE_WORLD_INCIDENT` 时本人有权知晓的活跃大型世界事件（`worldIncidentView`）、局势层（`w.situation` 势力关系与府衙告示）及当地开放稀缺资源；
+     - 同步接入 `free-encounter.ts`、`town-gazette-service.ts`、`dynamic-sects-service.ts`、`dialogue-context.ts`（`chapter-context.ts` 新增 `global_pulse` 来源，严守 8192B 上界）、`return-summary.ts`（新增只读 `globalAlerts`）与 `host-daily-ai.ts`；
+     - 在 `scarce-resources.ts` 新增 `replenishPeriodicScarceResource`（`day >= 5` 且无开放项时按 4 日周期确定性补给）与 `listOpenScarceAtLocation`。
+  4. **新增跨系统一致性专项验收**：新增 `scripts/verify-cross-consistency.ts`（`npm run verify:consistency` 并纳入 `verify:features`），34 项断言端到端覆盖全部 P0/P1/P2 边界。
+- 涉及文件：新增 `server/src/game/world-pulse.ts`、`scripts/verify-cross-consistency.ts`；修改 `server/src/domain/age-lifespan.ts`、`server/src/domain/dynamic-sects.ts`、`server/src/domain/world-style-guards.ts`、`server/src/game/encounter-npc-materializer.ts`、`server/src/game/runtime.ts`、`server/src/game/free-encounter.ts`、`server/src/game/llm-world-engine.ts`、`server/src/game/world-inquiry.ts`、`server/src/game/npc-bonds.ts`、`server/src/game/world-event-settlement.ts`、`server/src/game/dialogue-context.ts`、`server/src/game/chapter-context.ts`、`server/src/game/town-gazette-service.ts`、`server/src/game/dynamic-sects-service.ts`、`server/src/game/return-summary.ts`、`server/src/game/host-daily-ai.ts`、`server/src/game/scarce-resources.ts`、`server/src/game/ai-provider.ts`、`package.json`、`docs/PROGRESS.md`、`scripts/README.md`。
+- 同步优化：在不放宽任何防幻觉红线的前提下，将 `free-encounter.ts#invalidProse` 接入 `world-style-guards.ts` 精准数值闸门（消除「一块青石/一枚旧符」等景物量词误杀，同时补强倒序「灵石两枚」及「一枚疗伤丹」硬拦截）并收紧 `SYSTEM_WORLD_PROPOSAL` 与镇志/宗门提示词契约；真模型 2 分钟压测 V2 奇遇首过率由 **35.3%（6/17）** 提升至 **84.6%（11/13）**，漏网幻觉仍为 **0**，记忆与防诱导探针 **8/8** 全通过。
+- 验证：
+  - `npm run check`（server + web `tsc --noEmit`）与 `npm run build`（Vite 构建 331ms）：通过
+  - `npm run verify:consistency`：34/34 通过
+  - `npm run verify:features`（全部 15 个专项）：全绿通过
+  - `npm run verify:world`：50/50 通过
+  - `npm run verify`（`verify-all.ts`）：119/119 通过（0 失败，含源目录只读清单与哈希复核）
+  - `npm run smoke`（默认零网络）：通过
+- 遗留/备注：无。
+
+### 2026-12-25 · feat: 多人联机社交、大型全服/宗门世界事件界面化、隐世家族与跨势力「破隐出世」战役（本次提交）
+
+- 内容：
+  1. **阶段一 · 多人联机基础（账号绑定/切换/改名 + 跨地点传音玉简）**：
+     - 后端新增 `server/src/game/world-chat-service.ts` 与 `world_chat_messages` 表，并在 `routes/extensions.ts` 开放 `GET /api/world-chat`、`POST /api/world-chat`，支持全服（`world`）、同门（`sect:<sectId>`，按权威 `isSectMember` 鉴权）与隐世家族客卿（`clan:<clanId>`，要求 `discovered=1 AND standing>=8`）跨地点传音，内置 120 字上限、2 秒限频（429）与不可见字符清洗；
+     - 前端新增 `web/src/modals/account.ts`（顶栏「绑定邮箱/账号」入口：游客原存档绑定邮箱、注册新号、登录切换账号与修改道号，复用 `/api/auth/*`、`/api/me`、`/api/character/name`）与右栏可折叠 `web/src/panels/world-chat.ts`「传音玉简」面板。
+  2. **阶段二 · 全服/宗门大型世界事件界面化与好友服节奏缩放**：
+     - `server/src/shared/config.ts` 新增 `WORLD_INCIDENT_WINDOW_SCALE`（默认 `1`，安全钳制 `[0.0005, 1]`；`.env.example` 推荐好友服设为 `0.05` ≈ 2.4~3.6h），同步接入 `domain/world-incident/rules.ts`、`db/repositories/world-incident-repo.ts` 与 `game/world-incident-runtime.ts`，保持原模板验证与默认 48~72h 行为零破坏；
+     - 前端新增统一「天下大势 · 跨势力战役」面板 `web/src/panels/world-incidents.ts`，渲染 `snapshot.worldIncidentUi` 卡片、阶段合力进度条与可执行控件，并在久别摘要弹窗 `web/src/modals/return-summary.ts` 补齐 `globalAlerts` 播报。
+  3. **阶段三 · 隐世家族体系（半隐匿门禁 + 多人引荐拜帖 + 客卿密托 + AI 底蕴深化）**：
+     - 新增纯规则模块 `server/src/domain/hidden-clans.ts` 与服务 `server/src/game/hidden-clans-service.ts`（新增 `hidden_clans`、`hidden_clan_relations` 表，按 `worldSeed` 确定性生成 3 座姓氏/前缀/流派互不碰撞的隐世家族，锚定山林/望云坡/黑水泽外沿）；
+     - 严格零剧透边界：未识破且未破隐出世的家族绝不下发名称/家主/长老，仅在锚点呈现模糊隐阵波动；支持「神识察微/线索识破」、客卿玩家当面签发「引荐拜帖」带好友识破、`pay_respect / secret_errand / consult_lore` 每日客卿互动与原子物资扣发；
+     - 完整登记 `hidden_clan_forge`（`ai-view.ts`、`ai-budget.ts`、`ai-gateway.ts`、`ai-provider.ts`、`ai-slots.ts`、`world-modules.ts` `WORLD_MOD_HIDDEN_CLANS_AI`），同步接入 `free-encounter.ts`（仅注入当前地点已识破家族 + 防未识破家主名泄漏守卫）与 `llm-world-state-repo.ts` 编年史过滤；前端场景卡与右栏完整呈现隐阵察微、客卿互动与同地引荐按钮。
+  4. **阶段四 · 破隐出世跨势力大型战役（隐世家族 × 宗门 × 全服协同）**：
+     - 新增 `server/src/game/clan-campaigns-service.ts`（新增 `clan_campaigns`、`clan_campaign_contribs` 表），实现 2 套动态危机模板（灵脉异动 `hidden_clan_vein_aid_v1` / 匪患蔓延 `hidden_clan_bandit_truce_v1`）、开启时事务内自动将对应隐世家族置为全服破隐出世（`revealed_globally=1`）；
+     - 四阶段协同推进（`rumor → investigation → preparation → confrontation → settled`），严格执行单人阶段上限（`target > perActorCap`）、幂等键重放保护、每阶段 ≤50% 规则 NPC 支援、三阵营立场选择（`clan / neutral / sect`）与 `WORLD_INCIDENT_WINDOW_SCALE` 时限缩放；
+     - 结算原子联动 `world.vars`、`w.situation`（关联/竞争宗门关系）、参与玩家隐世家族声望、`world_events`、`world-pulse.ts` 与 `player_chronicle`，支持战役落幕后幂等领取功赏。
+- 涉及文件：新增 `server/src/game/world-chat-service.ts`、`server/src/domain/hidden-clans.ts`、`server/src/game/hidden-clans-service.ts`、`server/src/game/clan-campaigns-service.ts`、`web/src/modals/account.ts`、`web/src/panels/world-incidents.ts`、`web/src/panels/world-chat.ts`、`scripts/verify-multiplayer-social.ts`、`scripts/verify-world-incident-ui.ts`、`scripts/verify-hidden-clans.ts`、`scripts/verify-cross-faction-campaign.ts`；修改 `server/src/db/schema.sql`、`driver.ts`、`repositories/world-incident-repo.ts`、`repositories/llm-world-state-repo.ts`、`shared/config.ts`、`shared/world-modules.ts`、`domain/ai-view.ts`、`domain/world-incident/rules.ts`、`game/ai-budget.ts`、`ai-gateway.ts`、`ai-provider.ts`、`ai-slots.ts`、`free-encounter.ts`、`world-incident-runtime.ts`、`world-pulse.ts`、`host-runner.ts`、`routes/extensions.ts`、`routes/host.ts`、`web/src/api/client.ts`、`state.ts`、`panels/topbar.ts`、`panels/scene-card.ts`、`panels/right.ts`、`modals/return-summary.ts`、`main.ts`、`style.css`、`.env.example`、`package.json`、`scripts/verify-player-traits.ts`、`docs/PROGRESS.md`、`scripts/README.md`。
+- 验证：
+  - `npm run check`（server + web `tsc --noEmit`）与 `npm run build`（Vite 构建 261ms）：通过
+  - `npm run verify:multiplayer`：20/20 通过
+  - `npm run verify:incidents`：10/10 通过
+  - `npm run verify:clans`：25/25 通过
+  - `npm run verify:campaigns`：22/22 通过
+  - `npm run verify:features`（全部 19 个专项）：全绿通过
+  - `npm run verify:world`：50/50 通过
+  - `npm run verify`（`verify-all.ts`）：119/119 通过（0 失败，含源目录只读清单与哈希复核）
+  - `npm run smoke`（默认零网络）：通过
+- 遗留/备注：如需启用全服世界事件与好友联机快节奏，可在 `.env` 中设置 `LGE_WORLD_INCIDENT=1` 与 `WORLD_INCIDENT_WINDOW_SCALE=0.05` 并重启服务。
+
+### 2026-12-25 · feat: 同行小队与秘境界面化、扩充可邀 NPC 名单（10 位静态 + 奇遇动态故人）与默认友好度门禁（本次提交）
+
+- 内容：
+  1. **扩充可邀 NPC 名单（3 位 → 10 位静态 + 无限奇遇动态故人）**：
+     - `server/src/domain/data/party-npcs.ts` 在保留原青云宗 3 同门（陆远舟 / 叶知秋 / 杜衡）基础上，新增 7 位非固定岗位江湖/城镇人物（猎户·周大眼、老道士·玄清子、赵铁山、陈药师、驿卒·陆迟、渡夫·沈泊、老葛），同时严格保留 `PARTY_NPC_EXCLUDED`、`anchored` 岗位人及 `tier3` 核心人物不可抽走契约；
+     - 新增 `dynamicPartyNpcRoleOf / partyNpcRoleFor / partyNpcKitFor`：奇遇落户的持久动态活人（`enc_*`、`persistence='persistent'`、非固定岗位、`tier <= 2`）自动按身份映射前锋/侦查/补给/阵法职能与独立随队补给包，并修复 `instance.ts` 中凡人/低阶同行 NPC 基准战力下限（`Math.max(1, npcRankOf(def.realm))`），避免进入秘境报 `spar_no_baseline`。
+  2. **默认开启组队与友好度门禁**：
+     - `party-runtime.ts` 默认开启 `LGE_PARTY`（`!== '0'`），`shared/config.ts` 默认开启 `RED_EDGE_PARTY_RELATION_ENABLED`（`!== '0'`）：所有静态与动态 NPC 均要求与邀请人达到 `score >= 4 && trust >= 2` 且非敌对（`score >= 0`）才同意随队下秘境；未达标/交恶在候选列表中明确提示原因；熟识（`friend`）进本额外多备一颗疗伤丹。
+  3. **前端接入「同行小队」与「单人秘境探索」完整界面**：
+     - 新增 [web/src/panels/party.ts](file:///d:/xiuxian-auto-mud/web/src/panels/party.ts)（右栏建队、成员与交情档位、邀同地真人/NPC、4 处试炼入口清单、出发前检查、准备与进入、通关领奖与羁绊增长；试炼交手时在中栏场景卡下方置顶展示回合战与全队血条）与 [web/src/panels/secret-realm.ts](file:///d:/xiuxian-auto-mud/web/src/panels/secret-realm.ts)（秘境入口、守境台兑换、探索进度条、石刻解谜作答与深入/离开）；
+     - 托管断点 `llm-world-engine.ts#otherBreakpoint` 与 `host-runner.ts` 补齐 `secret_realm` 防打断，并在 `web/src/main.ts` 统一分发 `party-act` 与 `secret-realm-act`。
+- 涉及文件：新增 `web/src/panels/party.ts`、`web/src/panels/secret-realm.ts`、`scripts/verify-party-secret-realm.ts`；修改 `server/src/domain/data/party-npcs.ts`、`server/src/domain/party/contracts.ts`、`npc-availability.ts`、`rules.ts`、`instance.ts`、`server/src/game/party-runtime.ts`、`party-view.ts`、`llm-world-engine.ts`、`host-runner.ts`、`server/src/shared/config.ts`、`web/src/panels/scene-card.ts`、`right.ts`、`i18n.ts`、`main.ts`、`style.css`、`.env.example`、`package.json`、`scripts/README.md`、`docs/PROGRESS.md`。
+- 验证：
+  - `npm run check`（server + web `tsc --noEmit`）& `npm run build`（Vite 构建 267ms）：通过
+  - `npm run verify:party`：23/23 通过
+  - `npm run verify:features`（全部 20 套专项）、`npm run verify:world`（50/50）：全绿通过
+  - `npm run verify`（`verify-all.ts`）：115/115 业务断言全通过（末尾只读扫描外部 `D:\weixin-mud\.code-graph\*.db-wal` 被外部索引进程写入，未改动 `docs/verify-report.json` 基线）
+- 遗留/备注：无。
+
+### 2026-12-25 · feat: NPC 快捷交互卡片（赠礼/切磋/买卖/邀入队）与大模型自动生成 NPC 随机互动事件（本次提交）
+
+- 内容：
+  1. **NPC 快捷交互服务**（新增 `server/src/game/npc-interaction-service.ts`，在 `routes/host.ts` 开放 `GET /api/host/npc/:npcId/actions` 与 `POST /gift`、`/spar`、`/event`）：
+     - **赠礼（`giftNpcItem`）**：自动识别 NPC 职业偏好（药师喜灵草丹药、铁匠喜矿石兵器、道士喜符阵灵材、掌柜/猎户喜干粮灵露，带 ★ 标识），排除任务/秘境令等关键凭证，每日每 NPC 限 2 次；原子扣物并同步写入 `world_npcs.relation`、`npc_bond_ledger` 与 `world_npcs.memory`，方便自然积累组队所需的交情与信任；
+     - **点到为止切磋（`friendlySparWithNpc`）**：每日每 NPC 限 1 次，走确定性规则检定、不致死、经 `grantInTransaction` 给予修为感悟并同步增进交情与信任；
+     - **商铺买卖 & 邀入小队**：在同张面板内直接透出掌柜/药师/铁匠的货单与可出售背包物资（复用 `/api/action` 的 `buy/sell`），并展示该 NPC 的同行小队职能与入队门槛。
+  2. **大模型专属 NPC 随机互动事件**（扩展 `server/src/game/free-encounter.ts#requestNpcInteractionEvent`）：
+     - 在 `worldContext` 新增 `interaction_focus` 聚焦当前在场清醒 NPC，复用 V2 `free_encounter_proposal` 全量防幻觉校验器，并强制要求 `involved_npcs` 包含该焦点 NPC；
+     - 内置 6 刻主动触发冷却防刷；当 AI 关闭、超时或校验拒收时自动无缝降级为确定性规则专属人物互动事件卡，挂起为标准待决奇遇卡供玩家拍板与结果演绎。
+  3. **前端场景交互卡片**（新增 `web/src/panels/npc-actions.ts`，接入 `scene-card.ts`、`main.ts`、`api/client.ts`、`state.ts`、`style.css`）：
+     - 点击场景卡任意在场清醒 NPC，即在原位展开快捷交互条（一键「随机互动（AI）」、展开「赠礼」芯片、点到为止「切磋过招」、展开「商铺买卖」、一键「邀入小队」）。
+- 涉及文件：新增 `server/src/game/npc-interaction-service.ts`、`web/src/panels/npc-actions.ts`、`scripts/verify-npc-interaction.ts`；修改 `server/src/game/free-encounter.ts`、`server/src/routes/host.ts`、`web/src/api/client.ts`、`web/src/state.ts`、`web/src/panels/scene-card.ts`、`web/src/main.ts`、`web/src/style.css`、`package.json`、`scripts/README.md`、`docs/PROGRESS.md`。
+- 验证：
+  - `npm run check` & `npm run build`（Vite 构建 273ms）：通过
+  - `npm run verify:npc-interact`：16/16 通过
+  - `npm run verify:features`（全部 21 套专项）& `npm run verify:world`（50/50）：全绿通过
+- 遗留/备注：无。
+
+### 2026-12-26 · feat/fix: 默认开启全服大势与坊市拍卖、新增拍卖前端面板、右栏五页签重构及真实浏览器端到端巡检修复（本次提交）
+
+- 内容：
+  1. **全量核心玩法默认开启**：`server/src/shared/config.ts` 将 `LGE_WORLD_INCIDENT`、`LGE_AUCTION`、`LGE_AUCTION_BID`、`LGE_AUCTION_NPC_BID`、`LGE_AUCTION_FAIR` 由 `=== '1'` 改为 `!== '0'` 默认开启（仍支持 `=0` 显式关闭），并同步更新 `.env.example`。
+  2. **前端「坊市拍卖」完整面板与右栏 5 页签减负重构**：
+     - 新增 `web/src/panels/auction.ts`，完整接入一口价寄售（在售挂单/自有挂单识别/上架/撤单）、真竞价（含 NPC 参拍人展示/一键举牌/开拍）与专场拍卖会（阶段汉化/入场/当前拍品举牌/送拍/撤回）；
+     - 重构 `web/src/panels/right.ts` 为吸顶 5 页签导航（`江湖 / 大势 / 同行 / 坊市 / 传音`）带动态数字徽标，彻底消除 5 大子系统纵向堆叠的长滚动问题；
+     - 升级 `web/src/main.ts` 2.6 秒轮询防打断逻辑：当右栏内任意 `INPUT` / `TEXTAREA` / `SELECT` 处于聚焦状态时跳过重绘，彻底避免输入丢字/失焦。
+  3. **真实 Web 浏览器实测与 9 项前后端展示/操作缺陷修复**：
+     - 修复 `npc-interaction-service.ts` 商铺买卖未带 `tradeRevision` / `quotedPrice` 导致 `bad_trade_revision`（400）的接口缺陷，统一复用 `shopViewOf`；
+     - 修复 `1024×768` 桌面视口被断点提前折叠成 6586px 单栏长卷及弹窗底栏裁切问题（941px 以上保持三栏锁高，941–1180px 紧凑三栏；940px 以下限制纪实面板高度；弹窗加外边距与 `100dvh - 32px` 上限）；
+     - 修复 `.btn.good:hover` / `.btn.danger:hover` 被通用 `.btn:hover` 白底覆盖导致按钮文字隐形的问题；
+     - 将 `.toast` 提示条移至顶栏下方并设 `pointer-events: none`，不再遮挡底部交互坞；
+     - 修复 `同行` 试炼列表中受防剧透滤镜遮蔽的高阶试炼卡片出现空标题与空徽章的问题，改为优雅呈现「高阶秘境试炼（未探明）/ 远方秘地」；
+     - 补全 `constitution`（体魄）等检定属性、`scheduled` 等拍卖会阶段、后端错误码中文映射，并将日志与久别摘要中的 UTC ISO 时间戳格式化为本地易读时间；
+     - 为坊市表单补充行内标签、按选中物品动态同步数量上限、前置中文校验（`novalidate`），自有挂单在「在售挂单」中直接显示「我的挂单 + 撤单」；
+     - 保持 `游历纪实` 在交互坞展开/收起后的吸底滚动位置，移除「传音」页签多余内部「收起」按钮及「故人与宿敌」台账中的内部 `事实 #xx` 编号。
+- 涉及文件：新增 `web/src/panels/auction.ts`；修改 `server/src/shared/config.ts`、`.env.example`、`server/src/game/npc-interaction-service.ts`、`web/src/state.ts`、`web/src/i18n.ts`、`web/src/panels/right.ts`、`party.ts`、`npc-actions.ts`、`world-chat.ts`、`web/src/modals/bonds.ts`、`return-summary.ts`、`web/src/main.ts`、`web/src/style.css`、`docs/PROGRESS.md`。
+- 验证：
+  - 真实浏览器端到端实测与二轮复测（独立测试服 `127.0.0.1:3105` + 隔离库 `data/verify-web-ui.db`，覆盖 `1280×800` 与 `1024×768`）：复测 50 个请求 0 控制台报错、0 页面异常、0 个 4xx/5xx 报错，全部 5 组验收项通过；测试后已清理临时库，未触碰正式库 `data/xiuxian.db`
+  - `npm run check` & `npm run build`（Vite 构建 306ms）：通过
+  - `npm run verify:features`（全部 21 套专项）& `npm run verify:world`（50/50）：100% 通过
+- 遗留/备注：如本地 3100 端口仍在运行旧版进程，请重启一次服务以加载最新默认开关与 `web/dist`。
+
+### 2026-12-26 · fix/feat: 真人 121 步深度试玩审计全量修复（10 项 Bug 清零 + 已探地界简图/快捷赶路/吸底操作坞等 11 项体验升级）（本次提交）
+
+- 内容：
+  1. **10 项实测 Bug 全部清零（B1–B10）**：
+     - **B1**：`web/src/panels/left.ts` 对接 `snapshot.player.equipables` / `slots` 与 `main.ts` 的 `equip` / `unequip` 动作，修复行囊武器缺失「装备 / 卸下」按钮与攻伐未实时随装备刷新的问题；
+     - **B2**：`server/src/game/hidden-clans-service.ts#enrichHiddenClanWithAi` 在家族已被任意玩家识破后冻结 `name / patriarch_name / elder_name`，仅深化祖训/白描/镇族秘术，彻底消除「探源后改名变脸」矛盾；
+     - **B3**：`server/src/game/npc-interaction-service.ts` 新增 `inMyParty`、`canCreateAndInvite` 与精准门槛进度，已入队 NPC 卡片改显「已在队中」灰态按钮，不再可点报红错；
+     - **B4**：`web/src/panels/dock.ts` 将托管暂停提示改为可关闭的轻量通知条（`知道了 ×`），绝不遮挡底部自由搭话栏；
+     - **B5**：`web/src/i18n.ts` 补齐 `bond_ally`、`bond_rival`、`hidden_clan_*`、`trait_*`、`clan_campaign` 等中文标签，且 `llm-world-state-repo.ts` 将 `bond_ally/bond_rival` 移出 `recentDecisions`；
+     - **B6**：`web/src/panels/dock.ts` 识别已离开事发地界的旧奇遇卡并只提供「收起已散机缘」，避免误点报红错；
+     - **B7**：`server/src/game/return-summary.ts` 对未识 NPC 经 `maskNarration` 脱敏，并过滤玩家自身移动的第三人称场景回声（消除重复移动行）；
+     - **B8**：`llm-world-state-repo.ts`、`routes/host.ts` 与 `web/src/modals/biography.ts` 新增 `milestone`（世事与缘法）筛选页签，使各分类计数之和完整覆盖「全部」；
+     - **B9**：当日赠礼触顶（2/2）置灰为「今日已赠满」；修复顶栏 `单步` 按钮聚焦态纯白失对比问题；`青云山门`「问讯」同步写入游历纪实；
+     - **B10**：`server/src/game/host-runner.ts` 在 `cultivate` 闭关策略下检测无功法或修为圆满时自动暂停并说明原因，杜绝无限空转。
+  2. **核心操作顺手度与多端体验升级（P0–P2）**：
+     - 新增 `web/src/modals/map.ts`「已探地界简图 · 快捷赶路」弹窗（顶栏定位胶囊与底部「地界简图」均可一键开启，严守防剧透只列已认知地界，支持一键赶路/雇车/御剑与轮询自动推进多段行程）；
+     - 窄屏（`<= 940px`，实测 `768×900`）底部操作坞改固定吸底（`position: sticky; bottom: 0`），不再被挤到三屏下方；
+     - 修为满值提示破境条件并提供一键「破境」入口；非静处保留灰态「修炼（需静处）」与提示；
+     - 战斗卡展示 `foe.intent`（对手动向）、护盾、状态与最近一回合战报；限制 `.dock-card` 最大高度并保护 `.narrative-panel` 最小高度，防止纪实区被压扁；
+     - NPC 卡片支持「建队并邀同行」一键操作并明示交情/信任数值门槛；
+     - 全站 6 个弹窗统一补齐右上角 `×` 与 `Esc` 快捷键关闭；「同行」试炼折叠展开自动滚入视口；「恢复默认路线」即刻保存生效；坊市上架/开拍表单展示手续费预扣提示与拍卖会开场指引；传音消息补齐 `HH:MM` 时间戳；`1024×768` 右栏 5 页签徽标单行微调。
+- 涉及文件：新增 `web/src/modals/map.ts`；修改 `server/src/game/hidden-clans-service.ts`、`npc-interaction-service.ts`、`return-summary.ts`、`host-runner.ts`、`server/src/db/repositories/llm-world-state-repo.ts`、`server/src/routes/host.ts`、`web/src/state.ts`、`i18n.ts`、`main.ts`、`style.css`、`web/src/panels/left.ts`、`topbar.ts`、`dock.ts`、`npc-actions.ts`、`right.ts`、`scene-card.ts`、`auction.ts`、`world-chat.ts`、`web/src/modals/account.ts`、`settings.ts`、`biography.ts`、`bonds.ts`、`return-summary.ts`、`docs/PROGRESS.md`。
+- 验证：
+  - 真实浏览器 7 组全项复测（`1280×800` / `1024×768` / `768×900`）：**7/7 PASS**，0 控制台报错、0 页面异常、0 个 HTTP 4xx/5xx；
+  - `npm run check` & `npm run build`（25 modules，313ms）：通过；
+  - `npm run verify:features`（全部 21 套专项）& `npm run verify:world`（50/50）：**100% 通过**。
+- 遗留/备注：本地 `http://127.0.0.1:3105/` 测试服保持运行中（使用独立隔离库 `data/live-qa-3105.db`，未触碰正式库 `data/xiuxian.db`）。
+
+### 2026-12-26 · feat: 行业标杆对标前端体验三阶段全量升级（SVG 拓扑图/罗盘、读写解耦与 AI 等待卡、纪实分频、快捷键、墨玉夜读、属性浮标、人际刻度与 T0 要务）（本次提交）
+
+- 内容：
+  1. **第一阶段（手感质变）**：
+     - 读写操作解耦 + 情境等待卡：`withBusy` 期间仅禁用写动作按钮，右栏 5 页签/地界简图/传记/故人/设置可随时浏览；AI 推演时在游历纪实底部展示带微光动画的 `.ai-wait-card`；
+     - 游历纪实 4 分频过滤（`全部 / 奇遇与抉择 / 人物交谈 / 战斗与收获`）与场景「近日风貌 / 宗门风波」一键折叠记忆（释放 +57px 纪实阅读高度）；
+     - 完整 PC 键盘快捷流（`WASD`/方向键、`Space`、`H`、`M`、`R`、`L`、`1–4`、`?`、`Esc`）与新增 `web/src/modals/hotkeys.ts` 快捷键速查窗。
+  2. **第二阶段（空间可视化与护眼主题）**：
+     - `server/src/game/runtime.ts` 在 `snapshot.map` 为每个已认知节点透出仅限可见节点的防剧透 `links` 边；`web/src/modals/map.ts` 新增原生交互式 **SVG 拓扑小地图**（自动居中定位当前脉冲节点、点击节点直接赶路），并在底部交互坞新增紧凑**四向迷你罗盘**；
+     - 新增「宣纸昼读 / 墨玉夜读」双主题（含深色滚动条、暗色 SVG 图与文字对比度调优）与三档字号（`13px / 14px / 16px`），顶栏一键切换且 `localStorage` 持久化。
+  3. **第三阶段（修仙仪式感与状态可视化）**：
+     - 左栏新增属性变动浮动增量（`+3` / `+15` 动画）、破境/识破隐阵古风印章横幅（`.ceremony-banner`）与零幻觉 **T0 当下修行要务条**；
+     - 「久别摘要」顶部新增四卡数字总览（流逝刻数 / 期间世事 / 未拆来信 / 新记传记）；
+     - `server/src/game/npc-bonds.ts` 补齐 `trust` 字段，`web/src/modals/bonds.ts` 升级为 4 筛选页签 + 双向关系刻度条（宿敌 ◄──•──► 挚交）+ 同地可访 NPC 一键「赶路寻访」。
+- 涉及文件：新增 `web/src/modals/hotkeys.ts`；修改 `server/src/game/runtime.ts`、`npc-bonds.ts`、`web/src/state.ts`、`main.ts`、`style.css`、`web/src/panels/narrative.ts`、`scene-card.ts`、`topbar.ts`、`dock.ts`、`left.ts`、`web/src/modals/map.ts`、`settings.ts`、`return-summary.ts`、`bonds.ts`、`docs/PROGRESS.md`。
+- 验证：
+  - 真实浏览器 7 组全项验证（`1280×800`，含 SVG 拓扑直达、键盘移动、墨玉夜读、AI 等待期间非阻塞切页、人际刻度与寻访）：**7/7 PASS**，0 控制台报错、0 页面异常、0 个 HTTP 4xx/5xx；
+  - `npm run check` & `npm run build`（26 modules，334ms）：通过；
+  - `npm run verify:features`（全部 21 套专项）& `npm run verify:world`（50/50）：**100% 通过**。
+- 遗留/备注：本地 `http://127.0.0.1:3105/` 测试服保持运行中，刷新页面即可加载最新 `web/dist` 体验全部升级。
+
 ## 进行中（未提交，不在主干）
 
 当前无未提交的进行中改动。

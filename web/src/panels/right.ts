@@ -3,6 +3,10 @@ import {
   chronicleTag, eventTypeLabel, locNameOf, pauseReasonLabel,
   ROUTE_CANDIDATE_LOCS, strategyLabel, verbosityLabel
 } from '../i18n.ts';
+import { renderWorldIncidentsSection } from './world-incidents.ts';
+import { renderWorldChatSection } from './world-chat.ts';
+import { renderPartySection } from './party.ts';
+import { renderAuctionSection } from './auction.ts';
 
 function renderLifeSection(engine: Record<string, unknown>): string {
   const entries = arr(engine.chronicle).map(rec);
@@ -107,7 +111,7 @@ export function renderRightHtml(): string {
     }
   }
   const route = state.routeDraft.length ? state.routeDraft : arr(cfg.path).map(x => str(x)).filter(Boolean);
-  const routeChips = [...knownIds].slice(0, 12).map(id => {
+  const routeChips = [...knownIds].slice(0, 20).map(id => {
     const idx = route.indexOf(id);
     const active = idx !== -1;
     const label = labelMap[id] ?? locNameOf(id, id);
@@ -116,7 +120,15 @@ export function renderRightHtml(): string {
     </button>`;
   }).join('');
 
-  return `<aside class="panel sidebar">
+  const activeTab = state.rightTab;
+  const wiCount = arr(rec(snap.worldIncidentUi).cards).length + arr(host.clanCampaigns).filter(c => str(rec(c).status) === 'active').length;
+  const partyMembers = arr(rec(snap.partyUi).members).length;
+  const partyInvites = arr(rec(snap.partyUi).invitations).length;
+  const partyBadge = partyInvites > 0 ? partyInvites : partyMembers;
+  const aucBadge = arr(rec(snap.auction).listings).length + arr(rec(snap.auctionBids).listings).length;
+  const chatBadge = state.chatMessages.length;
+
+  const lifePaneHtml = `
     ${renderLifeSection(rec(host.worldEngine))}
     ${renderScarceSection()}
 
@@ -138,11 +150,31 @@ export function renderRightHtml(): string {
 
     <div class="section-title">日常随机模拟</div>
     <label class="policy-row"><input type="checkbox" data-cfg-bool="dailyAi" ${cfg.dailyAi !== false ? 'checked' : ''} /> 启用日常起心动念与途中手记</label>
-    <div class="small muted">游历时按性情与志向随机游走，每数步由快模型择行并织写行旅手记；红线仍强制暂停。</div>
+    <div class="small muted">开启后游历偶会顺道逛相邻地界或与熟人搭话（不严格死走顺序），每数步由快模型织写手记；红线仍强制暂停。</div>
 
     <div class="section-title">托管概况</div>
     <div class="kv small"><span class="k">状态</span><span>${stateLabel}</span></div>
     <div class="kv small"><span class="k">策略 / 详略</span><span>${esc(strategyLabel(str(cfg.strategy, 'travel')))} · ${esc(verbosityLabel(str(cfg.verbosity, 'brief')))}</span></div>
     <div class="kv small"><span class="k">已推进</span><span>${num(host.steps)} 步</span></div>
+  `;
+
+  const worldPaneHtml = renderWorldIncidentsSection()
+    || '<div class="empty">当前天下太平，暂无活跃全服世界事件或已识破的隐世家族。<br/>可前往镇后山林 / 望云坡 / 黑水泽外沿以神识察微探寻隐世门庭。</div>';
+
+  return `<aside class="panel sidebar">
+    <nav class="right-tabs" aria-label="右栏功能切换">
+      <button class="right-tab ${activeTab === 'life' ? 'active' : ''}" data-act="right-tab" data-tab="life">江湖</button>
+      <button class="right-tab ${activeTab === 'world' ? 'active' : ''}" data-act="right-tab" data-tab="world">大势${wiCount > 0 ? `<span class="tab-badge">${wiCount}</span>` : ''}</button>
+      <button class="right-tab ${activeTab === 'party' ? 'active' : ''}" data-act="right-tab" data-tab="party">同行${partyBadge > 0 ? `<span class="tab-badge">${partyBadge}</span>` : ''}</button>
+      <button class="right-tab ${activeTab === 'auction' ? 'active' : ''}" data-act="right-tab" data-tab="auction">坊市${aucBadge > 0 ? `<span class="tab-badge">${aucBadge}</span>` : ''}</button>
+      <button class="right-tab ${activeTab === 'chat' ? 'active' : ''}" data-act="right-tab" data-tab="chat">传音${chatBadge > 0 ? `<span class="tab-badge">${chatBadge}</span>` : ''}</button>
+    </nav>
+    <div class="right-tab-body">
+      ${activeTab === 'life' ? lifePaneHtml : ''}
+      ${activeTab === 'world' ? worldPaneHtml : ''}
+      ${activeTab === 'party' ? renderPartySection() : ''}
+      ${activeTab === 'auction' ? renderAuctionSection() : ''}
+      ${activeTab === 'chat' ? renderWorldChatSection() : ''}
+    </div>
   </aside>`;
 }

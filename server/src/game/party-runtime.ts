@@ -8,7 +8,7 @@ import { applyPartyDungeonPlan } from '../db/repositories/party-dungeon-repo.ts'
 
 let override: boolean | null = null;
 export function configureParty(enabled: boolean | null): void { override = enabled; }
-export function partyEnabled(): boolean { return override ?? process.env.LGE_PARTY === '1'; }
+export function partyEnabled(): boolean { return override ?? process.env.LGE_PARTY !== '0'; }
 export function refreshPartyReservations(world: WorldState): void {
   syncPartyReservations(world, Object.keys(partyOccupancies()));
 }

@@ -148,7 +148,7 @@ export function applyPartyCommand(book: PartyBook, cmd: PartyCommand, ctx: { rea
         return done(next(book, {}, { invites: [...book.invites, base] }), [{ to: cmd.target.id, kind: 'invited', subject: cmd.actor }]);
       }
       // NPC：没登记 → 拒；运行时世界事实说不行 → 拒；行就由规则代表态，当场入队
-      const listed = partyNpcRoleOf(cmd.target.id);
+      const listed = partyNpcRoleOf(cmd.target.id) ?? (cmd.facts?.listed ? cmd.facts.resolvedRole : undefined);
       if (listed === undefined) return refuse('npc_not_listed');
       if (cmd.role !== undefined && cmd.role !== listed) return refuse('role_mismatch');
       if (!cmd.facts) return refuse('bad_request');

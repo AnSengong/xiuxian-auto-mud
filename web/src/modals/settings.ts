@@ -39,6 +39,21 @@ export function renderSettingsModalHtml(): string {
         </div>
       </div>
 
+      <div class="section-title" style="margin-top:12px">阅读主题与字号</div>
+      <div class="row"><span>护眼主题</span>
+        <div class="chips">
+          <button class="btn small ${state.theme === 'paper' ? 'primary' : ''}" data-act="set-theme" data-value="paper">宣纸昼读</button>
+          <button class="btn small ${state.theme === 'ink' ? 'primary' : ''}" data-act="set-theme" data-value="ink">墨玉夜读</button>
+        </div>
+      </div>
+      <div class="row"><span>正文字号</span>
+        <div class="chips">
+          <button class="btn small ${state.fontScale === 'sm' ? 'primary' : ''}" data-act="set-font" data-value="sm">紧凑 13px</button>
+          <button class="btn small ${state.fontScale === 'md' ? 'primary' : ''}" data-act="set-font" data-value="md">标准 14px</button>
+          <button class="btn small ${state.fontScale === 'lg' ? 'primary' : ''}" data-act="set-font" data-value="lg">舒朗 16px</button>
+        </div>
+      </div>
+
       <div class="section-title" style="margin-top:12px">模型接口配置</div>
       <div class="muted small" style="margin-bottom:8px">API Key 只发送到服务端并只写不读（页面永不回显明文）。未填写的项保持不变。</div>
       <div class="row"><span>接口地址</span><input id="cfg-endpoint" value="${esc(str(s.endpoint))}" placeholder="https://api.deepseek.com/v1/chat/completions" /></div>
@@ -95,7 +110,7 @@ export function renderSettingsModalHtml(): string {
 
   return `<div class="modal-mask" data-mask="settings">
     <div class="modal">
-      <h2>设置与引擎监控</h2>
+      <div class="modal-head"><h2>设置与引擎监控</h2><button class="modal-x" data-act="close-settings" aria-label="关闭">×</button></div>
       <div class="chips" style="margin-bottom:10px">
         <button class="btn small ${tab === 'model' ? 'primary' : ''}" data-act="settings-tab" data-tab="model">托管与模型</button>
         <button class="btn small ${tab === 'monitor' ? 'primary' : ''}" data-act="settings-tab" data-tab="monitor">运行监控与防幻觉</button>

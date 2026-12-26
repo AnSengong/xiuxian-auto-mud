@@ -55,7 +55,8 @@ export const STRUCTURED_RESULT_KINDS: ReadonlySet<string> = new Set([
   'player_trait_forge',
   'town_gazette',
   'sect_affair_gen',
-  'dynamic_sect_forge'
+  'dynamic_sect_forge',
+  'hidden_clan_forge'
 ]);
 
 export function isStructuredKind(kind: string): boolean {

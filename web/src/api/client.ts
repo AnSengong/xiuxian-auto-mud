@@ -48,9 +48,21 @@ async function request<T>(method: string, path: string, body?: unknown, useToken
 
 export const api = {
   guest: () => request<Record<string, unknown>>('POST', '/auth/guest', {}, false),
+  me: () => request<Record<string, unknown>>('GET', '/me'),
+  register: (email: string, password: string, bindCurrent = true) =>
+    request<Record<string, unknown>>('POST', '/auth/register', { email, password }, bindCurrent),
+  login: (email: string, password: string) =>
+    request<Record<string, unknown>>('POST', '/auth/login', { email, password }, false),
+  bindEmail: (email: string, password: string) =>
+    request<Record<string, unknown>>('POST', '/auth/bind-email', { email, password }),
+  rename: (name: string) => request<Record<string, unknown>>('POST', '/character/name', { name }),
   world: () => request<Record<string, unknown>>('GET', '/world'),
   action: (action: Record<string, unknown>) => request<Record<string, unknown>>('POST', '/action', action),
   eventsSelf: () => request<Record<string, unknown>>('GET', '/events?scope=self'),
+  worldChatList: (channel = 'world', since = 0) =>
+    request<Record<string, unknown>>('GET', `/world-chat?channel=${encodeURIComponent(channel)}&since=${since}`),
+  worldChatSend: (channel: string, text: string) =>
+    request<Record<string, unknown>>('POST', '/world-chat', { channel, text }),
   hostStatus: () => request<Record<string, unknown>>('GET', '/host/status'),
   hostStart: (patch: Record<string, unknown> = {}) => request<Record<string, unknown>>('POST', '/host/start', patch),
   hostPause: () => request<Record<string, unknown>>('POST', '/host/pause', {}),
@@ -84,6 +96,26 @@ export const api = {
   dynamicSectForge: (sectId: string) => request<Record<string, unknown>>('POST', '/host/dynamic-sects/forge', { sectId }, true, 20000),
   dynamicSectVisit: (sectId: string, action: 'visit' | 'exchange' | 'challenge' = 'visit') =>
     request<Record<string, unknown>>('POST', '/host/dynamic-sects/visit', { sectId, action }),
+  hiddenClans: () => request<Record<string, unknown>>('GET', '/host/hidden-clans'),
+  hiddenClanProbe: () => request<Record<string, unknown>>('POST', '/host/hidden-clans/probe', {}),
+  hiddenClanForge: (clanId: string) => request<Record<string, unknown>>('POST', '/host/hidden-clans/forge', { clanId }, true, 20000),
+  hiddenClanInteract: (clanId: string, action: 'pay_respect' | 'secret_errand' | 'consult_lore' = 'pay_respect') =>
+    request<Record<string, unknown>>('POST', '/host/hidden-clans/interact', { clanId, action }),
+  hiddenClanRefer: (clanId: string, targetPlayerId: string) =>
+    request<Record<string, unknown>>('POST', '/host/hidden-clans/refer', { clanId, targetPlayerId }),
+  campaigns: () => request<Record<string, unknown>>('GET', '/host/campaigns'),
+  campaignContribute: (payload: { campaignId: string; contribKind: string; side: 'sect' | 'clan' | 'neutral'; idempotencyKey?: string }) =>
+    request<Record<string, unknown>>('POST', '/host/campaigns/contribute', payload),
+  campaignClaim: (campaignId: string) =>
+    request<Record<string, unknown>>('POST', '/host/campaigns/claim', { campaignId }),
+  npcActions: (npcId: string) =>
+    request<Record<string, unknown>>('GET', `/host/npc/${encodeURIComponent(npcId)}/actions`),
+  npcGift: (npcId: string, itemName: string) =>
+    request<Record<string, unknown>>('POST', `/host/npc/${encodeURIComponent(npcId)}/gift`, { itemName }),
+  npcSpar: (npcId: string) =>
+    request<Record<string, unknown>>('POST', `/host/npc/${encodeURIComponent(npcId)}/spar`, {}),
+  npcAiEvent: (npcId: string) =>
+    request<Record<string, unknown>>('POST', `/host/npc/${encodeURIComponent(npcId)}/event`, {}, true, 25000),
   freeDiscard: (event_id?: string) => request<Record<string, unknown>>('POST', '/host/free-encounter/discard', { event_id }),
   pendingClaim: (id: number) => request<Record<string, unknown>>('POST', '/pending-rewards/claim', { id }),
   pendingDiscard: (id: number) => request<Record<string, unknown>>('POST', '/pending-rewards/discard', { id }),

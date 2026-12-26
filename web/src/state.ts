@@ -27,6 +27,46 @@ export interface BioFilter {
 }
 
 export type SettingsTab = 'model' | 'monitor' | 'role';
+export type AccountTab = 'bind' | 'login' | 'rename';
+export type CampaignSide = 'sect' | 'clan' | 'neutral';
+export type RightTab = 'life' | 'world' | 'party' | 'auction' | 'chat';
+export type AuctionSubTab = 'fixed' | 'bid' | 'fair';
+export type LogFilter = 'all' | 'encounter' | 'dialogue' | 'combat';
+export type ThemeMode = 'paper' | 'ink';
+export type FontScale = 'sm' | 'md' | 'lg';
+export type BondsFilter = 'all' | 'ally' | 'rival' | 'here';
+
+export interface StatSnapshot {
+  hp: number;
+  mp: number;
+  cult: number;
+  stones: number;
+  atk: number;
+  realmName: string;
+}
+
+export interface StatDelta {
+  key: 'hp' | 'mp' | 'cult' | 'stones' | 'atk';
+  delta: number;
+  until: number;
+}
+
+function loadPref<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+  try {
+    const v = localStorage.getItem(key) as T | null;
+    if (v && allowed.includes(v)) return v;
+  } catch { /* 隐私模式兜底 */ }
+  return fallback;
+}
+
+function loadBoolPref(key: string, fallback = false): boolean {
+  try {
+    const v = localStorage.getItem(key);
+    if (v === '1') return true;
+    if (v === '0') return false;
+  } catch { /* ignore */ }
+  return fallback;
+}
 
 export function rec(v: unknown): Rec {
   return v && typeof v === 'object' && !Array.isArray(v) ? v as Rec : {};
@@ -55,6 +95,7 @@ export function nowTime(): string {
 
 export interface AppState {
   status: Rec;
+  meInfo: Rec;
   ai: Rec;
   scarceItems: Rec[];
   summaryData: Rec;
@@ -65,6 +106,8 @@ export interface AppState {
   historyHydratedFor: string;
 
   /** 弹窗状态 */
+  accountOpen: boolean;
+  accountTab: AccountTab;
   settingsOpen: boolean;
   settingsTab: SettingsTab;
   confirmRestart: boolean;
@@ -76,11 +119,39 @@ export interface AppState {
   summaryOpen: boolean;
   bondsOpen: boolean;
   bondsData: Rec[];
+  bondsFilter: BondsFilter;
+  mapOpen: boolean;
+  hotkeysOpen: boolean;
+  pauseBannerDismissed: boolean;
+
+  /** 阅读体验与日志分频 */
+  logFilter: LogFilter;
+  theme: ThemeMode;
+  fontScale: FontScale;
+  gazetteCollapsed: boolean;
+
+  /** 视觉反馈（数值浮动增量、里程碑仪式横幅、AI 情境等待） */
+  prevStats: StatSnapshot | null;
+  statDeltas: StatDelta[];
+  ceremony: { title: string; subtitle: string; until: number } | null;
+  aiWaitFlavor: string;
+
+  /** 跨地点传音玉简 & 战役立场 & 右栏页签 */
+  rightTab: RightTab;
+  auctionSubTab: AuctionSubTab;
+  chatOpen: boolean;
+  chatChannel: string;
+  chatChannels: Rec[];
+  chatMessages: Rec[];
+  chatDraft: string;
+  campaignSide: CampaignSide;
 
   /** 局部交互状态 */
   readingEntry: string;
   talkTargetId: string;
   talkDraft: string;
+  npcActionView: Rec | null;
+  npcActionSubTab: '' | 'gift' | 'shop';
   routeDraft: string[];
   routeDirty: boolean;
   leftDetailsOpen: boolean;
@@ -97,6 +168,7 @@ export interface AppState {
 
 export const state: AppState = {
   status: {},
+  meInfo: {},
   ai: {},
   scarceItems: [],
   summaryData: {},
@@ -106,6 +178,8 @@ export const state: AppState = {
   hasUnreadLogs: false,
   historyHydratedFor: '',
 
+  accountOpen: false,
+  accountTab: 'bind',
   settingsOpen: false,
   settingsTab: 'model',
   confirmRestart: false,
@@ -117,10 +191,35 @@ export const state: AppState = {
   summaryOpen: false,
   bondsOpen: false,
   bondsData: [],
+  bondsFilter: 'all',
+  mapOpen: false,
+  hotkeysOpen: false,
+  pauseBannerDismissed: false,
+
+  logFilter: 'all',
+  theme: loadPref<ThemeMode>('xiuxian_theme', ['paper', 'ink'], 'paper'),
+  fontScale: loadPref<FontScale>('xiuxian_font', ['sm', 'md', 'lg'], 'md'),
+  gazetteCollapsed: loadBoolPref('xiuxian_gazette_fold', false),
+
+  prevStats: null,
+  statDeltas: [],
+  ceremony: null,
+  aiWaitFlavor: '',
+
+  rightTab: 'life',
+  auctionSubTab: 'fixed',
+  chatOpen: true,
+  chatChannel: 'world',
+  chatChannels: [{ id: 'world', kind: 'world', label: '全服传音' }],
+  chatMessages: [],
+  chatDraft: '',
+  campaignSide: 'neutral',
 
   readingEntry: '',
   talkTargetId: '',
   talkDraft: '',
+  npcActionView: null,
+  npcActionSubTab: '',
   routeDraft: [],
   routeDirty: false,
   leftDetailsOpen: false,
@@ -154,5 +253,5 @@ export function pushLog(entry: Omit<LogEntry, 'time'> & { time?: string }): bool
 }
 
 export function isAnyModalOpen(): boolean {
-  return state.settingsOpen || state.bioOpen || state.summaryOpen || state.bondsOpen;
+  return state.accountOpen || state.settingsOpen || state.bioOpen || state.summaryOpen || state.bondsOpen || state.mapOpen || state.hotkeysOpen;
 }

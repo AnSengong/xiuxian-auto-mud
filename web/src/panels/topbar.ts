@@ -21,11 +21,21 @@ export function renderTopbarHtml(): string {
 
   const badge = num(state.summaryData.badgeCount);
   const strategy = str(cfg.strategy, 'travel');
+  const meEmail = str(state.meInfo.email);
+  const mapCount = Array.isArray(snap.map) ? snap.map.length : 0;
+  const route = Array.isArray(cfg.path) ? cfg.path.map(x => str(x)).filter(Boolean) : [];
+  const nextStop = running && strategy === 'travel' && route.length
+    ? locNameOf(route[num(host.routeIndex) % route.length] ?? '')
+    : '';
+  const runningBadge = running
+    ? (strategy === 'cultivate' ? '闭关中' : strategy === 'explore' ? '原地探索中' : nextStop ? `游历→${nextStop}` : '游历中')
+    : '';
 
   return `<header class="topbar">
     <div class="brand">仙途自衍<small>托管修仙录</small></div>
-    <span class="loc-chip">${esc(hereName)}${noFly ? ' · 禁飞' : ''}</span>
+    <button class="loc-chip loc-btn" data-act="open-map" title="打开已探地界简图与快捷赶路">${esc(hereName)}${noFly ? ' · 禁飞' : ''}${mapCount > 1 ? ` · 图(${mapCount})` : ''}</button>
     <span class="clock">${esc(clockLabel)}</span>
+    ${runningBadge ? `<span class="run-chip">${esc(runningBadge)}</span>` : ''}
     ${waitingLabel ? `<span class="wait-chip">${esc(waitingLabel)}</span>` : ''}
     <div class="spacer"></div>
     <div class="top-controls">
@@ -41,6 +51,9 @@ export function renderTopbarHtml(): string {
         : `<button class="btn primary" data-act="host-start" ${state.busy ? 'disabled' : ''}>开始托管</button>`}
       <button class="btn" data-act="host-step" ${state.busy ? 'disabled' : ''}>单步</button>
       <button class="btn" data-act="open-summary">久别摘要${badge > 0 ? `<span class="nav-badge">${badge}</span>` : ''}</button>
+      <button class="btn" data-act="open-account" title="${meEmail ? `已绑定：${esc(meEmail)}` : '游客身份，可绑定邮箱或切换账号'}">${meEmail ? '账号' : '绑定邮箱'}</button>
+      <button class="btn" data-act="toggle-theme" title="切换宣纸昼读 / 墨玉夜读护眼模式">${state.theme === 'ink' ? '昼读' : '夜读'}</button>
+      <button class="btn" data-act="open-hotkeys" title="查看键盘快捷键（?）">?</button>
       <button class="btn" data-act="open-settings">设置</button>
     </div>
   </header>`;

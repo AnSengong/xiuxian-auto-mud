@@ -84,6 +84,7 @@ import { lifePersonaOf } from '../domain/data/life-persona.ts';
 import { honorificGuidanceOf, npcAgeProfileOf, playerAgeViewOf } from '../domain/age-lifespan.ts';
 import { townGazetteForLocation } from './town-gazette-service.ts';
 import { sectAffairForLocation } from './dynamic-sects-service.ts';
+import { publicGlobalCueLine } from './world-pulse.ts';
 
 /* ============================================================================
  * 一、上界（唯一处）
@@ -500,9 +501,9 @@ const ABOUT_ME_CUES: readonly string[] = ['记得', '认得', '认识我', '见�
  */
 const MEMORY_THEMES: ReadonlyArray<{ cues: readonly string[]; marks: readonly string[] }> = [
   { cues: ['买', '卖', '生意', '价钱', '多少钱'], marks: ['买卖'] },
-  { cues: ['托付', '委托', '差事', '帮忙', '办成', '答应'], marks: ['托付', '应下'] },
-  { cues: ['动手', '打架', '打我'], marks: ['动了手'] },
-  { cues: ['搭话', '说过话', '聊过'], marks: ['搭过话'] }
+  { cues: ['托付', '委托', '差事', '帮忙', '办成', '答应'], marks: ['托付', '应下', '帮过', '守约'] },
+  { cues: ['动手', '打架', '打我', '威胁', '结怨', '恩怨'], marks: ['动了手', '威胁', '结怨', '失约'] },
+  { cues: ['搭话', '说过话', '聊过', '来信', '重逢', '奇遇', '相助', '救过'], marks: ['搭过话', '帮过', '往来', '来见过'] }
 ];
 
 /** 连续两个汉字组成的词（去掉停用词）—— 文本相关性的唯一口径 */
@@ -1123,6 +1124,10 @@ export function replyViewOf(world: WorldState, player: Player, input: ReplyConte
       else {
         const affair = sectAffairForLocation(input.loc);
         if (affair) cues.push({ source: 'sect_affair', text: `${affair.title}：${affair.rumors[0]}` });
+      }
+      if (cues.length < 2) {
+        const globalCue = publicGlobalCueLine(world, input.loc, player);
+        if (globalCue) cues.push({ source: 'global_pulse', text: globalCue });
       }
     } catch { /* 非库环境静默跳过 */ }
   }

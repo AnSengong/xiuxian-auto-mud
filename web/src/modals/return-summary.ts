@@ -1,4 +1,5 @@
 import { state, rec, arr, str, num, bool, esc } from '../state.ts';
+import { humanizeIsoTimestamps } from '../i18n.ts';
 
 export function renderSummaryModalHtml(): string {
   if (!state.summaryOpen) return '';
@@ -6,6 +7,7 @@ export function renderSummaryModalHtml(): string {
   const pending = rec(summaryData.pending);
   const sealed = arr(summaryData.sealedLetters).map(rec);
   const changes = arr(summaryData.worldChanges).map(rec);
+  const alerts = arr(summaryData.globalAlerts).map(rec);
   const chron = arr(summaryData.chronicleUpdates).map(rec);
   const scarce = arr(summaryData.scarceUpdates).map(rec);
   const ageSummary = rec(summaryData.ageSummary);
@@ -19,7 +21,13 @@ export function renderSummaryModalHtml(): string {
 
   return `<div class="modal-mask" data-mask="summary">
     <div class="modal bio-modal">
-      <h2>久别归来 · 世事摘要</h2>
+      <div class="modal-head"><h2>久别归来 · 世事摘要</h2><button class="modal-x" data-act="close-summary" aria-label="关闭">×</button></div>
+      <div class="summary-metrics">
+        <div class="sum-metric"><b>${paused ? '0' : num(summaryData.elapsedTicks)}</b><span>流逝刻数</span></div>
+        <div class="sum-metric"><b>${changes.length}</b><span>期间世事</span></div>
+        <div class="sum-metric"><b>${sealed.length}</b><span>未拆来信</span></div>
+        <div class="sum-metric"><b>${chron.length}</b><span>新记传记</span></div>
+      </div>
       <div class="bio-fact" style="margin-top:0;margin-bottom:10px">${esc(span)}${ageLine ? `<div style="margin-top:4px">${esc(ageLine)}</div>` : ''}</div>
       <div class="section-title">当前待办</div>
       <div class="small" style="margin-bottom:8px">
@@ -30,7 +38,8 @@ export function renderSummaryModalHtml(): string {
         ${num(pending.openScarceBidCount) > 0 ? `<div>已报名待裁定争锋：${num(pending.openScarceBidCount)} 处</div>` : ''}
         ${!sealed.length && !str(pending.freeEncounterTitle) && !str(pending.activeChainTitle) && !num(pending.pendingRewardCount) && !num(pending.openScarceBidCount) ? '<span class="muted">暂无待处理事项。</span>' : ''}
       </div>
-      ${changes.length ? `<div class="section-title">期间世事（仅本人亲历与公开）</div>${changes.map(c => `<div class="item-row"><span>${str(c.locName) ? `【${esc(str(c.locName))}】` : ''}${esc(str(c.text))}</span><span class="muted small">刻 ${num(c.tick)}</span></div>`).join('')}` : ''}
+      ${alerts.length ? `<div class="section-title">天下大势与异动播报</div>${alerts.map(a => `<div class="item-row"><span><strong>${esc(str(a.title))}</strong>${str(a.summary) ? ` · ${esc(str(a.summary))}` : ''}</span></div>`).join('')}` : ''}
+      ${changes.length ? `<div class="section-title">期间世事（仅本人亲历与公开）</div>${changes.map(c => `<div class="item-row"><span>${str(c.locName) ? `【${esc(str(c.locName))}】` : ''}${esc(humanizeIsoTimestamps(str(c.text)))}</span><span class="muted small">刻 ${num(c.tick)}</span></div>`).join('')}` : ''}
       ${scarce.length ? `<div class="section-title">期间稀缺争锋结果</div>${scarce.map(s => `<div class="item-row"><span>${esc(str(s.title))}（${s.claimStatus === 'won' ? '已夺得' : '已错过'}）· ${esc(str(s.reason))}${s.claimStatus !== 'won' ? `；可往${esc(str(s.fallbackLocName))}` : ''}</span></div>`).join('')}` : ''}
       ${chron.length ? `<div class="section-title">期间新记修仙纪</div>${chron.map(c => `<div class="item-row"><span>${esc(str(c.title))}</span><span class="muted small">第 ${num(c.day)} 日</span></div>`).join('')}` : ''}
       <div class="foot">

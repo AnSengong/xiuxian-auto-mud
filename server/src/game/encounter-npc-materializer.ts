@@ -14,6 +14,7 @@ import { EVENT_ARCHETYPES } from '../domain/data/event-archetypes.ts';
 import { generatePersonality } from '../domain/data/persona.ts';
 import { IDENTITY_VERSION, parsePersistentDef, serializePersistentDef } from '../domain/npc-identity.ts';
 import { canPromoteToPersistent } from '../domain/npc-lifecycle.ts';
+import { isNpcAliveAt } from '../domain/personality.ts';
 import { normalizeRelationVec, relationOf, serializeRelation } from '../domain/relations.ts';
 import { hashSeed, pickSeeded, worldSeedOf } from '../domain/store.ts';
 import { LOCATIONS } from '../domain/world-data.ts';
@@ -186,8 +187,22 @@ export function materializeEncounterNpcInTx(
   const arch = EVENT_ARCHETYPES.find(a => a.id === input.archetypeId);
   if (!arch) return null;
 
-  const rawName = (input.name && input.name.trim()) ? input.name.trim() : arch.names[0]!;
-  const npcId = encounterNpcIdOf(arch.id, rawName);
+  const explicitName = typeof input.name === 'string' && input.name.trim() ? input.name.trim() : '';
+  let rawName = explicitName || arch.names[0]!;
+  let npcId = encounterNpcIdOf(arch.id, rawName);
+
+  // 若未显式指定姓名而默认名已被异地/已故/离场活人占用，则改选同原型未占用的候选名，避免串改他人关系
+  if (!explicitName && w.npc[npcId]) {
+    const existingAtDefault = w.npc[npcId]!;
+    const sameAliveHere = existingAtDefault.departed !== true && isNpcAliveAt(w, npcId, p.loc);
+    if (!sameAliveHere) {
+      const freeName = arch.names.find(cand => !w.npc[encounterNpcIdOf(arch.id, cand)]);
+      if (!freeName) return null;
+      rawName = freeName;
+      npcId = encounterNpcIdOf(arch.id, rawName);
+    }
+  }
+
   const hostile = input.intentTag === 'threaten';
   const delta = hostile ? -5 : 4;
   const eventKind: BondEventKind = hostile ? 'threat' : input.intentTag === 'trade' || input.intentTag === 'bargain' ? 'gift' : 'coop';
@@ -195,8 +210,9 @@ export function materializeEncounterNpcInTx(
   const db = getDb();
   const existing = w.npc[npcId];
 
-  // 1) 该活人已落户在世界里：不重复创建，直接更新交情并入台账
+  // 1) 该活人已落户在世界里：必须确认其当下存活、未离场且身在本地，绝不跨地或对已故/离场 NPC 串改关系
   if (existing) {
+    if (existing.departed === true || !isNpcAliveAt(w, npcId, p.loc)) return null;
     const old = relationOf(existing, p.id);
     const nextVec = normalizeRelationVec({ ...old, score: old.score + delta, affinity: old.affinity + delta });
     const nextRelation = { ...existing.relation, [p.id]: nextVec };
@@ -216,8 +232,9 @@ export function materializeEncounterNpcInTx(
       scoreAfter: nextVec.score,
       reason: `奇遇「${input.proposalTitle}」· ${input.choiceLabel}`,
       factEventId: input.factEventId,
-      idempotencyKey: `enc_mat:${input.eventId}:${npcId}`
-    });
+      idempotencyKey: `enc_mat:${input.eventId}:${npcId}`,
+      npcNameHint: rawName
+    }, afterCommit);
 
     return {
       npcId,
@@ -312,7 +329,14 @@ export function materializeEncounterNpcInTx(
   // 事务内先登记玩家已认识（玩家数据随同事务 savePlayer 一并提交/回滚）
   p.flags.talked[npcId] = Math.max(1, p.flags.talked[npcId] ?? 0);
 
-  // 写入羁绊台账（若跨入关键档位会一并写入修仙纪；此时 w.npcDefs 尚无快照，先用临时读取不会错，name 回退也可）
+  // 仅在 SQLite COMMIT 成功后更新内存世界，避免回滚污染；先挂接 npcDefs/npc，再挂接记忆更新保证顺序一致
+  afterCommit.push(() => {
+    if (!w.npcDefs) w.npcDefs = {};
+    w.npcDefs[npcId] = def;
+    w.npc[npcId] = npcState;
+  });
+
+  // 写入羁绊台账并同步沉淀至新活人记忆（传入 npcNameHint 避免回退原始 ID）
   recordBondLedgerInTx(w, {
     playerId: p.id,
     npcId,
@@ -322,15 +346,9 @@ export function materializeEncounterNpcInTx(
     scoreAfter: initVec.score,
     reason: `奇遇「${input.proposalTitle}」初识 · ${input.choiceLabel}`,
     factEventId: input.factEventId,
-    idempotencyKey: `enc_mat:${input.eventId}:${npcId}`
-  });
-
-  // 仅在 SQLite COMMIT 成功后更新内存世界，避免回滚污染
-  afterCommit.push(() => {
-    if (!w.npcDefs) w.npcDefs = {};
-    w.npcDefs[npcId] = def;
-    w.npc[npcId] = npcState;
-  });
+    idempotencyKey: `enc_mat:${input.eventId}:${npcId}`,
+    npcNameHint: rawName
+  }, afterCommit);
 
   return {
     npcId,

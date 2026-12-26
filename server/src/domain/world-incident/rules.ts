@@ -272,6 +272,12 @@ export interface AdvanceInput {
   readonly nowUtc: number; readonly worldTick: number; readonly worldFrozen: boolean;
   /** 异兆已经过了多少世界刻（由调用方按起因事件的刻算出） */
   readonly rumorAgeTicks: number; readonly advancesSoFar: number; readonly contributions: readonly Contribution[];
+  /** 可选行动窗口缩放倍率（默认 1，严格 <= 1；小服/测试可按 WORLD_INCIDENT_WINDOW_SCALE 调快阶段节奏）。 */
+  readonly windowScale?: number;
+}
+function effectiveWindowMs(rawMs: number, scale?: number): number {
+  if (typeof scale !== 'number' || !Number.isFinite(scale) || scale <= 0 || scale >= 1) return rawMs;
+  return Math.max(60_000, Math.round(rawMs * scale));
 }
 export interface AdvanceResult { readonly record: IncidentRecord; readonly plan: EvaluationPlan; readonly closedPhase?: IncidentPhase; readonly phaseResult?: PhaseResult; readonly events: IncidentEventSpec[] }
 const withoutDeadlines = (i: WorldIncident): Omit<WorldIncident, 'phaseDeadlineUtc' | 'worldTickDeadline'> => {
@@ -301,7 +307,7 @@ export function advanceIncident(t: IncidentTemplate, r: IncidentRecord, a: Advan
   const next = nextPhase(cur);
   if (cur === 'rumor') {
     const nextRule = t.phases.investigation;
-    const incident: WorldIncident = { ...withoutDeadlines(i), phase: 'investigation', phaseDeadlineUtc: a.nowUtc + nextRule.windowMs, revision: i.revision + 1 };
+    const incident: WorldIncident = { ...withoutDeadlines(i), phase: 'investigation', phaseDeadlineUtc: a.nowUtc + effectiveWindowMs(nextRule.windowMs, a.windowScale), revision: i.revision + 1 };
     const record: IncidentRecord = { incident, results: r.results, windows: { ...r.windows, rumor: { openedAt: r.windows.rumor?.openedAt ?? i.startedAtUtc, closedAt: a.nowUtc }, investigation: { openedAt: a.nowUtc } } };
     return { record, plan, closedPhase: 'rumor', phaseResult: 'met', events: lineEvents('enter', 'investigation', t.lines.enter.investigation) };
   }
@@ -315,7 +321,7 @@ export function advanceIncident(t: IncidentTemplate, r: IncidentRecord, a: Advan
     return { record: { incident, results, windows }, plan, closedPhase: phase, phaseResult: result, events: [...events, ...lineEvents('outcome', 'settlement', t.lines.outcome[outcome])] };
   }
   const nextPhaseKey = next as ActionPhaseKey;
-  const incident: WorldIncident = { ...withoutDeadlines(i), phase: nextPhaseKey, phaseDeadlineUtc: a.nowUtc + t.phases[nextPhaseKey].windowMs, revision: i.revision + 1 };
+  const incident: WorldIncident = { ...withoutDeadlines(i), phase: nextPhaseKey, phaseDeadlineUtc: a.nowUtc + effectiveWindowMs(t.phases[nextPhaseKey].windowMs, a.windowScale), revision: i.revision + 1 };
   return { record: { incident, results, windows: { ...windows, [nextPhaseKey]: { openedAt: a.nowUtc } } }, plan, closedPhase: phase, phaseResult: result, events: [...events, ...lineEvents('enter', nextPhaseKey, t.lines.enter[nextPhaseKey])] };
 }
 

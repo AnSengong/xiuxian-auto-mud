@@ -75,12 +75,23 @@ export function rememberEntryOnce(id: string, entry: Parameters<typeof rememberE
       entry.eventType ?? null, entry.sender ? 0 : 1).changes === 1;
 }
 
-const NON_ENCOUNTER_TYPES = ['reunion', 'scarce_win', 'scarce_loss', 'discarded', 'expired', 'trait_innate', 'trait_breakthrough', 'trait_bond', 'trait_ordeal', 'dynamic_sect_visit'] as const;
+const NON_ENCOUNTER_TYPES = [
+  'reunion', 'scarce_win', 'scarce_loss', 'discarded', 'expired',
+  'bond_ally', 'bond_rival',
+  'trait_innate', 'trait_breakthrough', 'trait_bond', 'trait_ordeal',
+  'dynamic_sect_visit', 'hidden_clan_discover', 'hidden_clan_referral', 'hidden_clan_interact', 'clan_campaign'
+] as const;
+
+const MILESTONE_TYPES = new Set<string>([
+  'bond_ally', 'bond_rival',
+  'trait_innate', 'trait_breakthrough', 'trait_bond', 'trait_ordeal',
+  'dynamic_sect_visit', 'hidden_clan_discover', 'hidden_clan_referral', 'hidden_clan_interact', 'clan_campaign'
+]);
 
 export function recentDecisions(id: string) {
   return getDb().prepare(`SELECT title,event_type FROM player_chronicle
     WHERE player_id=? AND kind='decision'
-      AND (event_type IS NULL OR event_type NOT IN ('reunion','scarce_win','scarce_loss','discarded','expired','trait_innate','trait_breakthrough','trait_bond','trait_ordeal','dynamic_sect_visit'))
+      AND (event_type IS NULL OR event_type NOT IN ('reunion','scarce_win','scarce_loss','discarded','expired','bond_ally','bond_rival','trait_innate','trait_breakthrough','trait_bond','trait_ordeal','dynamic_sect_visit','hidden_clan_discover','hidden_clan_referral','hidden_clan_interact','clan_campaign'))
     ORDER BY tick DESC,rowid DESC LIMIT 10`).all(id);
 }
 
@@ -90,7 +101,7 @@ export function chronicleOf(id: string) {
     WHERE player_id=? ORDER BY opened ASC,tick DESC,rowid DESC LIMIT 24`).all(id);
 }
 
-export type ChronicleFilterKind = 'all' | 'letter' | 'decision' | 'reunion' | 'scarce' | 'missed';
+export type ChronicleFilterKind = 'all' | 'letter' | 'decision' | 'reunion' | 'scarce' | 'missed' | 'milestone';
 export interface ChronicleFilter {
   kind?: ChronicleFilterKind;
   person?: string;
@@ -119,6 +130,7 @@ function matchesKind(row: { kind: string; event_type: string | null }, filterKin
   if (filterKind === 'reunion') return et === 'reunion';
   if (filterKind === 'scarce') return et === 'scarce_win' || et === 'scarce_loss';
   if (filterKind === 'missed') return et === 'discarded' || et === 'expired' || et === 'scarce_loss';
+  if (filterKind === 'milestone') return row.kind === 'decision' && MILESTONE_TYPES.has(et);
   return row.kind === 'decision' && !(NON_ENCOUNTER_TYPES as readonly string[]).includes(et);
 }
 
@@ -137,7 +149,7 @@ export function queryChronicle(playerId: string, filter: ChronicleFilter = {}) {
 
   const peopleMap = new Map<string, number>();
   const periodsMap = new Map<number, number>();
-  const counts = { all: 0, letter: 0, decision: 0, reunion: 0, scarce: 0, missed: 0 };
+  const counts = { all: 0, letter: 0, decision: 0, reunion: 0, scarce: 0, missed: 0, milestone: 0 };
   for (const r of rawRows) {
     counts.all++;
     if (matchesKind(r, 'letter')) counts.letter++;
@@ -145,11 +157,12 @@ export function queryChronicle(playerId: string, filter: ChronicleFilter = {}) {
     if (matchesKind(r, 'reunion')) counts.reunion++;
     if (matchesKind(r, 'scarce')) counts.scarce++;
     if (matchesKind(r, 'missed')) counts.missed++;
+    if (matchesKind(r, 'milestone')) counts.milestone++;
     if (r.person_id) peopleMap.set(r.person_id, (peopleMap.get(r.person_id) ?? 0) + 1);
     periodsMap.set(r.day, (periodsMap.get(r.day) ?? 0) + 1);
   }
 
-  const kind: ChronicleFilterKind = filter.kind && ['all', 'letter', 'decision', 'reunion', 'scarce', 'missed'].includes(filter.kind)
+  const kind: ChronicleFilterKind = filter.kind && ['all', 'letter', 'decision', 'reunion', 'scarce', 'missed', 'milestone'].includes(filter.kind)
     ? filter.kind : 'all';
   const person = typeof filter.person === 'string' && filter.person.trim() ? filter.person.trim() : null;
   const fromDay = typeof filter.fromDay === 'number' && Number.isFinite(filter.fromDay) ? filter.fromDay : null;

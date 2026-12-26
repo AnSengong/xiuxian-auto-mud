@@ -2,10 +2,12 @@ import './style.css';
 import { api, getToken, setToken, clearToken } from './api/client.ts';
 import {
   state, rec, arr, str, num, bool, esc,
-  pushLog, resetLogs, isAnyModalOpen, type Rec, type SettingsTab
+  pushLog, resetLogs, isAnyModalOpen,
+  type AccountTab, type AuctionSubTab, type BondsFilter, type CampaignSide,
+  type FontScale, type LogFilter, type Rec, type RightTab, type SettingsTab, type ThemeMode
 } from './state.ts';
 import {
-  DEFAULT_ROUTE_LOCS, extractRuleBadges, locNameOf, pauseReasonLabel
+  DEFAULT_ROUTE_LOCS, errorLabel, extractRuleBadges, humanizeIsoTimestamps, locNameOf, pauseReasonLabel
 } from './i18n.ts';
 import { renderTopbarHtml } from './panels/topbar.ts';
 import { renderLeftHtml } from './panels/left.ts';
@@ -13,15 +15,101 @@ import { renderSceneCardHtml } from './panels/scene-card.ts';
 import { isNarrativeNearBottom, syncNarrativeDom } from './panels/narrative.ts';
 import { renderDockHtml } from './panels/dock.ts';
 import { renderRightHtml } from './panels/right.ts';
+import { resolvePartyControl } from './panels/party.ts';
+import { resolveSecretRealmAction } from './panels/secret-realm.ts';
 import { renderSettingsModalHtml } from './modals/settings.ts';
 import { renderBioModalHtml } from './modals/biography.ts';
 import { renderSummaryModalHtml } from './modals/return-summary.ts';
 import { renderBondsModalHtml } from './modals/bonds.ts';
+import { renderAccountModalHtml } from './modals/account.ts';
+import { renderMapModalHtml } from './modals/map.ts';
+import { renderHotkeysModalHtml } from './modals/hotkeys.ts';
 
 const app = document.getElementById('app')!;
 const lastSlotHtml = new Map<string, string>();
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
+let ceremonyTimer: ReturnType<typeof setTimeout> | undefined;
+let deltaTimer: ReturnType<typeof setTimeout> | undefined;
 let pollTimer: ReturnType<typeof setInterval> | undefined;
+let narrativePinned = true;
+
+function applyThemeAndFont(): void {
+  document.documentElement.dataset.theme = state.theme;
+  document.documentElement.dataset.font = state.fontScale;
+}
+
+function showCeremony(title: string, subtitle: string): void {
+  state.ceremony = { title, subtitle, until: Date.now() + 2600 };
+  renderCeremony();
+  if (ceremonyTimer) clearTimeout(ceremonyTimer);
+  ceremonyTimer = setTimeout(() => {
+    state.ceremony = null;
+    renderCeremony();
+  }, 2600);
+}
+
+function renderCeremony(): void {
+  const c = state.ceremony;
+  const html = c && c.until > Date.now()
+    ? `<div class="ceremony-banner" role="status"><span class="ceremony-seal">仙途记</span><strong>${esc(c.title)}</strong>${c.subtitle ? `<span class="ceremony-sub">${esc(c.subtitle)}</span>` : ''}</div>`
+    : '';
+  patchSlot('slot-ceremony', html);
+}
+
+function renderLogFilterBar(): void {
+  const filters: Array<[LogFilter, string]> = [
+    ['all', '全部'],
+    ['encounter', '奇遇与抉择'],
+    ['dialogue', '人物交谈'],
+    ['combat', '战斗与收获']
+  ];
+  const html = filters.map(([k, lbl]) =>
+    `<button class="btn tiny ${state.logFilter === k ? 'primary' : 'ghost'}" data-act="log-filter" data-filter="${k}">${lbl}</button>`
+  ).join('');
+  patchSlot('slot-log-filters', html);
+}
+
+function trackStatDeltas(snap: Rec): void {
+  const player = rec(snap.player);
+  const derived = rec(state.status.derived);
+  const pid = str(player.id);
+  if (!pid) return;
+  const cur = {
+    hp: num(player.hp),
+    mp: num(player.mp),
+    cult: num(player.cult),
+    stones: num(player.stones),
+    atk: num(player.atkTotal, num(derived.atk)),
+    realmName: str(player.realmName, '凡人')
+  };
+  const prev = state.prevStats;
+  state.prevStats = cur;
+  if (!prev) return;
+  const now = Date.now();
+  const keys: Array<'hp' | 'mp' | 'cult' | 'stones' | 'atk'> = ['hp', 'mp', 'cult', 'stones', 'atk'];
+  let added = false;
+  const nextDeltas = state.statDeltas.filter(d => d.until > now);
+  for (const k of keys) {
+    const diff = cur[k] - prev[k];
+    if (diff !== 0) {
+      const idx = nextDeltas.findIndex(d => d.key === k);
+      if (idx !== -1) nextDeltas.splice(idx, 1);
+      nextDeltas.push({ key: k, delta: diff, until: now + 2000 });
+      added = true;
+    }
+  }
+  state.statDeltas = nextDeltas;
+  if (added) {
+    if (deltaTimer) clearTimeout(deltaTimer);
+    deltaTimer = setTimeout(() => {
+      state.statDeltas = state.statDeltas.filter(d => d.until > Date.now());
+      patchSlot('slot-left', renderLeftHtml(), true);
+    }, 2050);
+  }
+  if (prev.realmName && cur.realmName && prev.realmName !== cur.realmName) {
+    showCeremony(`破境 · ${cur.realmName}`, `${prev.realmName} → ${cur.realmName}，仙途更进一步`);
+  }
+}
 
 const QUIET_RE = /没有发现可带走的东西|四下无事，继续前行|一切如常，且继续前行|暂无新发现/;
 
@@ -35,7 +123,7 @@ function mountShell(): void {
         <section class="panel narrative-panel">
           <div class="section-title narrative-head">
             <span>游历纪实</span>
-            <span class="small muted">奇遇卡片可展开核对原始规则事实</span>
+            <span id="slot-log-filters" class="log-filters"></span>
           </div>
           <div class="narrative" id="narrative"></div>
           <button id="jump-bottom" class="jump-bottom" type="button" hidden>有新游历动态 ↓</button>
@@ -45,6 +133,7 @@ function mountShell(): void {
     </div>
     <div id="slot-dock"></div>
     <div id="slot-modal"></div>
+    <div id="slot-ceremony"></div>
     <div id="slot-toast"></div>
   `;
 
@@ -52,13 +141,16 @@ function mountShell(): void {
   const jumpBtn = document.getElementById('jump-bottom');
   if (nav && jumpBtn) {
     nav.addEventListener('scroll', () => {
-      if (isNarrativeNearBottom(nav)) {
+      const near = isNarrativeNearBottom(nav);
+      narrativePinned = near;
+      if (near) {
         state.hasUnreadLogs = false;
         jumpBtn.hidden = true;
       }
     });
     jumpBtn.addEventListener('click', () => {
       nav.scrollTop = nav.scrollHeight;
+      narrativePinned = true;
       state.hasUnreadLogs = false;
       jumpBtn.hidden = true;
     });
@@ -94,32 +186,60 @@ function renderToast(): void {
   patchSlot('slot-toast', html);
 }
 
+function centerSvgMapOnHere(): void {
+  requestAnimationFrame(() => {
+    const hereNode = document.querySelector('.svg-map-node.here') as Element | null;
+    hereNode?.scrollIntoView({ block: 'center', inline: 'center' });
+  });
+}
+
 function renderModals(): void {
-  const html = renderSettingsModalHtml()
+  const html = renderAccountModalHtml()
+    + renderSettingsModalHtml()
     + renderBioModalHtml()
     + renderSummaryModalHtml()
-    + renderBondsModalHtml();
+    + renderBondsModalHtml()
+    + renderMapModalHtml()
+    + renderHotkeysModalHtml();
   patchSlot('slot-modal', html);
 }
 
 function renderAll(forceDock = false): void {
+  const nav = document.getElementById('narrative');
+  const jumpBtn = document.getElementById('jump-bottom');
+  const shouldKeepBottom = nav ? (narrativePinned || isNarrativeNearBottom(nav)) : true;
+
   patchSlot('slot-topbar', renderTopbarHtml());
   patchSlot('slot-left', renderLeftHtml(), true);
   patchSlot('slot-scene', renderSceneCardHtml());
-  patchSlot('slot-right', renderRightHtml(), true);
 
   const activeEl = document.activeElement;
+  const rightSlot = document.getElementById('slot-right');
+  const typingInRight = !forceDock && activeEl instanceof HTMLElement && !!rightSlot?.contains(activeEl)
+    && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName);
+  if (!typingInRight) {
+    patchSlot('slot-right', renderRightHtml(), true);
+  }
+
   const typingInDock = !forceDock && activeEl instanceof HTMLElement &&
     (activeEl.id === 'talk-input' || activeEl.id === 'talk-target');
   if (!typingInDock) {
     patchSlot('slot-dock', renderDockHtml());
   }
 
-  const nav = document.getElementById('narrative');
-  const jumpBtn = document.getElementById('jump-bottom');
-  if (nav) syncNarrativeDom(nav, jumpBtn);
+  if (nav) {
+    renderLogFilterBar();
+    syncNarrativeDom(nav, jumpBtn);
+    if (shouldKeepBottom) {
+      nav.scrollTop = nav.scrollHeight;
+      narrativePinned = true;
+      state.hasUnreadLogs = false;
+      if (jumpBtn) jumpBtn.hidden = true;
+    }
+  }
 
   renderModals();
+  renderCeremony();
   renderToast();
 }
 
@@ -137,7 +257,7 @@ function showToast(msg: string, bad = false): void {
 function formatHostBreakText(raw: string): string {
   const m = raw.match(/^托管暂停：([a-z_]+)$/);
   if (m) return `托管暂停：${pauseReasonLabel(m[1]!)}`;
-  return raw;
+  return humanizeIsoTimestamps(raw);
 }
 
 function appendHostLogs(): void {
@@ -176,7 +296,7 @@ function appendOutcomeEvents(data: Rec): void {
   const snap = rec(state.status.snapshot);
   const pid = str(rec(snap.player).id, 'p');
   for (const e of evs) {
-    const text = str(e.text, '');
+    const text = humanizeIsoTimestamps(str(e.text, ''));
     if (!text) continue;
     const t = str(e.t, 'sys');
     const id = num(e.id, 0);
@@ -210,7 +330,7 @@ async function hydrateHistory(playerId: string): Promise<void> {
   // 服务端按时间正序或倒序，按 id 升序排列取最近 35 条恢复上下文
   const sorted = [...raw].sort((a, b) => num(a.id) - num(b.id)).slice(-35);
   for (const e of sorted) {
-    const text = str(e.text, '');
+    const text = humanizeIsoTimestamps(str(e.text, ''));
     if (!text) continue;
     const id = num(e.id);
     const t = str(e.t, 'sys');
@@ -253,6 +373,32 @@ async function fetchAiStatus(): Promise<void> {
   if (a.ok && a.data) state.ai = rec(a.data);
 }
 
+async function fetchNpcActions(npcId: string): Promise<void> {
+  if (!npcId) { state.npcActionView = null; return; }
+  const r = await api.npcActions(npcId);
+  if (r.ok && r.data && rec(r.data).view) {
+    state.npcActionView = rec(rec(r.data).view);
+  } else if (state.talkTargetId === npcId) {
+    state.npcActionView = null;
+  }
+}
+
+async function fetchWorldChat(): Promise<void> {
+  const r = await api.worldChatList(state.chatChannel, 0);
+  if (r.ok && r.data) {
+    const channels = arr(r.data.channels).map(rec);
+    if (channels.length) state.chatChannels = channels;
+    state.chatMessages = arr(r.data.messages).map(rec);
+  } else if (r.status === 403 && state.chatChannel !== 'world') {
+    state.chatChannel = 'world';
+    const fallback = await api.worldChatList('world', 0);
+    if (fallback.ok && fallback.data) {
+      state.chatChannels = arr(fallback.data.channels).map(rec);
+      state.chatMessages = arr(fallback.data.messages).map(rec);
+    }
+  }
+}
+
 async function refresh(includeAi = false): Promise<void> {
   if (!getToken()) {
     if (!(await ensureLogin())) { renderAll(); return; }
@@ -261,14 +407,18 @@ async function refresh(includeAi = false): Promise<void> {
     ReturnType<typeof api.hostStatus>,
     ReturnType<typeof api.scarceList>,
     ReturnType<typeof api.returnSummary>,
-    ReturnType<typeof api.aiStatus> | Promise<null>
+    ReturnType<typeof api.aiStatus> | Promise<null>,
+    ReturnType<typeof api.me> | Promise<null>,
+    ReturnType<typeof api.worldChatList>
   ] = [
     api.hostStatus(),
     api.scarceList(),
     api.returnSummary(),
-    includeAi ? api.aiStatus() : Promise.resolve(null)
+    includeAi ? api.aiStatus() : Promise.resolve(null),
+    includeAi || !str(state.meInfo.id) ? api.me() : Promise.resolve(null),
+    api.worldChatList(state.chatChannel, 0)
   ];
-  const [h, sc, rs, a] = await Promise.all(tasks);
+  const [h, sc, rs, a, me, wc] = await Promise.all(tasks);
 
   if (h.status === 401) {
     clearToken();
@@ -280,7 +430,9 @@ async function refresh(includeAi = false): Promise<void> {
   if (h.ok && h.data) {
     state.consecutiveNetErrors = 0;
     state.status = rec(h.data);
-    const pid = str(rec(rec(state.status.snapshot).player).id);
+    const snapObj = rec(state.status.snapshot);
+    trackStatDeltas(snapObj);
+    const pid = str(rec(snapObj.player).id);
     if (pid && state.historyHydratedFor !== pid) {
       await hydrateHistory(pid);
     }
@@ -299,6 +451,22 @@ async function refresh(includeAi = false): Promise<void> {
   if (sc.ok && sc.data) state.scarceItems = arr(sc.data.items).map(rec);
   if (rs.ok && rs.data) state.summaryData = rec(rs.data);
   if (a && a.ok && a.data) state.ai = rec(a.data);
+  if (me && me.ok && me.data) state.meInfo = rec(rec(me.data).player);
+  if (wc.ok && wc.data) {
+    const chs = arr(wc.data.channels).map(rec);
+    if (chs.length) state.chatChannels = chs;
+    state.chatMessages = arr(wc.data.messages).map(rec);
+  }
+  if (state.talkTargetId) {
+    const presentIds = arr(rec(state.status.snapshot).npcs).map(n => str(rec(n).id));
+    if (presentIds.includes(state.talkTargetId)) {
+      await fetchNpcActions(state.talkTargetId);
+    } else {
+      state.talkTargetId = '';
+      state.npcActionView = null;
+      state.npcActionSubTab = '';
+    }
+  }
 
   renderAll();
 }
@@ -313,12 +481,19 @@ async function withBusy(fn: () => Promise<void>, label = '处理中…', forceDo
   if (state.busy) return;
   state.busy = true;
   state.busyText = label;
+  const isAiWait = /大模型|推演|奇遇|游历/.test(label);
+  state.aiWaitFlavor = isAiWait
+    ? (label.includes('人物互动') ? '茶烟微动，对方神色若有所思，正在斟酌言辞…'
+      : label.includes('奇遇结果') ? '云气翻涌，此番抉择的因果正缓缓落定…'
+        : '风声拂过檐角，正在推演此间行止与机缘…')
+    : '';
   renderAll(forceDock);
   try {
     await fn();
   } finally {
     state.busy = false;
     state.busyText = '处理中…';
+    state.aiWaitFlavor = '';
     await refresh(false);
     renderAll(true);
   }
@@ -327,6 +502,7 @@ async function withBusy(fn: () => Promise<void>, label = '处理中…', forceDo
 /* ================= 交互分发 ================= */
 const handlers: Record<string, (el: HTMLElement) => void> = {
   'host-start': () => {
+    state.pauseBannerDismissed = false;
     void withBusy(async () => {
       const cfg = rec(state.status.config);
       const r = await api.hostStart({
@@ -334,28 +510,476 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
         intervalMs: num(cfg.intervalMs, 1500),
         verbosity: str(cfg.verbosity, 'brief')
       });
-      if (!r.ok) showToast('启动失败：' + (r.error ?? 'unknown'), true);
+      if (!r.ok) showToast('启动失败：' + errorLabel(r.error ?? 'unknown'), true);
       else pushLog({ key: `hs:${Date.now()}`, kind: 'summary', tag: '托管', text: '已开启自动游历。', compact: true });
     });
   },
   'host-pause': () => {
+    state.pauseBannerDismissed = true;
     void withBusy(async () => {
       await api.hostPause();
       pushLog({ key: `hp:${Date.now()}`, kind: 'summary', tag: '托管', text: '已暂停自动游历。', compact: true });
     });
   },
+  'dismiss-pause': () => {
+    state.pauseBannerDismissed = true;
+    patchSlot('slot-dock', renderDockHtml());
+  },
   'host-step': () => {
+    state.pauseBannerDismissed = false;
     void withBusy(async () => {
       const r = await api.hostStep();
       const d = rec(r.data);
       if (d.paused) showToast('遇到待决事项：' + pauseReasonLabel(str(d.pauseReason)), true);
     }, '游历推演中…');
   },
+  'open-map': () => {
+    state.mapOpen = true;
+    renderModals();
+    centerSvgMapOnHere();
+  },
+  'close-map': () => {
+    state.mapOpen = false;
+    renderModals();
+  },
+  'open-hotkeys': () => {
+    state.hotkeysOpen = !state.hotkeysOpen;
+    renderModals();
+  },
+  'close-hotkeys': () => {
+    state.hotkeysOpen = false;
+    renderModals();
+  },
+  'log-filter': (el) => {
+    const f = (el.dataset.filter ?? 'all') as LogFilter;
+    state.logFilter = f;
+    renderLogFilterBar();
+    const nav = document.getElementById('narrative');
+    const jumpBtn = document.getElementById('jump-bottom');
+    if (nav) {
+      syncNarrativeDom(nav, jumpBtn);
+      nav.scrollTop = nav.scrollHeight;
+      narrativePinned = true;
+      if (jumpBtn) jumpBtn.hidden = true;
+    }
+  },
+  'toggle-gazette': () => {
+    state.gazetteCollapsed = !state.gazetteCollapsed;
+    try { localStorage.setItem('xiuxian_gazette_fold', state.gazetteCollapsed ? '1' : '0'); } catch { /* ignore */ }
+    patchSlot('slot-scene', renderSceneCardHtml());
+  },
+  'toggle-theme': () => {
+    state.theme = state.theme === 'ink' ? 'paper' : 'ink';
+    try { localStorage.setItem('xiuxian_theme', state.theme); } catch { /* ignore */ }
+    applyThemeAndFont();
+    patchSlot('slot-topbar', renderTopbarHtml());
+    if (state.settingsOpen) renderModals();
+  },
+  'set-theme': (el) => {
+    const t = (el.dataset.value ?? 'paper') as ThemeMode;
+    state.theme = t === 'ink' ? 'ink' : 'paper';
+    try { localStorage.setItem('xiuxian_theme', state.theme); } catch { /* ignore */ }
+    applyThemeAndFont();
+    patchSlot('slot-topbar', renderTopbarHtml());
+    renderModals();
+  },
+  'set-font': (el) => {
+    const f = (el.dataset.value ?? 'md') as FontScale;
+    state.fontScale = ['sm', 'md', 'lg'].includes(f) ? f : 'md';
+    try { localStorage.setItem('xiuxian_font', state.fontScale); } catch { /* ignore */ }
+    applyThemeAndFont();
+    renderModals();
+  },
+  'bonds-filter': (el) => {
+    state.bondsFilter = (el.dataset.filter ?? 'all') as BondsFilter;
+    renderModals();
+  },
+  't0-rest': () => {
+    void withBusy(async () => {
+      const r = await api.action({ type: 'rest' });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('未能歇息：' + errorLabel(r.error ?? ''), true);
+    }, '调息歇息中…');
+  },
+  't0-party-tab': () => {
+    state.rightTab = 'party';
+    patchSlot('slot-right', renderRightHtml(), false);
+  },
+  'travel-to': (el) => {
+    const loc = el.dataset.loc ?? '';
+    if (!loc) return;
+    state.mapOpen = false;
+    state.bondsOpen = false;
+    state.talkTargetId = '';
+    state.npcActionView = null;
+    state.npcActionSubTab = '';
+    renderModals();
+    void withBusy(async () => {
+      const r = await api.action({ type: 'travel', id: loc });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('未能动身：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+    }, '启程赶路中…');
+  },
+  'travel-carriage': (el) => {
+    const loc = el.dataset.loc ?? '';
+    if (!loc) return;
+    state.mapOpen = false;
+    state.talkTargetId = '';
+    state.npcActionView = null;
+    state.npcActionSubTab = '';
+    void withBusy(async () => {
+      const r = await api.action({ type: 'travel', id: loc, name: 'carriage' });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('未能雇车：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+    }, '雇车启程中…');
+  },
+  'travel-sword': (el) => {
+    const loc = el.dataset.loc ?? '';
+    if (!loc) return;
+    state.mapOpen = false;
+    state.talkTargetId = '';
+    state.npcActionView = null;
+    state.npcActionSubTab = '';
+    void withBusy(async () => {
+      const r = await api.action({ type: 'travel', id: loc, name: 'sword' });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('未能御剑：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+    }, '祭剑启程中…');
+  },
+  'travel-step': () => {
+    void withBusy(async () => {
+      const r = await api.action({ type: 'travel', name: 'step' });
+      appendOutcomeEvents(rec(r.data));
+    }, '赶路推进中…');
+  },
+  'travel-stop': () => {
+    void withBusy(async () => {
+      const r = await api.action({ type: 'travel', name: 'stop' });
+      appendOutcomeEvents(rec(r.data));
+    }, '停下脚步中…');
+  },
+  'breakthrough': () => {
+    void withBusy(async () => {
+      const r = await api.action({ type: 'breakthrough' });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('破境未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+    }, '尝试破境中…');
+  },
   'verbosity': (el) => {
     void withBusy(async () => {
       await api.hostConfig({ verbosity: el.dataset.value ?? 'brief' });
       showToast('行文详略已更新');
     });
+  },
+  'open-account': () => {
+    state.accountOpen = true;
+    state.accountTab = str(state.meInfo.email) ? 'login' : 'bind';
+    renderModals();
+    void api.me().then(r => { if (r.ok && r.data) { state.meInfo = rec(rec(r.data).player); renderModals(); } });
+  },
+  'close-account': () => { state.accountOpen = false; renderModals(); },
+  'account-tab': (el) => {
+    state.accountTab = (el.dataset.tab ?? 'bind') as AccountTab;
+    renderModals();
+  },
+  'account-bind': () => {
+    const email = (document.getElementById('acc-bind-email') as HTMLInputElement | null)?.value.trim() ?? '';
+    const pwd = (document.getElementById('acc-bind-pwd') as HTMLInputElement | null)?.value ?? '';
+    if (!email || pwd.length < 6) { showToast('请输入有效邮箱与至少 6 位口令', true); return; }
+    void withBusy(async () => {
+      const r = await api.bindEmail(email, pwd);
+      if (!r.ok) { showToast('绑定失败：' + (str(rec(r.data).hint) || str(rec(r.data).error) || r.error || 'unknown'), true); return; }
+      const me = await api.me();
+      if (me.ok && me.data) state.meInfo = rec(rec(me.data).player);
+      state.accountOpen = false;
+      showToast('已绑定邮箱，当前存档已永久保存');
+    }, '绑定邮箱中…');
+  },
+  'account-register': () => {
+    const email = (document.getElementById('acc-bind-email') as HTMLInputElement | null)?.value.trim() ?? '';
+    const pwd = (document.getElementById('acc-bind-pwd') as HTMLInputElement | null)?.value ?? '';
+    if (!email || pwd.length < 6) { showToast('请输入有效邮箱与至少 6 位口令', true); return; }
+    void withBusy(async () => {
+      const r = await api.register(email, pwd, false);
+      const token = str(rec(r.data).token);
+      if (!r.ok || !token) { showToast('注册失败：' + (str(rec(r.data).hint) || str(rec(r.data).error) || r.error || 'unknown'), true); return; }
+      setToken(token);
+      resetLogs();
+      state.meInfo = {};
+      state.talkTargetId = '';
+      state.accountOpen = false;
+      lastSlotHtml.clear();
+      const me = await api.me();
+      if (me.ok && me.data) state.meInfo = rec(rec(me.data).player);
+      showToast('新账号注册成功，已切换至新角色');
+    }, '注册新账号中…');
+  },
+  'account-login': () => {
+    const email = (document.getElementById('acc-login-email') as HTMLInputElement | null)?.value.trim() ?? '';
+    const pwd = (document.getElementById('acc-login-pwd') as HTMLInputElement | null)?.value ?? '';
+    if (!email || !pwd) { showToast('请输入邮箱与口令', true); return; }
+    void withBusy(async () => {
+      const r = await api.login(email, pwd);
+      const token = str(rec(r.data).token);
+      if (!r.ok || !token) { showToast('登录失败：账号或口令有误', true); return; }
+      setToken(token);
+      resetLogs();
+      state.meInfo = {};
+      state.talkTargetId = '';
+      state.chatChannel = 'world';
+      state.accountOpen = false;
+      lastSlotHtml.clear();
+      const me = await api.me();
+      if (me.ok && me.data) state.meInfo = rec(rec(me.data).player);
+      showToast('已切换至账号「' + str(rec(rec(r.data).player).name, email) + '」');
+    }, '切换账号中…');
+  },
+  'account-rename': () => {
+    const name = (document.getElementById('acc-rename-input') as HTMLInputElement | null)?.value.trim() ?? '';
+    if (name.length < 2) { showToast('道号至少需要 2 个字', true); return; }
+    void withBusy(async () => {
+      const r = await api.rename(name);
+      if (!r.ok) { showToast('改名失败：' + (str(rec(r.data).hint) || str(rec(r.data).error) || r.error || 'unknown'), true); return; }
+      const me = await api.me();
+      if (me.ok && me.data) state.meInfo = rec(rec(me.data).player);
+      state.accountOpen = false;
+      showToast('道号已更改为「' + name + '」');
+    }, '修改道号中…');
+  },
+  'world-chat-toggle': () => {
+    state.chatOpen = !state.chatOpen;
+    patchSlot('slot-right', renderRightHtml(), true);
+  },
+  'right-tab': (el) => {
+    const tab = (el.dataset.tab ?? 'life') as RightTab;
+    state.rightTab = tab;
+    patchSlot('slot-right', renderRightHtml(), false);
+    const sb = document.querySelector('#slot-right .sidebar');
+    if (sb) sb.scrollTop = 0;
+  },
+  'auction-subtab': (el) => {
+    const tab = (el.dataset.tab ?? 'fixed') as AuctionSubTab;
+    state.auctionSubTab = tab;
+    patchSlot('slot-right', renderRightHtml(), true);
+  },
+  'auc-buy': (el) => {
+    const owner = str(rec(rec(state.status.snapshot).player).id);
+    const listingId = el.dataset.id ?? '';
+    const expectedRevision = Number(el.dataset.rev ?? 0);
+    if (!owner || !listingId) return;
+    const proof = {
+      owner,
+      requestId: `ui_abuy_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      listingId,
+      count: 1,
+      expectedRevision
+    };
+    void withBusy(async () => {
+      const r = await api.action({ type: 'auction_buy', text: JSON.stringify(proof) });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('购买未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+      else showToast('已购入寄售物品');
+    }, '坊市购入中…');
+  },
+  'auc-cancel': (el) => {
+    const owner = str(rec(rec(state.status.snapshot).player).id);
+    const listingId = el.dataset.id ?? '';
+    const expectedRevision = Number(el.dataset.rev ?? 0);
+    if (!owner || !listingId) return;
+    const proof = {
+      owner,
+      requestId: `ui_acan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      listingId,
+      expectedRevision
+    };
+    void withBusy(async () => {
+      const r = await api.action({ type: 'auction_cancel', text: JSON.stringify(proof) });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('撤单未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+      else showToast('已撤销挂单');
+    }, '撤销挂单中…');
+  },
+  'auc-bid-place': (el) => {
+    const owner = str(rec(rec(state.status.snapshot).player).id);
+    const listingId = el.dataset.id ?? '';
+    const expectedRevision = Number(el.dataset.rev ?? 0);
+    const amount = Number(el.dataset.amount ?? 0);
+    if (!owner || !listingId || amount <= 0) return;
+    const proof = {
+      owner,
+      requestId: `ui_abid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      listingId,
+      amount,
+      expectedRevision
+    };
+    void withBusy(async () => {
+      const r = await api.action({ type: 'auction_bid', text: JSON.stringify(proof) });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('出价未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+      else showToast(`已举牌出价 ${amount} 灵石`);
+    }, '举牌出价中…');
+  },
+  'auc-fair-enter': (el) => {
+    const owner = str(rec(rec(state.status.snapshot).player).id);
+    const fairId = el.dataset.fair ?? '';
+    if (!owner || !fairId) return;
+    const proof = { owner, requestId: `ui_fent_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, fairId };
+    void withBusy(async () => {
+      const r = await api.action({ type: 'fair_enter', text: JSON.stringify(proof) });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('入场未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+      else showToast('已步入专场拍卖会场');
+    }, '步入会场中…');
+  },
+  'auc-fair-bid': (el) => {
+    const owner = str(rec(rec(state.status.snapshot).player).id);
+    const fairId = el.dataset.fair ?? '';
+    const seq = Number(el.dataset.seq ?? 0);
+    const price = Number(el.dataset.price ?? 0);
+    const revision = Number(el.dataset.rev ?? 0);
+    if (!owner || !fairId || seq < 1 || price < 1) return;
+    const proof = { owner, requestId: `ui_fbid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, fairId, seq, price, revision };
+    void withBusy(async () => {
+      const r = await api.action({ type: 'fair_bid', text: JSON.stringify(proof) });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('会场举牌未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+      else showToast(`已在拍卖会举牌 ${price} 灵石`);
+    }, '拍卖会举牌中…');
+  },
+  'auc-fair-withdraw': (el) => {
+    const owner = str(rec(rec(state.status.snapshot).player).id);
+    const fairId = el.dataset.fair ?? '';
+    const seq = Number(el.dataset.seq ?? 0);
+    if (!owner || !fairId || seq < 1) return;
+    const proof = { owner, requestId: `ui_fwd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, fairId, seq };
+    void withBusy(async () => {
+      const r = await api.action({ type: 'fair_withdraw', text: JSON.stringify(proof) });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('撤回送拍未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+      else showToast('已撤回本场送拍');
+    }, '撤回送拍中…');
+  },
+  'world-chat-tab': (el) => {
+    const ch = el.dataset.ch ?? 'world';
+    state.chatChannel = ch;
+    void fetchWorldChat().then(() => patchSlot('slot-right', renderRightHtml(), true));
+  },
+  'world-incident-act': (el) => {
+    const cardIdx = Number(el.dataset.card);
+    const ctlIdx = Number(el.dataset.ctl);
+    const cards = arr(rec(rec(state.status.snapshot).worldIncidentUi).cards).map(rec);
+    const ctl = arr(cards[cardIdx]?.controls).map(rec)[ctlIdx];
+    const act = rec(ctl?.action);
+    if (!str(act.type)) return;
+    void withBusy(async () => {
+      const r = await api.action(act);
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('未能执行：' + (r.error ?? 'unknown'), true);
+      else showToast('已提交世界事件行动');
+    }, '响应天下大势中…');
+  },
+  'party-act': (el) => {
+    const pathKey = el.dataset.path ?? '';
+    const ctl = resolvePartyControl(pathKey);
+    const type = str(ctl?.type);
+    if (!ctl || !type) return;
+    const confirmMsg = el.dataset.confirm ?? '';
+    if (confirmMsg && !window.confirm(confirmMsg)) return;
+    const payload = {
+      ...rec(ctl.payload),
+      requestId: `ui_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    };
+    void withBusy(async () => {
+      const r = await api.action({ type, text: JSON.stringify(payload) });
+      const d = rec(r.data);
+      appendOutcomeEvents(d);
+      if (!r.ok) showToast(str(d.error) || r.error || '同行小队操作未成', true);
+    }, '小队行动中…');
+  },
+  'secret-realm-act': (el) => {
+    const srKey = el.dataset.sr ?? '';
+    const act = resolveSecretRealmAction(srKey);
+    if (!act || !str(act.type)) return;
+    void withBusy(async () => {
+      const r = await api.action(act);
+      const d = rec(r.data);
+      appendOutcomeEvents(d);
+      if (!r.ok) showToast('秘境行动未成：' + (str(d.error) || r.error || 'unknown'), true);
+    }, '秘境探索中…');
+  },
+  'clan-probe': () => {
+    void withBusy(async () => {
+      const r = await api.hiddenClanProbe();
+      const d = rec(r.data);
+      const msg = str(d.text) || str(d.message) || (r.ok ? '已感应阵意。' : '暂未识破隐阵');
+      if (d.discovered) {
+        pushLog({ key: `clan-disc:${Date.now()}`, kind: 'encounter', tag: '隐世家族', text: msg });
+        const clanName = str(rec(d.clan).name, '隐世门庭');
+        showCeremony(`识破隐阵 · ${clanName}`, '隐世世家已录入「大势」名录');
+      }
+      showToast(msg, !r.ok || !d.discovered);
+    }, '神识察微中…');
+  },
+  'clan-forge': (el) => {
+    const id = el.dataset.id ?? '';
+    if (!id) return;
+    void withBusy(async () => {
+      const r = await api.hiddenClanForge(id);
+      if (r.ok) showToast(rec(r.data).upgraded ? '已探明此隐世家族底蕴' : '沿用既有记述');
+      else showToast('探源未果：' + (r.error ?? 'unknown'), true);
+    }, '探源世家居所中…');
+  },
+  'clan-interact': (el) => {
+    const id = el.dataset.id ?? '';
+    const kind = (el.dataset.kind ?? 'pay_respect') as 'pay_respect' | 'secret_errand' | 'consult_lore';
+    if (!id) return;
+    void withBusy(async () => {
+      const r = await api.hiddenClanInteract(id, kind);
+      const d = rec(r.data);
+      const msg = str(d.text) || str(d.message) || (r.ok ? '拜会落定' : '未能拜会：' + (str(d.error) || r.error || 'unknown'));
+      if (r.ok && d.text) pushLog({ key: `clan-act:${id}:${Date.now()}`, kind: 'encounter', tag: '隐世家族', text: msg });
+      showToast(msg, !r.ok);
+    }, '登门拜会中…');
+  },
+  'clan-refer': (el) => {
+    const clanId = el.dataset.clan ?? '';
+    const targetId = el.dataset.target ?? '';
+    if (!clanId || !targetId) return;
+    void withBusy(async () => {
+      const r = await api.hiddenClanRefer(clanId, targetId);
+      const d = rec(r.data);
+      const msg = str(d.text) || str(d.message) || (r.ok ? '已签发引荐拜帖' : '引荐失败：' + (str(d.error) || r.error || 'unknown'));
+      if (r.ok) pushLog({ key: `clan-ref:${clanId}:${Date.now()}`, kind: 'encounter', tag: '引荐拜帖', text: msg });
+      showToast(msg, !r.ok);
+    }, '递交引荐拜帖中…');
+  },
+  'campaign-contribute': (el) => {
+    const campaignId = el.dataset.id ?? '';
+    const contribKind = el.dataset.kind ?? '';
+    if (!campaignId || !contribKind) return;
+    void withBusy(async () => {
+      const r = await api.campaignContribute({
+        campaignId,
+        contribKind,
+        side: state.campaignSide,
+        idempotencyKey: `ui_${campaignId}_${contribKind}_${Date.now()}`
+      });
+      const d = rec(r.data);
+      const msg = str(d.text) || str(d.message) || (r.ok ? '已提交战役贡献' : '贡献失败：' + (str(d.error) || r.error || 'unknown'));
+      if (r.ok) pushLog({ key: `camp:${campaignId}:${Date.now()}`, kind: 'encounter', tag: '跨势力战役', text: msg });
+      showToast(msg, !r.ok);
+    }, '驰援战役中…');
+  },
+  'campaign-claim': (el) => {
+    const campaignId = el.dataset.id ?? '';
+    if (!campaignId) return;
+    void withBusy(async () => {
+      const r = await api.campaignClaim(campaignId);
+      const d = rec(r.data);
+      const msg = str(d.text) || str(d.message) || (r.ok ? '已领取战役功赏' : '领取失败：' + (str(d.error) || r.error || 'unknown'));
+      if (r.ok) pushLog({ key: `camp-claim:${campaignId}:${Date.now()}`, kind: 'encounter', tag: '战役功赏', text: msg });
+      showToast(msg, !r.ok);
+    }, '领取功赏中…');
   },
   'open-settings': () => {
     state.settingsOpen = true;
@@ -424,8 +1048,12 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
   },
   'reset-route': () => {
     state.routeDraft = [...DEFAULT_ROUTE_LOCS];
-    state.routeDirty = true;
-    patchSlot('slot-right', renderRightHtml(), true);
+    state.routeDirty = false;
+    void withBusy(async () => {
+      const r = await api.hostConfig({ path: [...DEFAULT_ROUTE_LOCS] });
+      if (!r.ok) showToast('恢复默认失败：' + errorLabel(r.error ?? 'unknown'), true);
+      else showToast('已恢复并保存默认游历路线');
+    });
   },
   'apply-path': () => {
     if (!state.routeDraft.length) { showToast('请至少选择 1 处地界', true); return; }
@@ -530,8 +1158,20 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
   'sect-affair-refresh': () => {
     void withBusy(async () => {
       const r = await api.sectAffairRefresh();
-      if (r.ok) showToast(r.data?.upgraded ? '已打听到本周期宗门风波' : '沿用本周期宗门近况');
-      else showToast(`问讯失败：${r.error ?? '未知原因'}`, true);
+      if (r.ok) {
+        const affair = rec(rec(r.data).affair);
+        const title = str(affair.title, '宗门近况');
+        const notice = str(affair.notice);
+        pushLog({
+          key: `sect-aff:${Date.now()}`,
+          kind: 'summary',
+          tag: '宗门问讯',
+          text: notice ? `打听到「${title}」：${notice}` : `已打听本周期宗门风波「${title}」。`
+        });
+        showToast(r.data?.upgraded ? '已打听到本周期宗门风波' : '沿用本周期宗门近况');
+      } else {
+        showToast(`问讯失败：${errorLabel(r.error ?? '未知原因')}`, true);
+      }
       await refresh();
     });
   },
@@ -610,12 +1250,154 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     const id = el.dataset.id ?? '';
     if (!id) return;
     state.talkTargetId = state.talkTargetId === id ? '' : id;
+    state.npcActionSubTab = '';
+    if (!state.talkTargetId) state.npcActionView = null;
     patchSlot('slot-scene', renderSceneCardHtml());
     patchSlot('slot-dock', renderDockHtml());
     if (state.talkTargetId) {
+      void fetchNpcActions(state.talkTargetId).then(() => patchSlot('slot-scene', renderSceneCardHtml()));
       const input = document.getElementById('talk-input') as HTMLInputElement | null;
       input?.focus();
     }
+  },
+  'npc-close-card': () => {
+    state.talkTargetId = '';
+    state.npcActionView = null;
+    state.npcActionSubTab = '';
+    patchSlot('slot-scene', renderSceneCardHtml());
+    patchSlot('slot-dock', renderDockHtml());
+  },
+  'npc-subtab': (el) => {
+    const tab = (el.dataset.tab ?? '') as '' | 'gift' | 'shop';
+    state.npcActionSubTab = state.npcActionSubTab === tab ? '' : tab;
+    patchSlot('slot-scene', renderSceneCardHtml());
+  },
+  'npc-gift-send': (el) => {
+    const npcId = el.dataset.id ?? '';
+    const itemName = el.dataset.item ?? '';
+    if (!npcId || !itemName) return;
+    void withBusy(async () => {
+      const r = await api.npcGift(npcId, itemName);
+      const d = rec(r.data);
+      const msg = str(d.text) || str(d.message) || (r.ok ? '赠礼成功' : '赠礼失败：' + (str(d.error) || r.error || 'unknown'));
+      if (r.ok) pushLog({ key: `gift:${npcId}:${Date.now()}`, kind: 'dialogue', tag: '人物赠礼', text: msg });
+      showToast(msg, !r.ok);
+    }, '递上礼赠中…');
+  },
+  'npc-spar': (el) => {
+    const npcId = el.dataset.id ?? '';
+    if (!npcId) return;
+    void withBusy(async () => {
+      const r = await api.npcSpar(npcId);
+      const d = rec(r.data);
+      const msg = str(d.text) || str(d.message) || (r.ok ? '切磋落定' : '切磋未成：' + (str(d.error) || r.error || 'unknown'));
+      if (r.ok) pushLog({ key: `spar:${npcId}:${Date.now()}`, kind: 'encounter', tag: '点到为止切磋', text: msg });
+      showToast(msg, !r.ok);
+    }, '切磋过招中…');
+  },
+  'npc-ai-event': (el) => {
+    const npcId = el.dataset.id ?? '';
+    if (!npcId) return;
+    void withBusy(async () => {
+      const r = await api.npcAiEvent(npcId);
+      const d = rec(r.data);
+      if (r.ok && d.ok) {
+        const title = str(rec(d.proposal).title, '人物互动');
+        pushLog({
+          key: `npc-ev:${npcId}:${Date.now()}`,
+          kind: str(d.source) === 'ai' ? 'ai' : 'encounter',
+          tag: str(d.source) === 'ai' ? 'AI 人物互动' : '人物互动',
+          text: `触发与对方相关的随机事件「${title}」，请在下方拍板抉择。`
+        });
+        showToast(`已生成随机互动事件「${title}」`);
+      } else {
+        showToast(str(d.message) || str(d.error) || r.error || '暂未能触发随机互动', true);
+      }
+    }, '大模型推演人物互动中…');
+  },
+  'npc-shop-buy': (el) => {
+    const id = el.dataset.id ?? '';
+    const name = el.dataset.item ?? '';
+    if (!id || !name) return;
+    const payload: Record<string, unknown> = { type: 'buy', id, name };
+    if (el.dataset.rev !== undefined) payload.tradeRevision = Number(el.dataset.rev);
+    if (el.dataset.quote !== undefined) payload.quotedPrice = Number(el.dataset.quote);
+    void withBusy(async () => {
+      const r = await api.action(payload);
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('购买未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+      else showToast(`已购入「${name}」`);
+    }, '交易购入中…');
+  },
+  'npc-shop-sell': (el) => {
+    const id = el.dataset.id ?? '';
+    const name = el.dataset.item ?? '';
+    if (!id || !name) return;
+    const payload: Record<string, unknown> = { type: 'sell', id, name };
+    if (el.dataset.rev !== undefined) payload.tradeRevision = Number(el.dataset.rev);
+    void withBusy(async () => {
+      const r = await api.action(payload);
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('出售未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+      else showToast(`已售出「${name}」`);
+    }, '交易出售中…');
+  },
+  'npc-party-invite': (el) => {
+    const npcId = el.dataset.id ?? '';
+    if (!npcId) return;
+    const snap = rec(state.status.snapshot);
+    const cands = arr(rec(snap.partyUi).candidates).map(rec);
+    const match = cands.find(c => str(c.id) === 'npc:' + npcId);
+    const ctl = rec(match?.control);
+    if (!str(ctl.type) || !bool(ctl.enabled)) {
+      showToast(str(ctl.reason) || '暂不可邀请对方入队', true);
+      return;
+    }
+    const payload = {
+      ...rec(ctl.payload),
+      requestId: `ui_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+    };
+    void withBusy(async () => {
+      const r = await api.action({ type: str(ctl.type), text: JSON.stringify(payload) });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('邀请未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+      else showToast('已邀请对方加入同行小队');
+    }, '邀请同行中…');
+  },
+  'npc-party-create-invite': (el) => {
+    const npcId = el.dataset.id ?? '';
+    const owner = str(rec(rec(state.status.snapshot).player).id);
+    if (!npcId || !owner) return;
+    void withBusy(async () => {
+      const createPayload = {
+        owner,
+        expectedRevision: 0,
+        requestId: `ui_pc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+      };
+      const cr = await api.action({ type: 'party_create', text: JSON.stringify(createPayload) });
+      appendOutcomeEvents(rec(cr.data));
+      if (!cr.ok) {
+        showToast('建队未成：' + errorLabel(str(rec(cr.data).error) || cr.error || 'unknown'), true);
+        return;
+      }
+      const stRes = await api.hostStatus();
+      const freshSnap = rec(rec(stRes.data).snapshot);
+      const cands = arr(rec(freshSnap.partyUi).candidates).map(rec);
+      const match = cands.find(c => str(c.id) === 'npc:' + npcId);
+      const ctl = rec(match?.control);
+      if (!str(ctl.type) || !bool(ctl.enabled)) {
+        showToast(str(ctl.reason) || '已建队，但对方暂不可入队', true);
+        return;
+      }
+      const invPayload = {
+        ...rec(ctl.payload),
+        requestId: `ui_pi_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+      };
+      const ir = await api.action({ type: str(ctl.type), text: JSON.stringify(invPayload) });
+      appendOutcomeEvents(rec(ir.data));
+      if (!ir.ok) showToast('邀请未成：' + errorLabel(str(rec(ir.data).error) || ir.error || 'unknown'), true);
+      else showToast('已创建同行小队并邀请对方入队');
+    }, '建队并邀同行中…');
   },
   'knock-door': (el) => {
     const id = el.dataset.id ?? '';
@@ -660,7 +1442,18 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     void withBusy(async () => {
       const r = await api.action({ type: 'equip', name });
       appendOutcomeEvents(rec(r.data));
-      if (!r.ok) showToast('未能装备：' + (r.error ?? ''), true);
+      if (!r.ok) showToast('未能装备：' + errorLabel(r.error ?? ''), true);
+      else showToast(`已佩上「${name}」`);
+    });
+  },
+  'item-unequip': (el) => {
+    const name = el.dataset.name ?? '';
+    if (!name) return;
+    void withBusy(async () => {
+      const r = await api.action({ type: 'unequip', name });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('未能卸下：' + errorLabel(r.error ?? ''), true);
+      else showToast(`已卸下「${name}」`);
     });
   },
   'item-drop': (el) => {
@@ -712,6 +1505,8 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     const dir = el.dataset.dir ?? '';
     if (!dir) return;
     state.talkTargetId = '';
+    state.npcActionView = null;
+    state.npcActionSubTab = '';
     void withBusy(async () => {
       const r = await api.action({ type: 'move', dir });
       appendOutcomeEvents(rec(r.data));
@@ -762,10 +1557,13 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
 document.addEventListener('click', (ev) => {
   const target = ev.target as HTMLElement | null;
   if (!target) return;
+  if (target.dataset.mask === 'account') { state.accountOpen = false; renderModals(); return; }
   if (target.dataset.mask === 'settings') { state.settingsOpen = false; state.confirmRestart = false; renderModals(); return; }
   if (target.dataset.mask === 'bio') { state.bioOpen = false; renderModals(); return; }
   if (target.dataset.mask === 'summary') { state.summaryOpen = false; renderModals(); return; }
   if (target.dataset.mask === 'bonds') { state.bondsOpen = false; renderModals(); return; }
+  if (target.dataset.mask === 'map') { state.mapOpen = false; renderModals(); return; }
+  if (target.dataset.mask === 'hotkeys') { state.hotkeysOpen = false; renderModals(); return; }
 
   const el = target.closest('[data-act]') as HTMLElement | null;
   if (!el) return;
@@ -779,7 +1577,122 @@ document.addEventListener('click', (ev) => {
 
 document.addEventListener('submit', (ev) => {
   const form = ev.target as HTMLFormElement | null;
-  if (!form || form.dataset.form !== 'talk') return;
+  if (!form) return;
+  if (form.dataset.form === 'auc-list') {
+    ev.preventDefault();
+    const owner = str(rec(rec(state.status.snapshot).player).id);
+    const sel = document.getElementById('auc-list-item') as HTMLSelectElement | null;
+    const itemKey = sel?.value ?? '';
+    const maxAvail = Number(sel?.selectedOptions[0]?.dataset.max ?? 99);
+    const count = Math.max(1, Math.trunc(Number((document.getElementById('auc-list-count') as HTMLInputElement | null)?.value ?? 1)));
+    const unitPrice = Math.max(1, Math.trunc(Number((document.getElementById('auc-list-price') as HTMLInputElement | null)?.value ?? 10)));
+    if (!owner || !itemKey) return;
+    if (count > maxAvail) {
+      showToast(`行囊中「${itemKey}」只有 ${maxAvail} 件，请调低寄售数量`, true);
+      return;
+    }
+    const ts = Date.now();
+    const proof = {
+      owner,
+      requestId: `ui_alist_${ts}_${Math.random().toString(36).slice(2, 6)}`,
+      listingId: `lst_${ts}_${Math.random().toString(36).slice(2, 6)}`,
+      itemKey,
+      count,
+      unitPrice,
+      currency: 'low',
+      expiresAtUtc: ts + 24 * 3600_000
+    };
+    void withBusy(async () => {
+      const r = await api.action({ type: 'auction_list', text: JSON.stringify(proof) });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('上架失败：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+      else showToast(`已上架 ${itemKey} ×${count}（${unitPrice}灵石/件）`);
+    }, '坊市上架中…');
+    return;
+  }
+  if (form.dataset.form === 'auc-bid-open') {
+    ev.preventDefault();
+    const owner = str(rec(rec(state.status.snapshot).player).id);
+    const sel = document.getElementById('auc-bid-item') as HTMLSelectElement | null;
+    const itemKey = sel?.value ?? '';
+    const maxAvail = Number(sel?.selectedOptions[0]?.dataset.max ?? 99);
+    const count = Math.max(1, Math.trunc(Number((document.getElementById('auc-bid-count') as HTMLInputElement | null)?.value ?? 1)));
+    const startPrice = Math.max(1, Math.trunc(Number((document.getElementById('auc-bid-start') as HTMLInputElement | null)?.value ?? 15)));
+    if (!owner || !itemKey) return;
+    if (count > maxAvail) {
+      showToast(`行囊中「${itemKey}」只有 ${maxAvail} 件，请调低开拍数量`, true);
+      return;
+    }
+    const ts = Date.now();
+    const proof = {
+      owner,
+      requestId: `ui_abopen_${ts}_${Math.random().toString(36).slice(2, 6)}`,
+      listingId: `bid_${ts}_${Math.random().toString(36).slice(2, 6)}`,
+      itemKey,
+      count,
+      startPrice,
+      currency: 'low',
+      durationMs: 3600_000
+    };
+    void withBusy(async () => {
+      const r = await api.action({ type: 'auction_bid_open', text: JSON.stringify(proof) });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('开拍失败：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+      else showToast(`已开拍 ${itemKey} ×${count}（起拍 ${startPrice}灵石）`);
+    }, '竞价开拍中…');
+    return;
+  }
+  if (form.dataset.form === 'auc-fair-consign') {
+    ev.preventDefault();
+    const owner = str(rec(rec(state.status.snapshot).player).id);
+    const fairId = form.dataset.fair ?? '';
+    const sel = document.getElementById('auc-fair-item') as HTMLSelectElement | null;
+    const itemKey = sel?.value ?? '';
+    const maxAvail = Number(sel?.selectedOptions[0]?.dataset.max ?? 99);
+    const count = Math.max(1, Math.trunc(Number((document.getElementById('auc-fair-count') as HTMLInputElement | null)?.value ?? 1)));
+    const price = Math.max(1, Math.trunc(Number((document.getElementById('auc-fair-price') as HTMLInputElement | null)?.value ?? 20)));
+    if (!owner || !fairId || !itemKey) return;
+    if (count > maxAvail) {
+      showToast(`行囊中「${itemKey}」只有 ${maxAvail} 件，请调低送拍数量`, true);
+      return;
+    }
+    const proof = {
+      owner,
+      requestId: `ui_fcon_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      fairId,
+      itemKey,
+      count,
+      price,
+      currency: 'low'
+    };
+    void withBusy(async () => {
+      const r = await api.action({ type: 'fair_consign', text: JSON.stringify(proof) });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('送拍失败：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+      else showToast(`已送拍 ${itemKey} ×${count}`);
+    }, '送拍登记中…');
+    return;
+  }
+  if (form.dataset.form === 'world-chat') {
+    ev.preventDefault();
+    const input = document.getElementById('world-chat-input') as HTMLInputElement | null;
+    const text = (input?.value ?? state.chatDraft).trim();
+    if (!text) return;
+    state.chatDraft = '';
+    if (input) input.value = '';
+    void (async () => {
+      const r = await api.worldChatSend(state.chatChannel, text);
+      if (!r.ok) {
+        const err = str(rec(r.data).error) || r.error || 'unknown';
+        showToast(err === 'rate_limited' ? '传音太频繁，请稍候片刻' : '传音失败：' + err, true);
+        return;
+      }
+      await fetchWorldChat();
+      patchSlot('slot-right', renderRightHtml(), true);
+    })();
+    return;
+  }
+  if (form.dataset.form !== 'talk') return;
   ev.preventDefault();
   const targetSel = document.getElementById('talk-target') as HTMLSelectElement | null;
   const input = document.getElementById('talk-input') as HTMLInputElement | null;
@@ -809,6 +1722,23 @@ document.addEventListener('change', (ev) => {
     state.talkTargetId = (target as HTMLSelectElement).value;
     patchSlot('slot-scene', renderSceneCardHtml());
     patchSlot('slot-dock', renderDockHtml());
+    return;
+  }
+
+  const syncTargetId = target.dataset.aucSync;
+  if (syncTargetId && target instanceof HTMLSelectElement) {
+    const maxAvail = Math.max(1, Number(target.selectedOptions[0]?.dataset.max ?? 1));
+    const countInput = document.getElementById(syncTargetId) as HTMLInputElement | null;
+    if (countInput) {
+      countInput.max = String(maxAvail);
+      if (Number(countInput.value) > maxAvail) countInput.value = String(maxAvail);
+    }
+    return;
+  }
+
+  const campSide = target.dataset.campSide as CampaignSide | undefined;
+  if (campSide) {
+    state.campaignSide = campSide;
     return;
   }
 
@@ -876,13 +1806,100 @@ document.addEventListener('input', (ev) => {
   const target = ev.target as HTMLElement | null;
   if (target && target.id === 'talk-input') {
     state.talkDraft = (target as HTMLInputElement).value;
+  } else if (target && target.id === 'world-chat-input') {
+    state.chatDraft = (target as HTMLInputElement).value;
+  }
+});
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && isAnyModalOpen()) {
+    state.accountOpen = false;
+    state.settingsOpen = false;
+    state.confirmRestart = false;
+    state.bioOpen = false;
+    state.summaryOpen = false;
+    state.bondsOpen = false;
+    state.mapOpen = false;
+    state.hotkeysOpen = false;
+    renderModals();
+    return;
+  }
+  if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && (['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName) || active.isContentEditable)) return;
+
+  if (ev.key === '?' || (ev.key === '/' && ev.shiftKey)) {
+    ev.preventDefault();
+    state.hotkeysOpen = !state.hotkeysOpen;
+    renderModals();
+    return;
+  }
+  if (ev.key.toLowerCase() === 'm') {
+    ev.preventDefault();
+    state.mapOpen = !state.mapOpen;
+    renderModals();
+    if (state.mapOpen) centerSvgMapOnHere();
+    return;
+  }
+  if (isAnyModalOpen() || state.busy) return;
+
+  const k = ev.key.toLowerCase();
+  const dirMap: Record<string, string> = {
+    w: 'n', arrowup: 'n',
+    s: 's', arrowdown: 's',
+    a: 'w', arrowleft: 'w',
+    d: 'e', arrowright: 'e'
+  };
+  if (dirMap[k]) {
+    const dir = dirMap[k]!;
+    const btn = document.querySelector(`#slot-dock [data-act="exit"][data-dir="${dir}"]:not(:disabled)`) as HTMLElement | null;
+    if (btn) {
+      ev.preventDefault();
+      btn.click();
+    }
+    return;
+  }
+  if (ev.code === 'Space') {
+    ev.preventDefault();
+    handlers['host-step']?.(document.body);
+    return;
+  }
+  if (k === 'h') {
+    ev.preventDefault();
+    const running = str(state.status.status, 'idle') === 'running';
+    if (running) handlers['host-pause']?.(document.body);
+    else handlers['host-start']?.(document.body);
+    return;
+  }
+  if (k === 'r') {
+    const restBtn = Array.from(document.querySelectorAll('#slot-dock [data-act="quick"]:not(:disabled)'))
+      .find(el => el.textContent?.includes('歇息')) as HTMLElement | undefined;
+    if (restBtn) { ev.preventDefault(); restBtn.click(); }
+    return;
+  }
+  if (k === 'l') {
+    const lookBtn = Array.from(document.querySelectorAll('#slot-dock [data-act="quick"]:not(:disabled)'))
+      .find(el => el.textContent?.includes('观察')) as HTMLElement | undefined;
+    if (lookBtn) { ev.preventDefault(); lookBtn.click(); }
+    return;
+  }
+  if (['1', '2', '3', '4'].includes(k)) {
+    const choices = Array.from(document.querySelectorAll('#slot-dock .choice:not(:disabled)')) as HTMLElement[];
+    const idx = Number(k) - 1;
+    if (choices[idx]) {
+      ev.preventDefault();
+      choices[idx]!.click();
+    }
   }
 });
 
 document.addEventListener('toggle', (ev) => {
   const el = ev.target as HTMLDetailsElement | null;
-  if (el && el.dataset.fold === 'left-details') {
+  if (!el) return;
+  if (el.dataset.fold === 'left-details') {
     state.leftDetailsOpen = el.open;
+  } else if (el.classList.contains('party-trials-fold') && el.open) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 }, true);
 
@@ -891,6 +1908,14 @@ function startPolling(): void {
   pollTimer = setInterval(() => {
     if (document.hidden || state.busy || isAnyModalOpen()) return;
     if (document.activeElement?.tagName === 'SELECT') return;
+    const journey = rec(rec(state.status.snapshot).journey);
+    if (str(journey.to)) {
+      void api.action({ type: 'travel', name: 'step' }).then(r => {
+        if (r.ok && r.data) appendOutcomeEvents(rec(r.data));
+        return refresh(false);
+      });
+      return;
+    }
     void refresh(false);
   }, 2600);
 }
@@ -902,6 +1927,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 async function boot(): Promise<void> {
+  applyThemeAndFont();
   mountShell();
   await ensureLogin();
   await refresh(true);

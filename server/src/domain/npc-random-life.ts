@@ -462,8 +462,9 @@ export function randomLifeReplyFor(w: WorldState, p: Player, npcId: string, raw:
     if (cat === 'outlaw') return `“${clean}。少打听旁人的事。”`;
     return `“还能忙些什么，${clean}。”`;
   }
-  if (cat === 'cultivator') return `“眼下正在${clean}，顺便留意些山外风声。”`;
-  if (cat === 'merchant') return `“这会儿正${clean}，手里活计总做不完。”`;
-  if (cat === 'outlaw') return `“眼下正${clean}，没事别往跟前凑。”`;
-  return `“这会儿正${clean}，讨口饭吃罢了。”`;
+  const body = clean.replace(/^(?:眼下|这会儿|此刻)?(?:正在|正)/, '');
+  if (cat === 'cultivator') return `“眼下正在${body}，顺便留意些山外风声。”`;
+  if (cat === 'merchant') return `“这会儿正${body}，手里活计总做不完。”`;
+  if (cat === 'outlaw') return `“眼下正${body}，没事别往跟前凑。”`;
+  return `“这会儿正${body}，讨口饭吃罢了。”`;
 }

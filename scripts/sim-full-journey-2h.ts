@@ -37,8 +37,9 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const DATA_DIR = path.join(ROOT, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-const LOG_PATH = path.join(DATA_DIR, `sim-journey-2h-${stamp}.log`);
-const SUMMARY_PATH = path.join(DATA_DIR, `sim-journey-2h-${stamp}-summary.json`);
+const RUN_TAG = DURATION_MIN >= 1200 ? '24h' : DURATION_MIN >= 90 ? '2h' : `${Math.round(DURATION_MIN)}m`;
+const LOG_PATH = path.join(DATA_DIR, `sim-journey-${RUN_TAG}-${stamp}.log`);
+const SUMMARY_PATH = path.join(DATA_DIR, `sim-journey-${RUN_TAG}-${stamp}-summary.json`);
 
 type Rec = Record<string, unknown>;
 function rec(v: unknown): Rec { return v && typeof v === 'object' && !Array.isArray(v) ? v as Rec : {}; }
@@ -130,6 +131,10 @@ let dynamicSectAntiFarmVerified = false;
 let dynamicSectVisitCycleIdx = 0;
 let dynamicSectTourIdx = 0;
 let cachedDynamicSects: Rec[] = [];
+let lastObservedDay = 0;
+let breakthroughBackoffUntilStep = 0;
+let windowLatenciesMs: number[] = [];
+const MAX_ANOMALY_SAMPLES = 300;
 const ASPIRATIONS = ['sword', 'alchemy', 'wander', 'cultivate', 'trade', 'sect', 'outlaw'] as const;
 const DYNAMIC_SECT_ACTIONS = ['visit', 'exchange', 'challenge'] as const;
 
@@ -258,6 +263,9 @@ const stats = {
     dynamicSectActionsTried: [] as string[],
     dynamicSectAntiFarmRejectedOk: false,
     dynamicNpcDossiersObserved: [] as Array<{ npcId: string; npcName: string; source: string; appearance: string; obsession: string }>,
+    globalAlertsSeen: 0,
+    globalAlertSamples: [] as string[],
+    scarceOpenSeen: 0,
     hallucinationScanned: 0,
     hallucinationLeaks: [] as Array<{ category: string; match: string; sample: string }>
   },
@@ -266,12 +274,17 @@ const stats = {
     startInTok: 0, endInTok: 0, startOutTok: 0, endOutTok: 0
   },
   milestones,
+  checkpoints: [] as Array<Record<string, unknown>>,
+  anomaliesTotal: 0,
   anomalies: [] as Array<{ at: string; kind: string; detail: string }>
 };
 
 function bump(k: string): void { stats.actions[k] = (stats.actions[k] ?? 0) + 1; }
 function recordAnomaly(kind: string, detail: string): void {
-  stats.anomalies.push({ at: new Date().toISOString(), kind, detail });
+  stats.anomaliesTotal++;
+  if (stats.anomalies.length < MAX_ANOMALY_SAMPLES) {
+    stats.anomalies.push({ at: new Date().toISOString(), kind, detail });
+  }
   log('WARN', `ANOMALY:${kind} ${detail}`);
 }
 function scanHallucination(category: string, text: string): void {
@@ -324,7 +337,8 @@ async function api(
       signal: AbortSignal.timeout(45000)
     });
     const ms = Date.now() - t0;
-    stats.http.latenciesMs.push(ms);
+    if (stats.http.latenciesMs.length < 25000) stats.http.latenciesMs.push(ms);
+    windowLatenciesMs.push(ms);
     let data: Rec = {};
     try { data = rec(await res.json()); } catch { /* ignore */ }
     const expected = opts?.allowStatuses?.includes(res.status) === true;
@@ -385,6 +399,7 @@ let lastBattleFoe = '';
 let sectTourIdx = 0;
 let spokeToWangForStage1 = false;
 let caseReportedLocally = false;
+let shopBuyBackoffUntilStep = 0;
 const LIMUBAI_SPOTS = ['pomeao', 'jiushi', 'zhenzhong', 'shanxia'] as const;
 
 process.on('SIGINT', () => { stopRequested = true; log('INFO', '收到 SIGINT，正在收尾落盘...'); });
@@ -745,6 +760,37 @@ function findItemCount(player: Rec, itemName: string): number {
   return items.filter(it => str(it.name) === itemName).reduce((sum, it) => sum + num(it.n, 1), 0);
 }
 
+async function buyFromMerchant(
+  obsNpcs: Rec[],
+  merchantId: string,
+  itemName: string,
+  bumpKey: string,
+  logText: string
+): Promise<boolean> {
+  const npc = obsNpcs.find(n => str(n.id) === merchantId);
+  if (!npc) return false;
+  const shop = rec(npc.shop);
+  const hasRevision = typeof shop.tradeRevision === 'number' && Number.isSafeInteger(shop.tradeRevision);
+  const goods = arr(shop.goods).map(rec);
+  if (goods.length > 0 && !goods.some(g => str(g.name) === itemName)) return false;
+  const payload: Record<string, unknown> = {
+    type: 'buy',
+    name: itemName,
+    id: merchantId,
+    ...(hasRevision ? { tradeRevision: shop.tradeRevision } : {})
+  };
+  const r = await api('POST', '/action', payload);
+  bump(bumpKey);
+  if (r.ok) {
+    stats.cultivation.shopBuys++;
+    log('CULT', `${logText}（${itemName}）`, { ok: true, tradeRevision: shop.tradeRevision });
+    return true;
+  }
+  shopBuyBackoffUntilStep = stepNo + 6;
+  log('WARN', `${logText}未成功（${str(r.data.error, r.error ?? String(r.status))}），退避 6 步避免卡死`);
+  return false;
+}
+
 function findUnEquippedGear(player: Rec): string | null {
   const equipables = arr(player.equipables).map(rec);
   const equip = rec(player.equip);
@@ -776,6 +822,10 @@ async function runOneStep(): Promise<void> {
   const player = rec(snap.player);
   const engine = rec(st.worldEngine);
   const obs = observeSnapshot(snap);
+  if (obs.day > 0 && obs.day !== lastObservedDay) {
+    lastObservedDay = obs.day;
+    knockedDoorsTonight.clear();
+  }
   stats.endWorld = { day: obs.day, hour: obs.hour, tick: obs.tick };
 
   // 检测上一轮战斗是否刚结束并获胜（试炼石傀为非致死试炼，以主线推进到 qiuxian >= 9 为真正胜出判据）
@@ -1095,13 +1145,21 @@ async function runOneStep(): Promise<void> {
   // =============== D. 周期性功能巡检（稀缺争锋 / 传记追溯 / 故人与宿敌 / 摘要 / 志向） ===============
   if (stepNo % 9 === 0) {
     const scRes = await api('GET', '/scarce-resources');
-    const openHere = arr(scRes.data.items).map(rec).find(it => it.status === 'open' && it.isAtLocation === true && !it.myClaim);
+    const openItems = arr(scRes.data.items).map(rec).filter(it => it.status === 'open' && !it.myClaim);
+    if (openItems.length > 0) stats.progressiveWorld.scarceOpenSeen++;
+    const openHere = openItems.find(it => it.isAtLocation === true);
     if (openHere) {
       const bid = await api('POST', '/scarce-resources/bid', { resource_id: str(openHere.resourceId) });
       bump('scarce_bid');
       stats.features.scarceBids++;
       if (bid.ok && bid.data.ok && bid.data.status === 'won') stats.features.scarceWins++;
+      markMilestone('scarce_resource_bid', `${str(openHere.title)} (${str(bid.data.status)})`);
       log('ACT', `稀缺争锋「${str(openHere.title)}」`, { status: bid.data.status, ok: bid.data.ok });
+      return;
+    }
+    // 入宗漫游阶段若它处出现开放稀缺资源，主动赶往参与争锋（实测 4 日周期补给闭环）
+    const openRemote = stats.inSect ? openItems.find(it => str(it.loc) && str(it.loc) !== obs.loc) : undefined;
+    if (openRemote && await stepMoveToward(obs.loc, str(openRemote.loc), `前往稀缺机缘「${str(openRemote.title)}」@ ${str(openRemote.locName, str(openRemote.loc))}`)) {
       return;
     }
   }
@@ -1151,9 +1209,20 @@ async function runOneStep(): Promise<void> {
       }
     }
     const sumRes = await api('GET', '/host/return-summary');
-    if (sumRes.ok && sumRes.data.hasUpdates === true) {
-      await api('POST', '/host/return-summary/ack', {});
-      stats.features.summaryAcks++;
+    if (sumRes.ok) {
+      const alerts = arr(sumRes.data.globalAlerts).map(x => str(x)).filter(Boolean);
+      for (const al of alerts) {
+        stats.progressiveWorld.globalAlertsSeen++;
+        scanHallucination('global_alert', al);
+        if (stats.progressiveWorld.globalAlertSamples.length < 20 && !stats.progressiveWorld.globalAlertSamples.includes(al)) {
+          stats.progressiveWorld.globalAlertSamples.push(al);
+          markMilestone('global_pulse_alert_seen', al.slice(0, 60));
+        }
+      }
+      if (sumRes.data.hasUpdates === true) {
+        await api('POST', '/host/return-summary/ack', {});
+        stats.features.summaryAcks++;
+      }
     }
     return;
   }
@@ -1173,10 +1242,10 @@ async function runOneStep(): Promise<void> {
   const caseReported = caseReportedLocally || qiuxian >= 5 || hasYinQi || hasPendingYinQi || realm >= 1;
   const taught = hasPendingYinQi || hasYinQi || realm >= 1;
 
-  // 若当前地点恰好有可提交的章内主线推进（case_report / fallback_teach / sect_register / wenxin_*），优先提交！
+  // 若当前地点恰好有可提交的章内主线推进（case_report / fallback_teach / sect_register / wish_*），优先提交！
   const priorityBeat = chapterTalks.find(ct =>
     ['chapter:case_report', 'chapter:fallback_teach', 'chapter:sect_register'].includes(str(ct.name))
-    || str(ct.name).startsWith('chapter:wenxin_')
+    || str(ct.name).startsWith('chapter:wish_')
   );
   if (priorityBeat) {
     const npcId = str(priorityBeat.npcId);
@@ -1185,7 +1254,7 @@ async function runOneStep(): Promise<void> {
     bump('chapter_talk_' + beatName);
     if (beatName === 'chapter:case_report') { caseReportedLocally = true; markMilestone('case_reported', '向王掌柜交代旧案并获引气丹'); }
     if (beatName === 'chapter:sect_register') { stats.sect.registeredAtMountain = true; markMilestone('sect_registered', '青云山脚报名入门考核'); }
-    if (beatName.startsWith('chapter:wenxin_')) { stats.sect.wenxinAnswered++; markMilestone('wenxin_answered', beatName); }
+    if (beatName.startsWith('chapter:wish_')) { stats.sect.wenxinAnswered++; markMilestone('wenxin_answered', beatName); }
     log('SECT', `推进章内主线 ${beatName} @ ${obs.locName}`, { ok: r.ok });
     return;
   }
@@ -1303,13 +1372,9 @@ async function runOneStep(): Promise<void> {
 
   if (realm < 1) {
     // 先检查是否需要买引气丹（若身上没有）
-    if (findItemCount(player, '引气丹') < 1 && stones >= 60) {
+    if (findItemCount(player, '引气丹') < 1 && stones >= 60 && stepNo >= shopBuyBackoffUntilStep) {
       if (obs.loc !== 'yaopu') { await stepMoveToward(obs.loc, 'yaopu', '去药铺购引气丹'); return; }
-      const r = await api('POST', '/action', { type: 'buy', name: '引气丹', id: 'chenyaoshi' });
-      bump('buy_yinqidan');
-      if (r.ok) stats.cultivation.shopBuys++;
-      log('CULT', '购买引气丹', { ok: r.ok });
-      return;
+      if (await buyFromMerchant(obs.npcs, 'chenyaoshi', '引气丹', 'buy_yinqidan', '购买引气丹')) return;
     }
     if (cult < cultNeed) {
       if (obs.loc !== 'jiushi' && obs.loc !== 'pomeao') {
@@ -1344,11 +1409,8 @@ async function runOneStep(): Promise<void> {
     }
     if (qiuxian === 7) {
       // 上山前如灵石够且无疗伤丹，顺路备 1 颗疗伤丹
-      if (findItemCount(player, '疗伤丹') < 1 && stones >= 30 && obs.loc === 'yaopu') {
-        const b = await api('POST', '/action', { type: 'buy', name: '疗伤丹', id: 'chenyaoshi' });
-        if (b.ok) stats.cultivation.shopBuys++;
-        bump('buy_heal_pill');
-        return;
+      if (findItemCount(player, '疗伤丹') < 1 && stones >= 30 && obs.loc === 'yaopu' && stepNo >= shopBuyBackoffUntilStep) {
+        if (await buyFromMerchant(obs.npcs, 'chenyaoshi', '疗伤丹', 'buy_heal_pill', '上山前顺路备药')) return;
       }
       if (obs.loc !== 'qingyun_yantai') { await stepMoveToward(obs.loc, 'qingyun_yantai', '登山前往演武台'); return; }
       const r = await api('POST', '/action', { type: 'talk', id: 'kaohe_zhishi' });
@@ -1358,14 +1420,10 @@ async function runOneStep(): Promise<void> {
       return;
     }
     if (qiuxian === 8) {
-      // 若身上没有疗伤丹且灵石够，先下山买 2 颗疗伤丹备战石傀（或在打不过 2 次后自动补药）
-      if (stats.combat.trialGolemAttempts >= 1 && findItemCount(player, '疗伤丹') < 2 && stones >= 30) {
+      // 若身上没有疗伤丹且灵石够，先下山买 2 颗疗伤丹备战石傀（或在打不过 1 次后自动补药）
+      if (stats.combat.trialGolemAttempts >= 1 && findItemCount(player, '疗伤丹') < 2 && stones >= 30 && stepNo >= shopBuyBackoffUntilStep) {
         if (obs.loc !== 'yaopu') { await stepMoveToward(obs.loc, 'yaopu', '下山购疗伤丹备战试炼石傀'); return; }
-        const b = await api('POST', '/action', { type: 'buy', name: '疗伤丹', id: 'chenyaoshi' });
-        if (b.ok) stats.cultivation.shopBuys++;
-        bump('buy_heal_pill_for_golem');
-        log('COMBAT', '为试炼石傀采购疗伤丹', { ok: b.ok });
-        return;
+        if (await buyFromMerchant(obs.npcs, 'chenyaoshi', '疗伤丹', 'buy_heal_pill_for_golem', '为试炼石傀采购疗伤丹')) return;
       }
       if (obs.loc !== 'qingyun_shilian') { await stepMoveToward(obs.loc, 'qingyun_shilian', '前往试炼台挑战石傀'); return; }
       if (hp < hpMax) {
@@ -1385,7 +1443,7 @@ async function runOneStep(): Promise<void> {
     }
     if (qiuxian >= 9 && qiuxian < 11) {
       if (obs.loc !== 'qingyun_dian') { await stepMoveToward(obs.loc, 'qingyun_dian', '前往问心殿拜见考核长老'); return; }
-      const wishTalk = chapterTalks.find(ct => str(ct.name).startsWith('chapter:wenxin_'));
+      const wishTalk = chapterTalks.find(ct => str(ct.name).startsWith('chapter:wish_'));
       if (wishTalk) {
         const r = await api('POST', '/action', { type: 'talk', id: 'kaohe_zhanglao', name: str(wishTalk.name) });
         bump('wenxin_second');
@@ -1461,10 +1519,9 @@ async function runOneStep(): Promise<void> {
   }
 
   // 4.3 灵石富余时在药铺购置「长青灵露」测试延寿丹药闭环（1次）
-  if (stats.cultivation.elixirUsed === 0 && stones >= 80 && obs.loc === 'yaopu') {
+  if (stats.cultivation.elixirUsed === 0 && stones >= 80 && obs.loc === 'yaopu' && stepNo >= shopBuyBackoffUntilStep) {
     if (findItemCount(player, '长青灵露') < 1) {
-      const b = await api('POST', '/action', { type: 'buy', name: '长青灵露', id: 'chenyaoshi' });
-      if (b.ok) { stats.cultivation.shopBuys++; bump('buy_longevity_elixir'); return; }
+      if (await buyFromMerchant(obs.npcs, 'chenyaoshi', '长青灵露', 'buy_longevity_elixir', '购置延寿灵露')) return;
     } else {
       const u = await api('POST', '/action', { type: 'use', name: '长青灵露' });
       if (u.ok) { stats.cultivation.elixirUsed++; markMilestone('longevity_elixir_used', '服用长青灵露延寿'); }
@@ -1473,27 +1530,37 @@ async function runOneStep(): Promise<void> {
     }
   }
 
-  // 4.4 炼气期修炼与冲关破境（修为蓄满且在静处时先读功法再尝试 breakthrough）
-  if (realm >= 1 && cult >= cultNeed && (obs.loc === 'jiushi' || obs.loc === 'pomeao' || obs.loc === 'sect_training')) {
-    if (stats.cultivation.realmReads === 0) {
+  // 4.4 炼气期修炼与冲关破境（严格读取 breakthroughView.attemptSeq 与 canAttempt，失败后退避避免空转）
+  const btView = rec(player.breakthroughView);
+  if (realm >= 1 && cult >= cultNeed && stepNo >= breakthroughBackoffUntilStep && (obs.loc === 'jiushi' || obs.loc === 'pomeao' || obs.loc === 'sect_training')) {
+    if (btView.known !== true && stats.cultivation.realmReads < 3) {
       const rr = await api('POST', '/action', { type: 'realm_read', id: 'accumulation' });
       bump('realm_read');
       if (rr.ok) stats.cultivation.realmReads++;
       log('CULT', '静处研读冲关法门', { ok: rr.ok });
       return;
     }
-    const beforeRealm = realm;
-    const br = await api('POST', '/action', { type: 'breakthrough' });
-    bump('breakthrough');
-    stats.cultivation.breakthroughAttempts++;
-    const afterP = rec(rec(br.data.snapshot).player);
-    if (num(afterP.realm) > beforeRealm) {
-      stats.cultivation.breakthroughSuccesses++;
-      markMilestone(`realm_${num(afterP.realm)}`, `突破至 ${str(afterP.realmName, '炼气' + num(afterP.realm) + '层')}`);
-      await inspectAndForgeTraits(`breakthrough_realm_${num(afterP.realm)}`);
+    if (btView.canAttempt === true) {
+      const beforeRealm = realm;
+      const seq = num(btView.attemptSeq, 0);
+      const br = await api('POST', '/action', { type: 'breakthrough', id: String(seq) });
+      bump('breakthrough');
+      stats.cultivation.breakthroughAttempts++;
+      const afterP = rec(rec(br.data.snapshot).player);
+      const afterRealm = num(afterP.realm, beforeRealm);
+      if (afterRealm > beforeRealm) {
+        stats.cultivation.breakthroughSuccesses++;
+        markMilestone(`realm_${afterRealm}`, `突破至 ${str(afterP.realmName, '炼气' + afterRealm + '层')}`);
+        await inspectAndForgeTraits(`breakthrough_realm_${afterRealm}`);
+      } else {
+        breakthroughBackoffUntilStep = stepNo + 25;
+      }
+      log('CULT', `尝试冲关破境（当前炼气${beforeRealm}层 seq=${seq}）`, {
+        ok: br.ok, afterRealm, reason: str(rec(afterP.breakthroughView).reason) || undefined
+      });
+      return;
     }
-    log('CULT', `尝试冲关破境（当前炼气${beforeRealm}层）`, { ok: br.ok, afterRealm: num(afterP.realm) });
-    return;
+    breakthroughBackoffUntilStep = stepNo + 20;
   }
 
   // 4.5 周期性切换志向、测试托管低风险授权开关、穿插打坐修炼与野外实战
@@ -1543,7 +1610,7 @@ async function runOneStep(): Promise<void> {
   });
 }
 
-function finalizeSummary(): void {
+function buildSummaryObject(): Record<string, unknown> {
   const obsList = [...npcMap.values()];
   stats.livingWorld.uniqueNpcsObserved = obsList.length;
   stats.livingWorld.staticNpcsObserved = obsList.filter(x => x.kind === 'static').length;
@@ -1557,7 +1624,7 @@ function finalizeSummary(): void {
   const p95 = lat.length ? lat[Math.floor(lat.length * 0.95)] : 0;
   const max = lat.length ? lat[lat.length - 1] : 0;
 
-  const summary = {
+  return {
     ...stats,
     endedAt: new Date().toISOString(),
     http: {
@@ -1577,8 +1644,13 @@ function finalizeSummary(): void {
     },
     observedNpcs: obsList
   };
+}
+
+function finalizeSummary(isCheckpoint = false): void {
+  const summary = buildSummaryObject();
   fs.writeFileSync(SUMMARY_PATH, JSON.stringify(summary, null, 2), 'utf8');
-  log('INFO', `2小时全流程汇总报告已写入 ${SUMMARY_PATH}`, {
+  if (isCheckpoint) return;
+  log('INFO', `${RUN_TAG}全流程汇总报告已写入 ${SUMMARY_PATH}`, {
     steps: stats.steps,
     worldSpan: `day ${stats.startWorld.day}(tick ${stats.startWorld.tick}) -> day ${stats.endWorld.day}(tick ${stats.endWorld.tick})`,
     age: `${stats.startAge}->${stats.endAge}`,
@@ -1598,8 +1670,10 @@ function finalizeSummary(): void {
     gazettes: stats.progressiveWorld.townGazettesObserved.length,
     sectAffairs: stats.progressiveWorld.sectAffairsObserved.length,
     dynSectVisits: stats.progressiveWorld.dynamicSectVisitsOk,
+    scarceBids: stats.features.scarceBids,
+    globalAlerts: stats.progressiveWorld.globalAlertsSeen,
     hallucinationLeaks: stats.progressiveWorld.hallucinationLeaks.length,
-    anomalies: stats.anomalies.length,
+    anomalies: stats.anomaliesTotal,
     http5xx: stats.http.fail5xx
   });
 }
@@ -1666,19 +1740,40 @@ async function main(): Promise<void> {
   await pollEventsAndRumors();
 
   const deadline = Date.now() + DURATION_MIN * 60 * 1000;
-  let nextMilestoneAt = Date.now() + 15 * 60 * 1000;
+  const checkpointIntervalMs = DURATION_MIN >= 360 ? 30 * 60 * 1000 : 15 * 60 * 1000;
+  let nextMilestoneAt = Date.now() + checkpointIntervalMs;
 
   while (!stopRequested && Date.now() < deadline) {
     await runOneStep();
     if (Date.now() >= nextMilestoneAt) {
       const elapsedMin = Math.round((Date.now() - Date.parse(stats.startedAt)) / 60000);
-      log('INFO', `阶段小结（已跑 ${elapsedMin}/${DURATION_MIN} 分钟）`, {
+      const aiNow = await readAiUsage();
+      stats.ai.endCalls = aiNow.calls;
+      stats.ai.endFallback = aiNow.fallback;
+      stats.ai.endInTok = aiNow.inTok;
+      stats.ai.endOutTok = aiNow.outTok;
+      const wLat = [...windowLatenciesMs].sort((a, b) => a - b);
+      const wP50 = wLat.length ? wLat[Math.floor(wLat.length * 0.5)] : 0;
+      const wP95 = wLat.length ? wLat[Math.floor(wLat.length * 0.95)] : 0;
+      const wMax = wLat.length ? wLat[wLat.length - 1] : 0;
+      windowLatenciesMs = [];
+      const cp = {
+        at: new Date().toISOString(),
+        elapsedMin,
         steps: stats.steps,
-        world: stats.endWorld,
+        world: { ...stats.endWorld },
+        age: stats.endAge,
         realm: stats.endRealm,
         inSect: stats.inSect,
+        httpTotal: stats.http.total,
+        httpFail4xx: stats.http.fail4xx,
+        httpFail5xx: stats.http.fail5xx,
+        windowLatencyMs: { p50: wP50, p95: wP95, max: wMax },
+        aiCallsDelta: aiNow.calls - stats.ai.startCalls,
+        aiFallbackDelta: aiNow.fallback - stats.ai.startFallback,
         milestones: Object.keys(milestones).length,
         fightsWon: stats.combat.wildFightsWon + (stats.combat.trialGolemWon ? 1 : 0),
+        breakthroughs: stats.cultivation.breakthroughSuccesses,
         npcs: npcMap.size,
         transients: [...npcMap.values()].filter(x => x.kind === 'transient').length,
         encNpcs: [...npcMap.values()].filter(x => x.kind === 'encounter').length,
@@ -1687,12 +1782,17 @@ async function main(): Promise<void> {
         manualTriggered: stats.progressiveWorld.manualWorldEventTriggered,
         worldShift: stats.progressiveWorld.worldShiftResolved,
         dynSectVisits: stats.progressiveWorld.dynamicSectVisitsOk,
+        scarceBids: stats.features.scarceBids,
+        globalAlerts: stats.progressiveWorld.globalAlertsSeen,
         thoughts: stats.features.dailyThoughtsSeen,
         notes: stats.features.travelNotesSeen,
         hallucinations: stats.progressiveWorld.hallucinationLeaks.length,
-        anomalies: stats.anomalies.length
-      });
-      nextMilestoneAt = Date.now() + 15 * 60 * 1000;
+        anomalies: stats.anomaliesTotal
+      };
+      stats.checkpoints.push(cp);
+      finalizeSummary(true);
+      log('INFO', `阶段小结（已跑 ${elapsedMin}/${DURATION_MIN} 分钟，已同步落盘汇总）`, cp);
+      nextMilestoneAt = Date.now() + checkpointIntervalMs;
     }
     const remain = deadline - Date.now();
     if (remain <= 0 || stopRequested) break;

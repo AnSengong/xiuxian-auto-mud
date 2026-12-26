@@ -1,4 +1,4 @@
-import { state, esc, type LogEntry } from '../state.ts';
+import { state, esc, type LogEntry, type LogFilter } from '../state.ts';
 
 function chipClassFor(kind: LogEntry['kind']): string {
   if (kind === 'encounter' || kind === 'ai') return 'ai';
@@ -6,6 +6,22 @@ function chipClassFor(kind: LogEntry['kind']): string {
   if (kind === 'break') return 'bad';
   if (kind === 'fact') return 'fact';
   return 'host';
+}
+
+const COMBAT_RE = /伤害|气血|击中|闪避|格挡|护盾|出招|战利品|灵石|修为|获胜|败退|交手|击倒|切磋|破境|习得/;
+
+export function matchesLogFilter(entry: LogEntry, filter: LogFilter): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'encounter') {
+    return entry.kind === 'encounter' || entry.kind === 'ai' || entry.kind === 'break' || entry.tag.includes('奇遇') || entry.tag.includes('隐世');
+  }
+  if (filter === 'dialogue') {
+    return entry.kind === 'dialogue' || entry.tag.includes('交谈') || entry.tag.includes('赠礼') || entry.tag.includes('话语');
+  }
+  if (filter === 'combat') {
+    return entry.tag.includes('战斗') || entry.tag.includes('战利品') || entry.tag.includes('行囊') || entry.tag.includes('争锋') || entry.tag.includes('切磋') || COMBAT_RE.test(entry.text);
+  }
+  return true;
 }
 
 function buildEntryElement(entry: LogEntry): HTMLElement {
@@ -43,13 +59,33 @@ export function isNarrativeNearBottom(nav: HTMLElement): boolean {
   return nav.scrollHeight - nav.scrollTop - nav.clientHeight <= 68;
 }
 
-/** 增量同步叙事区 DOM：只追加新节点，绝不销毁已有节点，向上翻阅历史时绝不强拽回底。 */
+/** 增量同步叙事区 DOM：支持多通道分频过滤与 AI 情境等待微演绎占位卡，绝不强拽历史滚动位置。 */
 export function syncNarrativeDom(nav: HTMLElement, jumpBtn: HTMLElement | null): void {
   const wasNearBottom = isNarrativeNearBottom(nav);
+  const filter = state.logFilter;
+  const visibleLogs = state.logs.filter(l => matchesLogFilter(l, filter));
+  const waitFlavor = state.aiWaitFlavor;
 
-  if (state.logs.length === 0) {
+  // 若切换了分频过滤，清理不匹配节点
+  const liveKeys = new Set(visibleLogs.map(l => l.key));
+  for (const child of Array.from(nav.children)) {
+    const el = child as HTMLElement;
+    const k = el.dataset.logKey;
+    if (k && !liveKeys.has(k)) {
+      el.remove();
+      state.renderedLogKeys.delete(k);
+    }
+  }
+
+  // 管理 AI 等待情境占位卡（始终置底）
+  const existingWait = nav.querySelector('.ai-wait-card') as HTMLElement | null;
+  if (existingWait && !waitFlavor) existingWait.remove();
+
+  if (visibleLogs.length === 0 && !waitFlavor) {
     if (!nav.querySelector('.empty')) {
-      nav.innerHTML = '<div class="empty">风起青萍，尚未启程。点击「单步」「开始托管」或底部行事开始游历。</div>';
+      nav.innerHTML = `<div class="empty">${filter === 'all'
+        ? '风起青萍，尚未启程。点击「单步」「开始托管」或底部行事开始游历。'
+        : '当前分频下暂无记录，可切回「全部」查看完整行历。'}</div>`;
     }
     state.renderedLogKeys.clear();
     if (jumpBtn) jumpBtn.hidden = true;
@@ -59,19 +95,9 @@ export function syncNarrativeDom(nav: HTMLElement, jumpBtn: HTMLElement | null):
   const emptyEl = nav.querySelector('.empty');
   if (emptyEl) emptyEl.remove();
 
-  // 若发生角色重置或日志被截断，同步移除失效旧节点
-  const liveKeys = new Set(state.logs.map(l => l.key));
-  for (const child of Array.from(nav.children)) {
-    const k = (child as HTMLElement).dataset.logKey;
-    if (k && !liveKeys.has(k)) {
-      child.remove();
-      state.renderedLogKeys.delete(k);
-    }
-  }
-
   let appended = false;
   const frag = document.createDocumentFragment();
-  for (const entry of state.logs) {
+  for (const entry of visibleLogs) {
     if (state.renderedLogKeys.has(entry.key)) continue;
     state.renderedLogKeys.add(entry.key);
     frag.appendChild(buildEntryElement(entry));
@@ -79,7 +105,25 @@ export function syncNarrativeDom(nav: HTMLElement, jumpBtn: HTMLElement | null):
   }
 
   if (appended) {
-    nav.appendChild(frag);
+    if (existingWait) nav.insertBefore(frag, existingWait);
+    else nav.appendChild(frag);
+  }
+
+  if (waitFlavor) {
+    if (existingWait) {
+      const txtEl = existingWait.querySelector('.ai-wait-text');
+      if (txtEl && txtEl.textContent !== waitFlavor) txtEl.textContent = waitFlavor;
+      nav.appendChild(existingWait);
+    } else {
+      const card = document.createElement('div');
+      card.className = 'ai-wait-card';
+      card.innerHTML = `<span class="ai-wait-dot" aria-hidden="true"></span><span class="ai-wait-text">${esc(waitFlavor)}</span>`;
+      nav.appendChild(card);
+      appended = true;
+    }
+  }
+
+  if (appended) {
     if (wasNearBottom) {
       nav.scrollTop = nav.scrollHeight;
       state.hasUnreadLogs = false;

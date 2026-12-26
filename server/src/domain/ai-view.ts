@@ -562,12 +562,19 @@ export interface DynamicSectForgeView {
   readonly loc: string;
 }
 
+/** 隐世家族底蕴执笔：只给姓氏、传承、立场、锚点地貌与规则参考，不含玩家私密状态。 */
+export interface HiddenClanForgeView {
+  readonly kind: 'hidden_clan_forge';
+  readonly ruleText: string;
+  readonly loc: string;
+}
+
 export type AgentView =
   | LifeAiArcView | MentorGuidanceView | DialogueView | NarrativeView | CognitionView | ReplyView | AmbientChatView | QuestProposalView
   | SocialSceneView | FortuneTaleView | MemorySummaryView | SectFacilityVoiceView | SectDeedRetellVoiceView | SectTaskVoiceView | SectProactiveVoiceView | PlaytestAgentView | SectRumorReasonView | AuctionVoiceView
   | AuctionBidDecisionView | ChatAdjudicationView | FreeEncounterView | FreeEncounterResultView
   | HostDailyIntentView | HostTravelNoteView | NpcPersonaSeedView | PlayerTraitForgeView | TownGazetteView
-  | SectAffairGenView | DynamicSectForgeView;
+  | SectAffairGenView | DynamicSectForgeView | HiddenClanForgeView;
 
 /**
  * 还没有视图的 kind。它们的请求**造不出上下文**（拿不到符合契约的 view）。

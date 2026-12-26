@@ -2,13 +2,16 @@ import { settleWorldChoice } from './world-event-settlement.ts';
 import { enrichDynamicNpcDossier, type EncounterMaterializeResult } from './encounter-npc-materializer.ts';
 import { enrichTraitWithAi, listActiveTraits, traitCheckBonusOf } from './player-traits-service.ts';
 import { townGazetteForLocation } from './town-gazette-service.ts';
-import { dynamicSectAtLocation, sectAffairForLocation } from './dynamic-sects-service.ts';
+import { dynamicSectAtLocation, ensureDynamicSectsSync, sectAffairForLocation } from './dynamic-sects-service.ts';
+import { allHiddenClanPersonNames, visibleHiddenClanAtLocation } from './hidden-clans-service.ts';
+import { activeGlobalPulseOf, hasGlobalPulse } from './world-pulse.ts';
 import { itemPool, limitsFor, WORLD_EFFECTS } from './world-event-options.ts';
 import { ASPIRATION_LENSES, aspirationChoiceOf, type AspirationChoice } from '../domain/aspiration-lens.ts';
 import { ALLOWED_EVENT_STATUS_IDS, EVENT_ARCHETYPES, eventCast } from '../domain/data/event-archetypes.ts';
 import { activeStatuses } from '../domain/status.ts';
 import { relationOf, relationBand } from '../domain/relations.ts';
 import { isNpcAliveAt } from '../domain/personality.ts';
+import { hiddenAsleep } from '../domain/npc-schedule.ts';
 import { dossierOf } from '../domain/npc-identity.ts';
 import { chainView, knowsChain } from './llm-world-engine.ts';
 import { randomUUID } from 'node:crypto';
@@ -205,15 +208,23 @@ type Proposal = FreeEncounterProposal | WorldProposal;
 type InspectEnv = {
   loc:string; aliveNpcIds:ReadonlySet<string>; limits?:ReturnType<typeof limitsFor>; names?:string[];
   takenDynamicNames?: ReadonlySet<string>;
+  worldDynamicNpcs?: ReadonlyArray<{ id: string; name: string }>;
+  offsiteSectLeaderNames?: ReadonlySet<string>;
 };
 const invalidProse = (s:string) => {
   const g = activeWorldStyle().guards;
-  return g.digitRe.test(s) || g.metaBannedRe.test(s)
+  return g.digitRe.test(s) || g.metaBannedRe.test(s) || g.genreOverpowerRe.test(s)
     || /奖励|刷新|必定成功|必然成功|已经击杀|已获赠|当场斩杀|心理创伤/.test(s)
-    || chineseNumbersIn(s).size > 0 || !plainNameRisk(s);
+    || g.numericClaimRe.test(s) || !plainNameRisk(s);
 };
 
-const STATIC_NPC_NAME_SET: ReadonlySet<string> = new Set(Object.values(NPCS).map(n => n.name));
+const STATIC_NPC_NAME_SET: ReadonlySet<string> = new Set(
+  Object.values(NPCS).flatMap(n => {
+    const raw = n.name.trim();
+    const parts = raw.split(/[·・]/).map(s => s.trim()).filter(Boolean);
+    return parts.length > 1 ? [raw, parts[parts.length - 1]!] : [raw];
+  })
+);
 
 /**
  * 校验奇遇临时/动态人物姓名：
@@ -329,7 +340,9 @@ export function inspectFreeEncounterProposal(raw: unknown, env: InspectEnv):
   const text=prose.join('\n');
   if(EVENT_ARCHETYPES.some(a=>a.names.some(n=>!names.has(n) && text.includes(n))) ||
     Object.entries(NPCS).some(([id,n])=>n.name.length>1 && text.includes(n.name) && (!ids.includes(id) ||
-      (env.names && !env.names.includes(n.name))))) return reject('unlisted_name');
+      (env.names && !env.names.includes(n.name)))) ||
+    (env.worldDynamicNpcs?.some(d => d.name.length > 1 && text.includes(d.name) && !ids.includes(d.id) && !names.has(d.name)) ?? false) ||
+    (env.offsiteSectLeaderNames && [...env.offsiteSectLeaderNames].some(n => n.length > 1 && !names.has(n) && text.includes(n)))) return reject('unlisted_name');
   const checked=inspectV1({title:raw.title,narrative:raw.narrative,category:'opportunity',
     involved_location_id:raw.involved_location_id,involved_npc_ids:ids,choices},env);
   if(!checked.ok) return checked;
@@ -351,7 +364,7 @@ function aliveNpcsAt(p: Player): Array<{ id: string; name: string }> {
   const w = world();
   const out: Array<{ id: string; name: string }> = [];
   for (const [id, st] of Object.entries(w.npc)) {
-    if (st.loc !== p.loc || st.departed === true || !isNpcAliveAt(w,id,p.loc)) continue;
+    if (st.loc !== p.loc || st.departed === true || !isNpcAliveAt(w,id,p.loc) || hiddenAsleep(w, p, id)) continue;
     const def = npcDefOf(w, id);
     if (def) out.push({ id, name: displayNameOf(w,p,id) });
   }
@@ -385,7 +398,7 @@ function pendingRowOf(row: Record<string,unknown>) {
   } catch { return null; }
 }
 
-function worldContext(p:Player,source:EventSource) {
+function worldContext(p:Player,source:EventSource,focusNpcId?:string) {
   const w=world(), state=progressOf(p.id,w.tick);
   const chain=source.mode==='chain'?state.chain:null;
   const pAge=playerAgeViewOf(p,w.day);
@@ -407,12 +420,35 @@ function worldContext(p:Player,source:EventSource) {
       ...(dossier?{appearance:dossier.appearance,speech_style:dossier.speechStyle,obsession:dossier.obsession}:{})
     };
   });
+  if (focusNpcId) {
+    npcs.sort((a, b) => (a.id === focusNpcId ? -1 : b.id === focusNpcId ? 1 : 0));
+  }
+  const focusNpc = focusNpcId ? npcs.find(n => n.id === focusNpcId) : undefined;
+  const focusSt = focusNpcId ? w.npc[focusNpcId] : undefined;
+  const focusDef = focusNpcId ? npcDefOf(w, focusNpcId) : null;
   const limits=limitsFor(p,state.chain,!!chain,npcs.length,state.clues.length);
-  const takenDynamicNames = new Set<string>(
-    Object.values(w.npcDefs ?? {}).map(d => d.identity?.name).filter((x): x is string => typeof x === 'string' && x.length > 0)
-  );
+  const worldDynamicNpcs = Object.entries(w.npcDefs ?? {})
+    .map(([id, d]) => ({ id, name: d.identity?.name ?? '' }))
+    .filter(x => x.name.length > 0);
+  const localClan = visibleHiddenClanAtLocation(p.loc, p.id);
+  const takenDynamicNames = new Set<string>(worldDynamicNpcs.map(x => x.name));
+  const offsiteSectLeaderNames = new Set<string>();
+  try {
+    for (const s of ensureDynamicSectsSync()) {
+      if (s.leaderName) {
+        takenDynamicNames.add(s.leaderName);
+        if (s.anchorLoc !== p.loc) offsiteSectLeaderNames.add(s.leaderName);
+      }
+    }
+    for (const h of allHiddenClanPersonNames()) {
+      takenDynamicNames.add(h.name);
+      if (!localClan || localClan.clanId !== h.clanId) {
+        offsiteSectLeaderNames.add(h.name);
+      }
+    }
+  } catch { /* 非库环境静默跳过 */ }
   const env:InspectEnv={
-    loc:p.loc,aliveNpcIds:new Set(npcs.map(n=>n.id)),names:npcs.map(n=>n.name),limits,takenDynamicNames
+    loc:p.loc,aliveNpcIds:new Set(npcs.map(n=>n.id)),names:npcs.map(n=>n.name),limits,takenDynamicNames,worldDynamicNpcs,offsiteSectLeaderNames
   };
   const recent=recentDecisions(p.id);
   const playerTraits = listActiveTraits(p.id).slice(0, 5).map(t => ({
@@ -421,6 +457,7 @@ function worldContext(p:Player,source:EventSource) {
   const gazette = townGazetteForLocation(p.loc);
   const sectAffair = sectAffairForLocation(p.loc);
   const localSect = dynamicSectAtLocation(p.loc, p.id);
+  const pulse = activeGlobalPulseOf(w, { loc: p.loc, player: p });
   const view={
     schema_version:2,player:{loc:p.loc,location_name:LOCATIONS[p.loc]!.name,location_tags:[LOCATIONS[p.loc]!.tag],
       realm_name:playerStageName(p),aspiration:ASPIRATIONS[state.aspiration],time:{day:w.day,hour:w.hour},
@@ -432,7 +469,27 @@ function worldContext(p:Player,source:EventSource) {
     ...(gazette ? { town_gazette: { town_name: gazette.townName, theme: gazette.seedLabel, title: gazette.title, sketch: gazette.sketch, rumors: gazette.rumors } } : {}),
     ...(sectAffair ? { sect_affair: { sect_name: sectAffair.sectName, kind: sectAffair.affairLabel, title: sectAffair.title, notice: sectAffair.notice, rumors: sectAffair.rumors } } : {}),
     ...(localSect ? { dynamic_sect: { name: localSect.name, style: localSect.styleLabel, alignment: localSect.alignmentLabel, creed: localSect.creed, leader: `${localSect.leaderTitle}${localSect.leaderName}`, signature_art: localSect.signatureArt, standing: localSect.relation?.band ?? '萍水初识' } } : {}),
+    ...(localClan ? { hidden_clan: { name: localClan.name, lineage: localClan.lineageLabel, stance: localClan.stanceLabel, creed: localClan.creed, patriarch: localClan.patriarchName, elder: localClan.elderName, heirloom_art: localClan.heirloomArt, rank: localClan.relation.rankLabel } } : {}),
+    ...(hasGlobalPulse(pulse) ? {
+      global_pulse: {
+        ...(pulse.activeIncidents.length ? { active_incidents: pulse.activeIncidents.map(i => i.summary) } : {}),
+        ...(pulse.majorWorldIncidents.length ? { major_world_incidents: pulse.majorWorldIncidents.map(i => `${i.title}（${i.phase}）`) } : {}),
+        ...(pulse.situationHighlights.length ? { situation_highlights: pulse.situationHighlights } : {}),
+        ...(pulse.localScarce.length ? { local_scarce_resources: pulse.localScarce.map(s => s.title) } : {})
+      }
+    } : {}),
     aspiration_lens:ASPIRATION_LENSES[state.aspiration],
+    ...(focusNpc ? {
+      interaction_focus: {
+        npc_id: focusNpc.id,
+        npc_name: focusNpc.name,
+        relation_band: focusNpc.relation,
+        life_stage: focusNpc.life_stage,
+        ...(focusSt?.activity ? { current_activity: focusSt.activity } : {}),
+        ...(focusDef?.desc ? { npc_desc: focusDef.desc } : {}),
+        instruction: '本次为围绕该在场人物展开的专属随机互动事件：involved_npcs 必须包含该 npc_id，且至少给出一个可增进交情（relation_delta 指向该 npc_id）的积极互动选项与一个稳妥/退开选项。'
+      }
+    } : {}),
     source:publicSource(source),present_npcs:npcs,active_chain:chain?chainView(chain):null,
     clues:state.clues.map(({title,hint})=>({title,hint})),
     available_archetypes:limits.cast.map(a=>a.id),archetype_labels:Object.fromEntries(limits.cast.map(a=>[a.id,a.label])),
@@ -458,12 +515,16 @@ type Roll = {ok:true;proposal:Proposal;event_id?:string;fallback:'fixed_pool'} |
 function normalizeLiveWorldProposal(raw: unknown): unknown {
   if (!isRecord(raw) || raw.schema_version !== 2) return raw;
   const out: Record<string, unknown> = { ...raw };
+  if (typeof out.title === 'string') out.title = out.title.trim();
+  if (typeof out.narrative === 'string') out.narrative = out.narrative.trim();
   if (out.category === null || out.category === '') delete out.category;
   if (Array.isArray(out.involved_npcs)) {
     out.involved_npcs = out.involved_npcs.map(n => {
       if (!isRecord(n)) return n;
       if (n.kind === 'archetype') {
         const copy = { ...n };
+        if (typeof copy.name === 'string') copy.name = copy.name.trim();
+        if (typeof copy.persona_hint === 'string') copy.persona_hint = copy.persona_hint.trim();
         if (copy.name === null || copy.name === '') delete copy.name;
         if (copy.persona_hint === null || copy.persona_hint === '') delete copy.persona_hint;
         return copy;
@@ -475,6 +536,8 @@ function normalizeLiveWorldProposal(raw: unknown): unknown {
     out.choices = out.choices.map(c => {
       if (!isRecord(c)) return c;
       const copy: Record<string, unknown> = { ...c };
+      if (typeof copy.label === 'string') copy.label = copy.label.trim();
+      if (typeof copy.cost_hint === 'string') copy.cost_hint = copy.cost_hint.trim();
       if (Array.isArray(copy.effects)) {
         copy.effects = copy.effects.map(e => {
           if (!isRecord(e)) return e;
@@ -486,7 +549,13 @@ function normalizeLiveWorldProposal(raw: unknown): unknown {
         });
       }
       const hasChain = Array.isArray(copy.effects) && copy.effects.some(e => isRecord(e) && e.type === 'start_chain');
-      if (!hasChain && copy.chain_next === null) delete copy.chain_next;
+      if (!hasChain && (copy.chain_next === null || copy.chain_next === '')) delete copy.chain_next;
+      if (isRecord(copy.chain_next)) {
+        const cn = { ...copy.chain_next };
+        if (typeof cn.chain_title === 'string') cn.chain_title = cn.chain_title.trim();
+        if (typeof cn.hint === 'string') cn.hint = cn.hint.trim();
+        copy.chain_next = cn;
+      }
       return copy;
     });
   }
@@ -552,6 +621,180 @@ export async function requestFreeProposal(playerId:string): Promise<Roll> {
   finally { requesting.delete(playerId); }
 }
 
+const NPC_INTERACT_EVENT_COOLDOWN_TICKS = 6;
+const npcInteractEventLastTick = new Map<string, number>();
+
+export function resetNpcInteractEventCooldownForTests(): void {
+  npcInteractEventLastTick.clear();
+}
+
+export function npcInteractEventCooldownLeft(playerId: string): number {
+  const last = npcInteractEventLastTick.get(playerId);
+  if (last === undefined) return 0;
+  return Math.max(0, NPC_INTERACT_EVENT_COOLDOWN_TICKS - (world().tick - last));
+}
+
+function buildRuleNpcInteractionProposal(p: Player, npcId: string, context: ReturnType<typeof worldContext>): WorldProposal {
+  const w = world();
+  const npcName = displayNameOf(w, p, npcId);
+  const locName = LOCATIONS[p.loc]?.name ?? '此地';
+  const score = relationOf(w.npc[npcId]!, p.id).score;
+  const variant = Math.abs((w.tick + npcId.length * 7 + p.loc.length * 13) % 3);
+  const titlePool = [
+    `${npcName}的片刻闲叙`,
+    `与${npcName}论道问途`,
+    `${locName}偶逢${npcName}`
+  ];
+  const narrativePool = [
+    `你在${locName}驻足时，正巧撞见${npcName}神色微动，似在思量手头琐事。四周人声微远，风拂过檐角石阶，${npcName}抬眼望向你，微微颔首似有话欲言又止，神态间透着几分试探与期许。`,
+    `${locName}清风徐来，${npcName}正借隙打理随身旧物，见你走近便顺势停手。两人寒暄片刻，${npcName}忽然提起眼下修行与世道风声，言辞克制却隐约留出话头，正等你接上此番机缘。`,
+    `行经${locName}转角，你与${npcName}不期而遇。${npcName}见你气度沉静，便邀你在旁稍歇片刻，低声说起近日所见所闻与修行心得，举止间既有切磋之意，也带着几分结交之心。`
+  ];
+  const canClue = context.env.limits?.effects.includes('clue_add') ?? false;
+  const choiceBEffects: WorldEffect[] = canClue
+    ? [{ type: 'relation_delta', magnitude: 'small', target: npcId }, { type: 'clue_add', magnitude: 'small' }]
+    : [{ type: 'relation_delta', magnitude: 'small', target: npcId }, { type: 'stones_gain', magnitude: 'small' }];
+  const tone: WorldProposal['tone'] = score < 0 ? 'tense' : 'warm';
+  return {
+    schema_version: 2,
+    event_type: 'social',
+    tone,
+    title: titlePool[variant]!,
+    narrative: narrativePool[variant]!,
+    involved_location_id: p.loc,
+    involved_npcs: [{ kind: 'npc', id: npcId, role: 'source' }],
+    choices: [
+      {
+        id: 'A',
+        label: '倾心相谈，顺手相助',
+        intent_tag: 'talk',
+        risk_level: 'low',
+        cost_hint: '稍费心神，有望深交与悟道',
+        check_req: { attr: 'insight', dc: 9 },
+        effects: [
+          { type: 'relation_delta', magnitude: 'medium', target: npcId },
+          { type: 'cult_gain', magnitude: 'small' }
+        ]
+      },
+      {
+        id: 'B',
+        label: '留心察言，细问近况',
+        intent_tag: 'observe',
+        risk_level: 'low',
+        cost_hint: '稳妥周全，略增印象',
+        check_req: null,
+        effects: choiceBEffects
+      },
+      {
+        id: 'C',
+        label: '拱手辞别，改日再叙',
+        intent_tag: 'avoid',
+        risk_level: 'low',
+        cost_hint: '不作多留，安然离去',
+        check_req: null,
+        effects: [{ type: 'retreat', magnitude: 'small' }]
+      }
+    ]
+  };
+}
+
+/**
+ * 围绕当前在场且清醒的指定 NPC 生成一次专属随机互动事件（优先走大模型 V2 受限 JSON + 全量防幻觉校验；
+ * AI 关闭/超时/校验拒收时自动无缝降级为确定性规则专属互动事件卡，挂起为标准待决奇遇卡供玩家拍板）。
+ */
+export async function requestNpcInteractionEvent(playerId: string, npcId: string): Promise<
+  { ok: true; source: 'ai' | 'rule'; proposal: WorldProposal; event_id: string }
+  | { ok: false; error: string; message: string }
+> {
+  if (requesting.has(playerId)) return { ok: false, error: 'inflight', message: '上一场机缘尚在推演中，请稍候。' };
+  const p = loadPlayerById(playerId);
+  if (!p || !(p.loc in LOCATIONS)) return { ok: false, error: 'bad_location', message: '当前地点无法触发互动。' };
+  if (getPendingFreeEncounter(playerId) !== null || otherBreakpoint(p)) {
+    return { ok: false, error: 'pending', message: '当前尚有待处理的奇遇、战斗或委托，请先处理完毕。' };
+  }
+  const cd = npcInteractEventCooldownLeft(playerId);
+  if (cd > 0) {
+    return { ok: false, error: 'cooldown', message: `与人深交须留余韵，还需 ${cd} 刻后方可再次触发随机互动事件。` };
+  }
+  const w = world();
+  const st = w.npc[npcId];
+  if (!st || st.loc !== p.loc || st.departed === true || !isNpcAliveAt(w, npcId, p.loc) || hiddenAsleep(w, p, npcId)) {
+    return { ok: false, error: 'npc_unavailable', message: '对方此刻不在近旁或正在歇息。' };
+  }
+
+  const event_id = 'evt_' + randomUUID();
+  const source: EventSource = { mode: 'ambient' };
+  const context = worldContext(p, source, npcId);
+  let chosen: WorldProposal | null = null;
+  let usedAi = false;
+
+  requesting.add(playerId);
+  try {
+    if (isAiEnabled() && isWorldModuleAiEnabled('free_encounter')) {
+      const r = await requestAi({
+        kind: 'free_encounter_proposal',
+        view: { kind: 'free_encounter_proposal', ruleText: JSON.stringify(context.view), loc: p.loc },
+        accounting: { playerId: p.id, scope: 'personal' },
+        budget: { ...aiBudget('light', Math.max(8000, Math.min(12000, AI_TIMEOUT_MS)), 'off'), maxRetries: 0, maxOutputTokens: 1024 }
+      });
+      let reason = '';
+      const aiProposal = takeStructured({ ...r, json: structuredOfResult(r) }, raw => {
+        const cleaned = normalizeLiveWorldProposal(raw);
+        const res = inspectFreeEncounterProposal(cleaned, context.env);
+        if (!res.ok) { reason = res.error; return null; }
+        if (!('schema_version' in res.proposal)) { reason = 'schema_version'; return null; }
+        if (!res.proposal.involved_npcs.some(n => n.kind === 'npc' && n.id === npcId)) {
+          reason = 'missing_focus_npc';
+          return null;
+        }
+        return res.proposal;
+      });
+      if (aiProposal) {
+        chosen = aiProposal;
+        usedAi = true;
+      } else {
+        domainLog('NPC_INTERACT_EVENT_AI_FALLBACK', { npcId, loc: p.loc, reason: r.ok ? (reason || 'validator_reject') : (r.error ?? 'ai_failed') });
+      }
+    }
+
+    const fresh = loadPlayerById(playerId);
+    if (!fresh || fresh.loc !== p.loc || getPendingFreeEncounter(playerId) !== null || otherBreakpoint(fresh)) {
+      return { ok: false, error: 'stale_context', message: '人事已变，这次互动未能成形。' };
+    }
+    const freshW = world();
+    const freshSt = freshW.npc[npcId];
+    if (!freshSt || freshSt.loc !== fresh.loc || freshSt.departed === true || !isNpcAliveAt(freshW, npcId, fresh.loc) || hiddenAsleep(freshW, fresh, npcId)) {
+      return { ok: false, error: 'npc_unavailable', message: '对方已离去或歇息。' };
+    }
+
+    if (!chosen) {
+      const freshCtx = worldContext(fresh, source, npcId);
+      const fallback = buildRuleNpcInteractionProposal(fresh, npcId, freshCtx);
+      const checked = inspectFreeEncounterProposal(fallback, freshCtx.env);
+      if (!checked.ok || !('schema_version' in checked.proposal)) {
+        return { ok: false, error: 'fallback_invalid', message: '此刻气氛平淡，暂未生出波澜。' };
+      }
+      chosen = checked.proposal;
+      usedAi = false;
+    }
+
+    const tick = freshW.tick;
+    transaction(() => {
+      const body = { event_id, proposal: chosen, source };
+      getDb().prepare(`INSERT INTO free_encounters (player_id,body,created_tick,status,result_json,resolved_tick)
+        VALUES (?,?,?,'pending',NULL,NULL) ON CONFLICT(player_id) DO UPDATE SET body=excluded.body,
+        created_tick=excluded.created_tick,status='pending',result_json=NULL,resolved_tick=NULL`)
+        .run(playerId, JSON.stringify(body), tick);
+    }, true);
+    npcInteractEventLastTick.set(playerId, tick);
+    return { ok: true, source: usedAi ? 'ai' : 'rule', proposal: chosen, event_id };
+  } catch {
+    return { ok: false, error: 'event_failed', message: '互动推演暂缓，请稍后再试。' };
+  } finally {
+    requesting.delete(playerId);
+  }
+}
+
 export function getPendingFreeEncounter(playerId:string):PendingFreeEncounter|null {
   const row = getDb().prepare("SELECT * FROM free_encounters WHERE player_id=? AND status='pending'").get(playerId);
   const parsed = row && pendingRowOf(row);
@@ -566,7 +809,7 @@ export function aspirationChoiceFor(p: Player, proposal: Proposal): AspirationCh
   const w = world();
   const state = progressOf(p.id, w.tick);
   const realNpcId = proposal.involved_npcs.flatMap(n =>
-    n.kind === 'npc' && isNpcAliveAt(w, n.id, p.loc) && !w.npc[n.id]?.departed ? [n.id] : [])[0];
+    n.kind === 'npc' && isNpcAliveAt(w, n.id, p.loc) && !w.npc[n.id]?.departed && !hiddenAsleep(w, p, n.id) ? [n.id] : [])[0];
   return aspirationChoiceOf(state.aspiration, {
     realNpcId,
     hasItemPool: itemPool(p).length > 0,

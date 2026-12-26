@@ -15,6 +15,7 @@ import { rememberEntry } from '../db/repositories/llm-world-state-repo.ts';
 import { playerAgeViewOf } from '../domain/age-lifespan.ts';
 import { loadPlayerById, savePlayer } from '../db/repositories/player-repo.ts';
 import { ITEMS, LOCATIONS } from '../domain/world-data.ts';
+import { hashSeed, worldSeedOf } from '../domain/store.ts';
 import type { GameEvent, Player } from '../domain/types.ts';
 import { grantInTransaction, type RewardRequest } from './reward-service.ts';
 import { world } from './runtime.ts';
@@ -475,10 +476,76 @@ export function bidScarceResource(playerId: string, resourceId: string): ScarceB
   }
 }
 
+/** 周期稀缺资源补给池（每 4 世界日一轮，当全服无开放稀缺资源且世界日 >= 5 时按世界种子确定性投放 1 处）。 */
+const PERIODIC_SCARCE_POOL: ReadonlyArray<{
+  key: string; title: string; kind: ScarceResourceKind; mode: ScarceResourceMode;
+  loc: string; reward: RewardRequest; fallbackLoc: string; fallbackHint: string; ttlTicks: number;
+}> = [
+  {
+    key: 'shanlin_herb', title: '山林 · 晨露灵芝簇', kind: 'herb', mode: 'contested', loc: 'shanlin',
+    reward: { reason: '山林灵芝竞夺所得', items: [{ name: '灵芝草', n: 2 }], stones: 8 },
+    fallbackLoc: 'yaopu', fallbackHint: '可转往回春药铺打听近期收药行情。', ttlTicks: 16
+  },
+  {
+    key: 'guandao_cache', title: '官道 · 商队散落玉匣', kind: 'cache', mode: 'instant', loc: 'guandao',
+    reward: { reason: '官道散落玉匣所得', stones: 14, cult: 10 },
+    fallbackLoc: 'zhenzhong', fallbackHint: '可回镇中心打探商旅风声。', ttlTicks: 14
+  },
+  {
+    key: 'pomeao_relic', title: '破庙 · 残碑古简匣', kind: 'relic', mode: 'contested', loc: 'pomeao',
+    reward: { reason: '破庙残碑机缘所得', cult: 18, stones: 6 },
+    fallbackLoc: 'jiushi', fallbackHint: '可往悦来酒肆听过客闲谈旧事。', ttlTicks: 16
+  },
+  {
+    key: 'shanxia_herb', title: '山脚 · 灵泉青草丛', kind: 'herb', mode: 'instant', loc: 'shanxia',
+    reward: { reason: '青云山脚灵草所得', items: [{ name: '灵芝草', n: 1 }], cult: 12 },
+    fallbackLoc: 'yaopu', fallbackHint: '可回镇上药铺另寻药材。', ttlTicks: 14
+  }
+];
+
+/** 周期性补给：当世界日进入第 5 日及以后且当前无任何开放稀缺资源时，按 (worldSeed, cycle) 幂等投放一处新机缘。 */
+export function replenishPeriodicScarceResource(): boolean {
+  const w = world();
+  if (w.day < 5) return false;
+  const openCount = Number((getDb().prepare("SELECT COUNT(*) AS n FROM scarce_resources WHERE status='open'").get() as { n: number } | undefined)?.n ?? 0);
+  if (openCount > 0) return false;
+  const cycle = Math.floor((w.day - 1) / 4);
+  const idx = hashSeed(worldSeedOf(w), 'scarce-cycle', cycle) % PERIODIC_SCARCE_POOL.length;
+  const spec = PERIODIC_SCARCE_POOL[idx]!;
+  const res = openScarceResource({
+    resourceId: `sc_c${cycle}_${spec.key}`,
+    title: spec.title,
+    kind: spec.kind,
+    mode: spec.mode,
+    loc: spec.loc,
+    reward: spec.reward,
+    fallbackLoc: spec.fallbackLoc,
+    fallbackHint: spec.fallbackHint,
+    ttlTicks: spec.ttlTicks
+  });
+  return res.ok && res.created;
+}
+
+/** 供世界脉搏与奇遇上下文只读查询当地开放的稀缺资源（绝不含胜者 ID 或评分）。 */
+export function listOpenScarceAtLocation(loc: string): Array<{ resourceId: string; title: string; mode: ScarceResourceMode }> {
+  try {
+    const tick = world().tick;
+    const rows = getDb().prepare(`SELECT resource_id, title, mode FROM scarce_resources
+      WHERE status = 'open' AND loc = ? AND expires_tick > ?
+      ORDER BY created_tick DESC, resource_id ASC LIMIT 3`).all(loc, tick) as Array<{
+        resource_id: string; title: string; mode: ScarceResourceMode;
+      }>;
+    return rows.map(r => ({ resourceId: String(r.resource_id), title: String(r.title), mode: r.mode }));
+  } catch {
+    return [];
+  }
+}
+
 /** 列表查询：自动处理到期项与空表默认示例投放，返回严格裁剪后的公开视图。 */
 export function listScarceResources(playerId: string, options?: { seedDefaults?: boolean }): ScarceResourcePublicView[] {
   if (options?.seedDefaults) ensureDefaultScarceResources();
   resolveDueScarceResources(world().tick);
+  if (options?.seedDefaults) replenishPeriodicScarceResource();
   const p = loadPlayerById(playerId);
   if (!p) return [];
   const rows = getDb().prepare(`SELECT * FROM scarce_resources

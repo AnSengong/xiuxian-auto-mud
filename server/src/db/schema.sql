@@ -1242,4 +1242,98 @@ CREATE TABLE IF NOT EXISTS dynamic_sect_relations (
 );
 CREATE INDEX IF NOT EXISTS idx_dyn_sect_rel_player ON dynamic_sect_relations(player_id);
 
+-- ============ 独立项目：跨地点全服 / 同宗 / 世家传音频道（独立于同地 chat_messages） ============
+CREATE TABLE IF NOT EXISTS world_chat_messages (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  at         INTEGER NOT NULL,
+  channel    TEXT NOT NULL,
+  actor_id   TEXT NOT NULL,
+  speaker    TEXT NOT NULL,
+  realm_name TEXT NOT NULL,
+  loc_name   TEXT NOT NULL,
+  text       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_world_chat_ch_id ON world_chat_messages(channel, id);
+
+-- ============ 独立项目：隐世修仙世家（半隐匿门禁、客卿关系、破隐出世联动） ============
+CREATE TABLE IF NOT EXISTS hidden_clans (
+  clan_id           TEXT PRIMARY KEY,
+  slot_index        INTEGER NOT NULL UNIQUE,
+  anchor_loc        TEXT NOT NULL UNIQUE,
+  surname           TEXT NOT NULL,
+  name              TEXT NOT NULL,
+  lineage           TEXT NOT NULL CHECK(lineage IN ('pill_lineage','array_lineage','sword_lineage','talisman_lineage','spirit_beast_lineage')),
+  stance            TEXT NOT NULL CHECK(stance IN ('reclusive','observant','ambitious')),
+  min_realm         INTEGER NOT NULL DEFAULT 1,
+  sense_threshold   INTEGER NOT NULL DEFAULT 14,
+  patriarch_name    TEXT NOT NULL,
+  elder_name        TEXT NOT NULL,
+  creed             TEXT NOT NULL,
+  secret_intro      TEXT NOT NULL,
+  heirloom_art      TEXT NOT NULL,
+  allied_sect_id    TEXT NOT NULL,
+  rival_sect_id     TEXT NOT NULL,
+  revealed_globally INTEGER NOT NULL DEFAULT 0,
+  source            TEXT NOT NULL CHECK(source IN ('rule','ai')),
+  created_tick      INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hidden_clan_relations (
+  player_id         TEXT NOT NULL,
+  clan_id           TEXT NOT NULL,
+  discovered        INTEGER NOT NULL DEFAULT 0,
+  discovered_via    TEXT NOT NULL DEFAULT '',
+  standing          INTEGER NOT NULL DEFAULT 0,
+  tasks_done        INTEGER NOT NULL DEFAULT 0,
+  last_interact_day INTEGER NOT NULL DEFAULT 0,
+  last_referral_day INTEGER NOT NULL DEFAULT 0,
+  invited_by        TEXT,
+  last_fact_id      INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (player_id, clan_id)
+);
+CREATE INDEX IF NOT EXISTS idx_hidden_clan_rel_player ON hidden_clan_relations(player_id, discovered);
+
+-- ============ 独立项目：破隐出世 · 跨势力（隐世家族 × 宗门 × 全服）四阶段大型战役 ============
+CREATE TABLE IF NOT EXISTS clan_campaigns (
+  campaign_id        TEXT PRIMARY KEY,
+  template_id        TEXT NOT NULL,
+  clan_id            TEXT NOT NULL,
+  sect_id            TEXT NOT NULL,
+  title              TEXT NOT NULL,
+  summary            TEXT NOT NULL,
+  phase              TEXT NOT NULL CHECK(phase IN ('rumor','investigation','preparation','confrontation','settled')),
+  status             TEXT NOT NULL CHECK(status IN ('active','settled')),
+  outcome            TEXT CHECK(outcome IS NULL OR outcome IN ('success','partial','failure')),
+  started_tick       INTEGER NOT NULL,
+  started_at_utc     INTEGER NOT NULL,
+  phase_opened_utc   INTEGER NOT NULL,
+  phase_deadline_utc INTEGER NOT NULL,
+  phase_targets_json TEXT NOT NULL CHECK(json_valid(phase_targets_json)),
+  phase_results_json TEXT NOT NULL CHECK(json_valid(phase_results_json)),
+  npc_assisted_json  TEXT NOT NULL CHECK(json_valid(npc_assisted_json)),
+  rewards_claimed_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(rewards_claimed_json)),
+  revision           INTEGER NOT NULL DEFAULT 1,
+  settled_tick       INTEGER,
+  root_fact_event_id INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_clan_campaigns_status ON clan_campaigns(status, started_tick DESC);
+
+CREATE TABLE IF NOT EXISTS clan_campaign_contribs (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  campaign_id     TEXT NOT NULL,
+  phase           TEXT NOT NULL,
+  actor_kind      TEXT NOT NULL CHECK(actor_kind IN ('player','npc')),
+  actor_id        TEXT NOT NULL,
+  actor_name      TEXT NOT NULL,
+  side            TEXT NOT NULL CHECK(side IN ('sect','clan','neutral')),
+  contrib_kind    TEXT NOT NULL,
+  points          INTEGER NOT NULL,
+  note            TEXT NOT NULL,
+  fact_event_id   INTEGER NOT NULL,
+  created_at_utc  INTEGER NOT NULL,
+  idempotency_key TEXT UNIQUE
+);
+CREATE INDEX IF NOT EXISTS idx_clan_contrib_camp_phase ON clan_campaign_contribs(campaign_id, phase, actor_id);
+
+
 

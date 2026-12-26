@@ -3,8 +3,13 @@
  */
 import { AI_PLANNING_PRICES } from '../domain/data/ai-planning-prices.ts';
 
-/** WORLD-01-D: new incidents and contributions opt in; existing UTC windows still close. */
-export const LGE_WORLD_INCIDENT_ENABLED = process.env.LGE_WORLD_INCIDENT === '1';
+/** WORLD-01-D: 大型世界事件默认开启（设 LGE_WORLD_INCIDENT=0 可关闭）。 */
+export const LGE_WORLD_INCIDENT_ENABLED = process.env.LGE_WORLD_INCIDENT !== '0';
+/** 独立项目：大型世界事件与跨势力战役行动窗口缩放倍率（默认 1 保持 48~72h 契约；朋友小服推荐 0.05 ≈ 2.4~3.6h）。 */
+export const WORLD_INCIDENT_WINDOW_SCALE: number = (() => {
+  const n = Number(process.env.WORLD_INCIDENT_WINDOW_SCALE);
+  return Number.isFinite(n) && n > 0 && n <= 1 ? Math.max(0.0005, n) : 1;
+})();
 export const VERSION = '0.2.93';
 /** Chapter coupling: private, rule-backed callbacks opt in; no automatic old-save rewards. */
 export const CHAPTER_COUPLING_ENABLED = process.env.CHAPTER_COUPLING_ENABLED === '1';
@@ -20,14 +25,14 @@ export const PGX_COMPETITION_TEAM = process.env.PGX_COMPETITION_TEAM === '1';
 export const PGX_FORTUNE = process.env.PGX_FORTUNE === '1';
 /** LGE B01 private alchemy: opt in only, AI independent. */
 export const LGE_ALCHEMY_ENABLED = process.env.LGE_ALCHEMY === '1';
-/** AUC-01：坊市寄售（默认关闭；开启姿势 LGE_AUCTION=1）。 */
-export const LGE_AUCTION_ENABLED = process.env.LGE_AUCTION === '1';
-/** AUC-02：真竞价（默认关闭；需同时开 LGE_AUCTION 与 LGE_AUCTION_BID）。 */
-export const LGE_AUCTION_BID_ENABLED = process.env.LGE_AUCTION_BID === '1';
-/** D-323：坊市 NPC 竞价（默认关闭；需同时开 LGE_AUCTION / LGE_AUCTION_BID）。 */
-export const LGE_AUCTION_NPC_BID_ENABLED = process.env.LGE_AUCTION_NPC_BID === '1';
-/** FAIR: independent opt-in, requires the auction and bidding engines. */
-export const LGE_AUCTION_FAIR_ENABLED = process.env.LGE_AUCTION_FAIR === '1';
+/** AUC-01：坊市寄售（默认开启；设为 0 关闭）。 */
+export const LGE_AUCTION_ENABLED = process.env.LGE_AUCTION !== '0';
+/** AUC-02：真竞价（默认开启；设为 0 关闭）。 */
+export const LGE_AUCTION_BID_ENABLED = process.env.LGE_AUCTION_BID !== '0';
+/** D-323：坊市 NPC 竞价（默认开启；设为 0 关闭）。 */
+export const LGE_AUCTION_NPC_BID_ENABLED = process.env.LGE_AUCTION_NPC_BID !== '0';
+/** FAIR: 专场拍卖会（默认开启；设为 0 关闭）。 */
+export const LGE_AUCTION_FAIR_ENABLED = process.env.LGE_AUCTION_FAIR !== '0';
 
 /** HTTP 服务端口（新项目默认 3100） */
 export const PORT: number = Number(process.env.PORT ?? 3100);
@@ -659,7 +664,7 @@ export const LGE_SECT_EXPANSION_ENABLED = process.env.LGE_SECT_EXPANSION === '1'
 
 /** Red-edge batch 1: forge inputs, arena contributions and board publisher outcomes. Default OFF. */
 export const RED_EDGE_FIX_ENABLED = process.env.RED_EDGE_FIX_ENABLED === '1';
-/** Red-edge batch two: each integration is opt-in and defaults OFF. */
-export const RED_EDGE_PARTY_RELATION_ENABLED = process.env.RED_EDGE_PARTY_RELATION_ENABLED === '1';
+/** Red-edge batch two: 组队好感门禁默认开启（设为 0 可关闭）；其余两项维持默认关闭。 */
+export const RED_EDGE_PARTY_RELATION_ENABLED = process.env.RED_EDGE_PARTY_RELATION_ENABLED !== '0';
 export const RED_EDGE_CUSTOMER_PRICE_ENABLED = process.env.RED_EDGE_CUSTOMER_PRICE_ENABLED === '1';
 export const RED_EDGE_INCIDENT_CONTRIBUTION_ENABLED = process.env.RED_EDGE_INCIDENT_CONTRIBUTION_ENABLED === '1';

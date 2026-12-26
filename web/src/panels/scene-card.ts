@@ -1,5 +1,8 @@
-import { state, rec, arr, str, esc } from '../state.ts';
+import { state, rec, arr, str, num, bool, esc } from '../state.ts';
 import { locNameOf } from '../i18n.ts';
+import { renderActivePartyBattleHtml } from './party.ts';
+import { renderSecretRealmHtml } from './secret-realm.ts';
+import { renderNpcActionCardHtml } from './npc-actions.ts';
 
 /** 中栏顶部固定的「眼前所见」场景头卡：地界白描、在场人物、可战野物、当地争锋与指引。 */
 export function renderSceneCardHtml(): string {
@@ -20,14 +23,18 @@ export function renderSceneCardHtml(): string {
   const gazette = rec(host.townGazette);
   const hasGazette = str(gazette.title).length > 0;
   const gazetteRumors = arr(gazette.rumors).map(x => str(x)).filter(Boolean);
+  const folded = state.gazetteCollapsed;
   const gazetteHtml = hasGazette
     ? `<div class="scene-life-strip" style="flex-direction:column;align-items:flex-start;gap:3px;margin-top:6px">
         <div style="display:flex;justify-content:space-between;width:100%;align-items:center;gap:6px">
           <span><span class="chip fact">近日风貌 · ${esc(str(gazette.seedLabel))}</span> <strong>${esc(str(gazette.title))}</strong> <span class="small muted">${esc(str(gazette.modsSummary))}</span></span>
-          ${str(gazette.source) !== 'ai' ? `<button class="btn tiny ghost" data-act="gazette-refresh" title="采集本周期小镇风物志（全服共享）" ${state.busy ? 'disabled' : ''}>采风</button>` : ''}
+          <span class="bag-acts">
+            ${str(gazette.source) !== 'ai' ? `<button class="btn tiny ghost" data-act="gazette-refresh" title="采集本周期小镇风物志（全服共享）" ${state.busy ? 'disabled' : ''}>采风</button>` : ''}
+            <button class="btn tiny ghost" data-act="toggle-gazette" title="${folded ? '展开风貌与流言详情' : '折叠为单行，给游历纪实留更多空间'}">${folded ? '展开' : '收起'}</button>
+          </span>
         </div>
-        <div class="small muted">${esc(str(gazette.sketch))}</div>
-        ${gazetteRumors.length ? `<div class="small muted">茶馆流言：${gazetteRumors.map(r => `「${esc(r)}」`).join(' ')}</div>` : ''}
+        ${!folded ? `<div class="small muted">${esc(str(gazette.sketch))}</div>
+        ${gazetteRumors.length ? `<div class="small muted">茶馆流言：${gazetteRumors.map(r => `「${esc(r)}」`).join(' ')}</div>` : ''}` : ''}
       </div>`
     : '';
 
@@ -38,10 +45,13 @@ export function renderSceneCardHtml(): string {
     ? `<div class="scene-life-strip" style="flex-direction:column;align-items:flex-start;gap:3px;margin-top:6px">
         <div style="display:flex;justify-content:space-between;width:100%;align-items:center;gap:6px">
           <span><span class="chip fact">宗门风波 · ${esc(str(sectAffair.affairLabel))}</span> <strong>${esc(str(sectAffair.title))}</strong> <span class="small muted">${esc(str(sectAffair.modsSummary))}</span></span>
-          ${str(sectAffair.source) !== 'ai' ? `<button class="btn tiny ghost" data-act="sect-affair-refresh" title="向门中打听本周期风波详情" ${state.busy ? 'disabled' : ''}>问讯</button>` : ''}
+          <span class="bag-acts">
+            ${str(sectAffair.source) !== 'ai' ? `<button class="btn tiny ghost" data-act="sect-affair-refresh" title="向门中打听本周期风波详情" ${state.busy ? 'disabled' : ''}>问讯</button>` : ''}
+            <button class="btn tiny ghost" data-act="toggle-gazette" title="${folded ? '展开风波详情' : '折叠为单行'}">${folded ? '展开' : '收起'}</button>
+          </span>
         </div>
-        <div class="small muted">${esc(str(sectAffair.notice))}</div>
-        ${affairRumors.length ? `<div class="small muted">同门议论：${affairRumors.map(r => `「${esc(r)}」`).join(' ')}</div>` : ''}
+        ${!folded ? `<div class="small muted">${esc(str(sectAffair.notice))}</div>
+        ${affairRumors.length ? `<div class="small muted">同门议论：${affairRumors.map(r => `「${esc(r)}」`).join(' ')}</div>` : ''}` : ''}
       </div>`
     : '';
 
@@ -65,6 +75,44 @@ export function renderSceneCardHtml(): string {
         </div>
       </div>`
     : '';
+
+  const localClan = rec(host.localHiddenClan);
+  const hasLocalClan = str(localClan.clanId).length > 0;
+  const clanProbe = rec(host.hiddenClanProbe);
+  const hasClanProbe = !hasLocalClan && str(clanProbe.hint).length > 0;
+  const localClanHtml = hasLocalClan
+    ? (() => {
+        const clanId = str(localClan.clanId);
+        const rel = rec(localClan.relation);
+        const canAct = rel.canInteractToday !== false;
+        const canRefer = bool(rel.canReferToday);
+        const referBtns = canRefer && peers.length
+          ? `<div class="bag-acts" style="margin-top:2px;flex-wrap:wrap">
+              <span class="small muted">签发引荐拜帖：</span>
+              ${peers.slice(0, 4).map(peer => `<button class="btn tiny ghost" data-act="clan-refer" data-clan="${esc(clanId)}" data-target="${esc(str(peer.id))}" ${state.busy ? 'disabled' : ''}>引荐 ${esc(str(peer.name))}</button>`).join('')}
+            </div>`
+          : '';
+        return `<div class="scene-life-strip" style="flex-direction:column;align-items:flex-start;gap:4px;margin-top:6px">
+          <div style="display:flex;justify-content:space-between;width:100%;align-items:center;gap:6px">
+            <span><span class="chip world">隐世家族 · ${esc(str(localClan.lineageLabel))}</span> <strong>${esc(str(localClan.name))}</strong> <span class="small muted">${esc(str(localClan.stanceLabel))} · ${esc(str(rel.rankLabel, '初闻门庭'))}（声望 ${num(rel.standing)}）</span></span>
+            ${str(localClan.source) !== 'ai' ? `<button class="btn tiny ghost" data-act="clan-forge" data-id="${esc(clanId)}" title="深化此隐世家族底蕴记述" ${state.busy ? 'disabled' : ''}>探源</button>` : ''}
+          </div>
+          <div class="small muted">${esc(str(localClan.secretIntro))}</div>
+          <div class="small muted">家规：${esc(str(localClan.creed))} · 家主：${esc(str(localClan.patriarchName))} · 长老：${esc(str(localClan.elderName))} · 秘传：${esc(str(localClan.heirloomArt))}</div>
+          <div class="bag-acts" style="margin-top:2px;flex-wrap:wrap">
+            <button class="btn tiny good" data-act="clan-interact" data-id="${esc(clanId)}" data-kind="pay_respect" title="${canAct ? '每日每族限访 1 次，论道可获修为与世家声望' : '今日已拜会过该世家，明日再来'}" ${state.busy || !canAct ? 'disabled' : ''}>${canAct ? '拜会论道' : '今日已访'}</button>
+            <button class="btn tiny" data-act="clan-interact" data-id="${esc(clanId)}" data-kind="secret_errand" title="${canAct ? `需携「${esc(str(localClan.errandItem))}」1份，交付可大幅提升声望并获灵石` : '今日已拜会过该世家，明日再来'}" ${state.busy || !canAct ? 'disabled' : ''}>交付密托（${esc(str(localClan.errandItem))}）</button>
+            <button class="btn tiny ghost" data-act="clan-interact" data-id="${esc(clanId)}" data-kind="consult_lore" title="${canAct ? '向世家请教古籍秘闻（每日每族限 1 次，与拜会共用次数）' : '今日已拜会过该世家，明日再来'}" ${state.busy || !canAct ? 'disabled' : ''}>请教古录</button>
+          </div>
+          ${referBtns}
+        </div>`;
+      })()
+    : hasClanProbe
+      ? `<div class="scene-life-strip" style="justify-content:space-between;align-items:center;gap:8px;margin-top:6px">
+          <span class="small"><span class="chip host">隐阵波动</span> ${esc(str(clanProbe.hint))}</span>
+          <button class="btn tiny primary" data-act="clan-probe" ${state.busy || !bool(clanProbe.canProbe) ? 'disabled' : ''}>神识察微</button>
+        </div>`
+      : '';
 
   const npcChips = npcs.map(n => {
     const id = str(n.id);
@@ -138,6 +186,9 @@ export function renderSceneCardHtml(): string {
     ${gazetteHtml}
     ${sectAffairHtml}
     ${localSectHtml}
+    ${localClanHtml}
+    ${renderSecretRealmHtml()}
+    ${renderActivePartyBattleHtml()}
     ${hasPresence ? `<div class="scene-presence">
       ${npcChips ? `<div class="presence-group"><span class="muted small">在场：</span>${npcChips}</div>` : ''}
       ${doorChips ? `<div class="presence-group"><span class="muted small">歇息：</span>${doorChips}</div>` : ''}
@@ -145,6 +196,7 @@ export function renderSceneCardHtml(): string {
       ${foeChips ? `<div class="presence-group"><span class="muted small">异动：</span>${foeChips}</div>` : ''}
       ${scarceChips ? `<div class="presence-group"><span class="muted small">争锋：</span>${scarceChips}</div>` : ''}
     </div>` : ''}
+    ${renderNpcActionCardHtml()}
     ${liveLines.length ? `<div class="scene-life-strip">${liveLines.join('')}</div>` : ''}
   </section>`;
 }

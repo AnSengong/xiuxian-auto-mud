@@ -140,8 +140,10 @@ export function consentRefusal(invite: PartyInvite, by: { id: string; source: st
 export interface NpcPartyFacts {
   /** Present only for new invitations under E72; never a stored roster requirement. */
   readonly invitationRelation?: { readonly score: number; readonly trust: number };
-  /** 配置里明确登记为「可组队」（身份 / 关系 / 宗门许可由规则表决定）；没登记一律不行 */
+  /** 配置里明确登记为「可组队」（静态名单或奇遇落户动态故人）；没登记一律不行 */
   readonly listed: boolean;
+  /** 动态可邀 NPC 在运行时解析出的合法职能（静态 NPC 仍以 PARTY_COMPANIONS 为准） */
+  readonly resolvedRole?: PartyNpcRole;
   /** 与邀请人在同一地点 */
   readonly present: boolean;
   /** 宗门职责人等有固定岗位（`anchored`）——岗位不能被抽走去打副本 */

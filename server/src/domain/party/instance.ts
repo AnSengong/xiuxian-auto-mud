@@ -4,7 +4,7 @@ import { memberKey } from './contracts.ts';
 import { newTeamSession, PARTY_ROUND_MS, type TeamSession } from './session.ts';
 import { createTeamBattle } from './combat-adapter.ts';
 import { partyDungeon } from '../data/party-dungeons.ts';
-import { PARTY_NPC_KITS } from '../data/party-npcs.ts';
+import { partyNpcKitFor } from '../data/party-npcs.ts';
 import { realmDef, realmEnemy } from '../secret-realm/registry.ts';
 import { BEASTS } from '../world-data.ts';
 import { playerUnit } from '../battle/attributes.ts';
@@ -79,8 +79,8 @@ export function weakestHumanStage(players:readonly Player[]):CultivationStage|un
 export function partyRosterUnits(roster:readonly PartyMember[],players:Player[],world:WorldState){
   return roster.map(m=>{
     if(m.kind==='player'){const p=players.find(p=>p.id===m.id);if(!p)throw Error('party_player_missing');return {...playerUnit(p,.5),id:memberKey(m)};}
-    const def=npcDefOf(world,m.id),kit=PARTY_NPC_KITS[m.id];if(!def||!kit)throw Error('party_npc_missing');
-    const u=sparOpponentUnit(players[0]!,{id:m.id,name:def.name,rank:npcRankOf(def.realm),loadout:{npcId:m.id,arts:[...kit.abilities],spells:[],treasures:[]}});
+    const def=npcDefOf(world,m.id),kit=partyNpcKitFor(m.id,m.role);if(!def||!kit)throw Error('party_npc_missing');
+    const u=sparOpponentUnit(players[0]!,{id:m.id,name:def.name,rank:Math.max(1,npcRankOf(def.realm)),loadout:{npcId:m.id,arts:[...kit.abilities],spells:[],treasures:[]}});
     return {...u,side:'player' as const,items:{...kit.items}};
   });
 }

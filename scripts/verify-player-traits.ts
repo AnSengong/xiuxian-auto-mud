@@ -178,7 +178,8 @@ try {
   check(
     modBody.ok
       && modBody.style.activeId === 'xianxia_gufeng'
-      && modBody.modules.length === 7
+      && modBody.modules.length >= 8
+      && modBody.modules.some(m => m.id === 'hidden_clans')
       && modBody.modules.every(m => m.aiEnabled)
       && styleGuards.explainFlavorTextViolation('修成天外飞仙神功', { style: customStyle }) === 'genre_overpower'
       && styleGuards.explainFlavorTextViolation('太古神剑', { style: customStyle }) === null

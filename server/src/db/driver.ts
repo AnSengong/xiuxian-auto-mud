@@ -196,10 +196,11 @@ export const REQUIRED_TABLES: readonly string[] = [
   'auction_fairs','auction_fair_lots','auction_fair_consignments','auction_fair_proxies','auction_fair_sunk',
   'auction_fair_receipts','auction_fair_attendance','auction_fair_ledger','auction_fair_calls',
   'event_delivery',
-  /* 独立项目新增：奖励与待领、自由奇遇、世界引擎、稀缺资源竞争、羁绊台账、人物命格词条、小镇风貌志、宗门风波与江湖小宗门 */
+  /* 独立项目新增：奖励与待领、自由奇遇、世界引擎、稀缺资源竞争、羁绊台账、人物命格词条、小镇风貌志、宗门风波与江湖小宗门、跨地聊天、隐世家族与跨势力战役 */
   'reward_receipts', 'pending_rewards', 'free_encounters', 'llm_world_state', 'player_chronicle',
   'scarce_resources', 'scarce_claims', 'npc_bond_ledger', 'player_traits', 'town_gazettes',
-  'sect_affairs', 'dynamic_sects', 'dynamic_sect_relations'
+  'sect_affairs', 'dynamic_sects', 'dynamic_sect_relations',
+  'world_chat_messages', 'hidden_clans', 'hidden_clan_relations', 'clan_campaigns', 'clan_campaign_contribs'
 ];
 
 function assertRequiredTables(): void {

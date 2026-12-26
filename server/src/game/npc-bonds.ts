@@ -14,6 +14,7 @@ import { rememberEntryOnce } from '../db/repositories/llm-world-state-repo.ts';
 import { loadPlayerById } from '../db/repositories/player-repo.ts';
 import { displayNameOf } from '../domain/acquaintance.ts';
 import { dossierOf } from '../domain/npc-identity.ts';
+import { parseMemoryColumn, recordMemory, serializeMemory } from '../domain/npc-memory.ts';
 import { npcDefOf } from '../domain/npc-registry.ts';
 import { normalizeRelationVec, relationBand, relationOf, serializeRelation } from '../domain/relations.ts';
 import { LOCATIONS } from '../domain/world-data.ts';
@@ -64,6 +65,16 @@ function clampStepDelta(n: number): number {
   return Math.max(-10, Math.min(10, Math.round(n)));
 }
 
+const BOND_MEMORY_PHRASES: Readonly<Record<BondEventKind, string>> = {
+  coop: '他在外头出手帮过我一回。',
+  promise_kept: '他守约办妥了托付的事。',
+  betray: '他曾失约负我。',
+  rival_clash: '他曾与我争锋结怨。',
+  gift: '他与我有过一番往来相赠。',
+  threat: '他曾对我出言威胁。',
+  reunion: '他收了我的信后又来见过我。'
+};
+
 export interface BondLedgerInput {
   playerId: string;
   npcId: string;
@@ -74,10 +85,16 @@ export interface BondLedgerInput {
   reason: string;
   factEventId: number;
   idempotencyKey?: string;
+  /** 新落户活人尚在事务内时传入，避免修仙纪回退原始动态 ID。 */
+  npcNameHint?: string;
 }
 
-/** 已在事务内调用：写入可追溯羁绊台账，若跨入关键档位则同步写入本人修仙纪。 */
-export function recordBondLedgerInTx(w: WorldState, input: BondLedgerInput): boolean {
+/** 已在事务内调用：写入可追溯羁绊台账，同步沉淀至 NPC 记忆（供对话回溯），跨入关键档位则写入修仙纪。 */
+export function recordBondLedgerInTx(
+  w: WorldState,
+  input: BondLedgerInput,
+  afterCommit?: Array<() => void>
+): boolean {
   if (!input.factEventId || input.factEventId <= 0) throw new Error('missing_bond_fact');
   const db = getDb();
   const inserted = db.prepare(`INSERT OR IGNORE INTO npc_bond_ledger
@@ -89,8 +106,35 @@ export function recordBondLedgerInTx(w: WorldState, input: BondLedgerInput): boo
 
   const beforeTier = bondTierOf(input.scoreBefore);
   const afterTier = bondTierOf(input.scoreAfter);
+
+  // 同步写入 NPC 长期记忆（world_npcs.memory），让自由对话的 memory.core / about_you 能真实回忆此次奇遇/结缘/结怨。
+  const memRow = db.prepare('SELECT memory FROM world_npcs WHERE id=?')
+    .get(input.npcId) as { memory?: string | null } | undefined;
+  if (memRow !== undefined) {
+    const existingMem = parseMemoryColumn(memRow.memory);
+    const scratchNpc = { memory: existingMem };
+    const scratchWorld = { tick: w.tick, npc: { [input.npcId]: scratchNpc } } as unknown as WorldState;
+    const isCore = Math.abs(input.delta) >= 5 || ['close', 'sworn', 'rival', 'nemesis'].includes(afterTier);
+    const what = BOND_MEMORY_PHRASES[input.eventKind] ?? '他与我有过一番交集。';
+    if (recordMemory(scratchWorld, input.npcId, {
+      about: input.playerId,
+      what,
+      tick: w.tick,
+      eventId: input.factEventId,
+      layer: isCore ? 'core' : 'episodic'
+    })) {
+      const nextMem = scratchNpc.memory;
+      db.prepare('UPDATE world_npcs SET memory=? WHERE id=?').run(serializeMemory(nextMem), input.npcId);
+      const applyMem = () => {
+        if (w.npc[input.npcId]) w.npc[input.npcId]!.memory = nextMem;
+      };
+      if (afterCommit) afterCommit.push(applyMem);
+      else applyMem();
+    }
+  }
+
   if (beforeTier !== afterTier && ['close', 'sworn', 'rival', 'nemesis'].includes(afterTier)) {
-    const npcName = npcDefOf(w, input.npcId)?.name ?? input.npcId;
+    const npcName = npcDefOf(w, input.npcId)?.name ?? input.npcNameHint ?? input.npcId;
     const isAlly = afterTier === 'close' || afterTier === 'sworn';
     const pForAge = loadPlayerById(input.playerId);
     rememberEntryOnce(input.playerId, {
@@ -126,6 +170,7 @@ export function recordBondEvent(params: {
   if (!p) return { ok: false, error: 'player_not_found' };
   if (!npc) return { ok: false, error: 'npc_not_found' };
   const clamped = clampStepDelta(params.delta);
+  const afterCommit: Array<() => void> = [];
   let nextRelation: typeof npc.relation | null = null;
   try {
     const res = transaction(() => {
@@ -155,11 +200,12 @@ export function recordBondEvent(params: {
         playerId: p.id, npcId: params.npcId, eventKind: params.eventKind,
         delta: next.score - old.score, scoreBefore: old.score, scoreAfter: next.score,
         reason: params.reason, factEventId, idempotencyKey: params.idempotencyKey
-      });
+      }, afterCommit);
       nextRelation = relation;
       return { ok: true, scoreAfter: next.score, tier: bondTierOf(next.score), factEventId };
     }, true);
     if (nextRelation) npc.relation = nextRelation;
+    for (const fn of afterCommit) fn();
     return res;
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'bond_failed' };
@@ -175,6 +221,7 @@ export interface NpcBondView {
   lifeStatus: string;
   departed: boolean;
   score: number;
+  trust?: number;
   relationBand: string;
   bondTier: BondTier;
   bondLabel: string;
@@ -238,7 +285,8 @@ export function listNpcBonds(playerId: string): NpcBondView[] {
   for (const id of npcIds) {
     const st = w.npc[id];
     if (!st) continue;
-    const score = relationOf(st, playerId).score;
+    const relVec = relationOf(st, playerId);
+    const score = relVec.score;
     const tier = bondTierOf(score);
     const def = npcDefOf(w, id);
     const dossier = dossierOf(w, id);
@@ -251,6 +299,7 @@ export function listNpcBonds(playerId: string): NpcBondView[] {
       lifeStatus: st.lifeStatus ?? 'active',
       departed: st.departed === true,
       score,
+      trust: relVec.trust,
       relationBand: relationBand(score),
       bondTier: tier,
       bondLabel: TIER_LABELS[tier],

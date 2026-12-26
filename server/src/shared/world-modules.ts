@@ -17,6 +17,7 @@ export type WorldModuleId =
   | 'town_gazette'
   | 'sect_affairs'
   | 'dynamic_sects'
+  | 'hidden_clans'
   | 'host_daily_ai'
   | 'free_encounter';
 
@@ -75,6 +76,15 @@ export const WORLD_MODULE_REGISTRY: readonly WorldModuleDescriptor[] = Object.fr
     aiKinds: ['dynamic_sect_forge'],
     slot: 'fast',
     fallbackDesc: '关闭 AI 时保留按 worldSeed 确定的规则名号、祖训、门主与拜山论道'
+  }),
+  Object.freeze({
+    id: 'hidden_clans',
+    label: '隐世家族与半隐匿客卿',
+    phase: '阶段五',
+    envFlag: 'WORLD_MOD_HIDDEN_CLANS_AI',
+    aiKinds: ['hidden_clan_forge'],
+    slot: 'fast',
+    fallbackDesc: '关闭 AI 时保留按 worldSeed 确定的隐世氏族、家主长老、家规秘闻与客卿密托'
   }),
   Object.freeze({
     id: 'host_daily_ai',
