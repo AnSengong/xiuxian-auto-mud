@@ -269,35 +269,50 @@ export function pushLog(entry: Omit<LogEntry, 'time'> & { time?: string }): bool
   const key = entry.key || `${entry.kind}:${state.logs.length}:${entry.text.slice(0, 28)}`;
   if (state.seenLogKeys.has(key)) return false;
 
-  // 实时日志 3.5 秒窗口去重：避免 /events 轮询（世事动静）与动作直返（行历/游历）把同一句话双写两遍
+  // 实时日志 3.5 秒窗口去重：避免 /events 轮询（世事动静/行脚）与动作直返（行历/游历）把同一句话双写或截断合写两遍
   const isHistorical = typeof entry.time === 'string' && (entry.time.startsWith('刻 ') || entry.time === '往日');
   const now = Date.now();
   const normText = normLogText(entry.text);
-  if (!isHistorical && normText.length > 0 && !entry.ruleFact && !(entry.badges && entry.badges.length)) {
-    const recent = state.logs.slice(-6).filter(l => typeof l.ts === 'number' && (now - l.ts) <= 3500);
+  const coreText = normText.replace(/(?:…|\.{3})$/, '').trim();
+  if (!isHistorical && coreText.length > 0 && !entry.ruleFact && !(entry.badges && entry.badges.length)) {
+    const recent = state.logs.slice(-8).filter(l => typeof l.ts === 'number' && (now - l.ts) <= 3500);
     for (const prev of recent) {
       const prevNorm = normLogText(prev.text);
       if (prevNorm === normText) {
         state.seenLogKeys.add(key);
         return false;
       }
-      if (normText.length >= 8 && prevNorm.includes(normText)) {
+      if (coreText.length >= 8 && (prevNorm.includes(coreText) || prevNorm.startsWith(coreText))) {
         state.seenLogKeys.add(key);
         return false;
       }
     }
-    // 若新条目恰好是前 2 条实时短日志的拼接复述（例如“四下打量 + 没有发现可带走的东西”），抑制冗余合写
-    if (recent.length >= 2 && normText.length >= 14) {
-      const matched = recent.filter(prev => {
+    // 若新条目是前多条实时短日志的拼接复述（即使末尾被“…”截断），抑制冗余合写
+    if (recent.length >= 2 && coreText.length >= 14) {
+      let matched = 0;
+      let covered = 0;
+      for (const prev of recent) {
         const p = normLogText(prev.text);
-        return p.length >= 6 && normText.includes(p);
-      });
-      if (matched.length >= 2) {
-        const covered = matched.reduce((acc, m) => acc + normLogText(m.text).length, 0);
-        if (covered >= normText.length * 0.78) {
-          state.seenLogKeys.add(key);
-          return false;
+        if (p.length < 6) continue;
+        if (coreText.includes(p)) {
+          matched++;
+          covered += p.length;
+        } else if (p.length >= 12) {
+          // 处理末尾截断片段（如“此地凶险……这里的东…”命中前一条的前缀）
+          const prefix10 = p.slice(0, 12);
+          const idx = coreText.indexOf(prefix10);
+          if (idx >= 0) {
+            const tailLen = coreText.length - idx;
+            if (tailLen >= 10 && p.startsWith(coreText.slice(idx))) {
+              matched++;
+              covered += tailLen;
+            }
+          }
         }
+      }
+      if (matched >= 2 && covered >= coreText.length * 0.72) {
+        state.seenLogKeys.add(key);
+        return false;
       }
     }
   }

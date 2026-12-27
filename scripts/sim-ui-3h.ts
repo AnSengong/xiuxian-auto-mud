@@ -21,7 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-const BASE_URL = process.env.BASE_URL ?? 'http://127.0.0.1:3100';
+let BASE_URL = process.env.BASE_URL ?? 'http://127.0.0.1:3100';
 const DB_PATH = path.resolve(process.cwd(), 'data/xiuxian.db');
 const CHROME_CANDIDATES = [
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
@@ -33,13 +33,18 @@ function parseArgs() {
   const args = process.argv.slice(2);
   let durationMin = 180;
   let playerId = '';
+  let freshAccount = false;
+  let baseUrl = BASE_URL;
   let cdpPort = 9333 + Math.floor(Math.random() * 400);
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--duration-min' && args[i + 1]) durationMin = Math.max(0.5, Number(args[++i]));
     else if (args[i] === '--player-id' && args[i + 1]) playerId = args[++i];
+    else if (args[i] === '--fresh-account') freshAccount = true;
+    else if (args[i] === '--base-url' && args[i + 1]) baseUrl = args[++i].replace(/\/+$/, '');
     else if (args[i] === '--port' && args[i + 1]) cdpPort = Number(args[++i]);
   }
-  return { durationMin, playerId, cdpPort };
+  BASE_URL = baseUrl;
+  return { durationMin, playerId, freshAccount, baseUrl, cdpPort };
 }
 
 function sleep(ms: number): Promise<void> {
@@ -299,23 +304,39 @@ const HALLUCINATION_PATTERNS = [
   /正正在|正在正/
 ];
 
+interface RemoteAiStatusSnap {
+  enabled: boolean;
+  currentModel: string;
+  calls: number;
+  fallbackCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+}
+
 async function main() {
-  const { durationMin, playerId, cdpPort } = parseArgs();
+  const { durationMin, playerId, freshAccount, baseUrl, cdpPort } = parseArgs();
+  const isRemoteHost = !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(baseUrl);
   const durationMs = Math.round(durationMin * 60 * 1000);
   const runTag = stamp();
-  const reportPath = path.resolve(process.cwd(), `data/sim-ui-3h-${runTag}-report.json`);
-  const shotsDir = path.resolve(process.cwd(), `data/sim-ui-3h-${runTag}-shots`);
+  const prefix = freshAccount ? 'sim-ui-fresh' : 'sim-ui-3h';
+  const reportPath = path.resolve(process.cwd(), `data/${prefix}-${runTag}-report.json`);
+  const shotsDir = path.resolve(process.cwd(), `data/${prefix}-${runTag}-shots`);
   fs.mkdirSync(shotsDir, { recursive: true });
 
-  const account = loadVeteranAccount(playerId);
-  const aiBaseline = queryAiUsageDelta(0, account.id);
-  const startAiId = aiBaseline.maxId;
+  let account: VeteranAccount = freshAccount
+    ? { id: '', token: '', name: '(new_guest)', realm: 0, loc: '', stones: 0 }
+    : loadVeteranAccount(playerId);
+  const startAiId = isRemoteHost ? 0 : queryAiUsageDelta(0, account.id).maxId;
+  let remoteAiStart: RemoteAiStatusSnap | null = null;
+  let remoteAiLatest: RemoteAiStatusSnap | null = null;
   const startTime = Date.now();
   const endTime = startTime + durationMs;
 
-  console.log(`[sim-ui-3h] START tag=${runTag} durationMin=${durationMin} base=${BASE_URL}`);
-  console.log(`[sim-ui-3h] Veteran account: name=${account.name} id=${account.id} realm=${account.realm} loc=${account.loc} stones=${account.stones}`);
-  console.log(`[sim-ui-3h] Baseline ai_usage maxId=${startAiId}`);
+  console.log(`[${prefix}] START tag=${runTag} mode=${freshAccount ? 'fresh_account' : 'veteran'} remote=${isRemoteHost} durationMin=${durationMin} base=${baseUrl}`);
+  if (!freshAccount) {
+    console.log(`[${prefix}] Veteran account: name=${account.name} id=${account.id} realm=${account.realm} loc=${account.loc} stones=${account.stones}`);
+  }
+  if (!isRemoteHost) console.log(`[${prefix}] Baseline ai_usage maxId=${startAiId}`);
 
   const { proc: chromeProc, userDataDir, wsUrl } = await launchChrome(cdpPort);
   const cdp = await CdpClient.connect(wsUrl);
@@ -341,6 +362,11 @@ async function main() {
   let unavailHintVerified = false;
   let decisionFocusVerified = false;
   let mapA11yVerified = false;
+  let btModalVerified = false;
+  let btShotTaken = false;
+  let freshBindVerified = false;
+  let freshRenameVerified = false;
+  let consecutiveDupLogCount = 0;
   let lastPersonalAiMs = 0;
   let lastAuctionCycleMs = 0;
   let lastShotMs = 0;
@@ -419,6 +445,26 @@ async function main() {
       await sleep(250);
       await clickSel('.modal-x', 200);
     }
+  };
+
+  const fetchRemoteAiStatus = async (): Promise<RemoteAiStatusSnap | null> => {
+    try {
+      return await cdp.eval<RemoteAiStatusSnap | null>(`
+        const tok = localStorage.getItem('xiuxian-auto-mud.token') || '';
+        const r = await fetch('/api/ai/status', { headers: tok ? { 'X-Token': tok } : {} });
+        if (!r.ok) return null;
+        const j = await r.json();
+        const u = j.usageToday || {};
+        return {
+          enabled: !!j.enabled,
+          currentModel: String(j.currentModel || ''),
+          calls: Number(u.calls || 0),
+          fallbackCalls: Number(u.fallbackCalls || 0),
+          inputTokens: Number(u.inputTokens || 0),
+          outputTokens: Number(u.outputTokens || 0)
+        };
+      `);
+    } catch { return null; }
   };
 
   const fetchDynamicMapStatus = async (): Promise<DynamicMapStatusSnap> => {
@@ -614,6 +660,18 @@ async function main() {
       }
 
       const sampleTexts = Array.from(document.querySelectorAll('#narrative .log-entry .body, .scene-desc')).slice(-8).map(e => (e.textContent || '').trim());
+      const recentDomLogs = Array.from(document.querySelectorAll('#narrative .log-entry, #narrative .log-compact')).slice(-10).map(el => ({
+        time: (el.querySelector('.time')?.textContent || '').trim(),
+        txt: ((el.querySelector('.body') || el.querySelector('.txt'))?.textContent || '').replace(/\\s+/g, ' ').trim()
+      }));
+      let dupFound = false;
+      for (let i = 1; i < recentDomLogs.length; i++) {
+        const a = recentDomLogs[i - 1], b = recentDomLogs[i];
+        if (a.txt.length >= 10 && a.txt === b.txt && a.time === b.time && !a.time.startsWith('刻')) {
+          dupFound = true;
+          break;
+        }
+      }
       return {
         ok: issues.length === 0,
         issues,
@@ -632,9 +690,11 @@ async function main() {
         logCount: logEntries.length,
         activeQuestCount: document.querySelectorAll('.quest-active-card').length,
         inDynPlace: !!document.querySelector('.dyn-ink-banner, [data-act="dyn-feature-interact"]'),
+        dupFound,
         sampleTexts
       };
     `);
+    if ((res as unknown as { dupFound?: boolean }).dupFound) consecutiveDupLogCount++;
     for (const t of res.sampleTexts) {
       for (const re of HALLUCINATION_PATTERNS) {
         if (re.test(t) && !hallucinationHits.some(h => h.text === t)) {
@@ -649,11 +709,27 @@ async function main() {
   };
 
   const writeReport = (phase: string) => {
-    const aiDelta = queryAiUsageDelta(startAiId, account.id);
+    const aiDelta: AiUsageSnapshot = isRemoteHost
+      ? {
+          maxId: 0,
+          totalCalls: Math.max(0, (remoteAiLatest?.calls ?? 0) - (remoteAiStart?.calls ?? 0)),
+          remoteCalls: Math.max(0, (remoteAiLatest?.calls ?? 0) - (remoteAiStart?.calls ?? 0)),
+          okCalls: Math.max(0, (remoteAiLatest?.calls ?? 0) - (remoteAiStart?.calls ?? 0)),
+          fallbackCalls: Math.max(0, (remoteAiLatest?.fallbackCalls ?? 0) - (remoteAiStart?.fallbackCalls ?? 0)),
+          inputTokens: Math.max(0, (remoteAiLatest?.inputTokens ?? 0) - (remoteAiStart?.inputTokens ?? 0)),
+          outputTokens: Math.max(0, (remoteAiLatest?.outputTokens ?? 0) - (remoteAiStart?.outputTokens ?? 0)),
+          avgLatencyMs: 0,
+          byKind: {},
+          byModel: remoteAiLatest?.currentModel ? { [remoteAiLatest.currentModel]: Math.max(0, (remoteAiLatest.calls) - (remoteAiStart?.calls ?? 0)) } : {},
+          playerCalls: 0
+        }
+      : queryAiUsageDelta(startAiId, account.id);
     const elapsedSec = Math.round((Date.now() - startTime) / 1000);
     const report = {
       phase,
       runTag,
+      baseUrl,
+      mode: freshAccount ? 'fresh_account' : 'veteran',
       startedAt: new Date(startTime).toISOString(),
       updatedAt: new Date().toISOString(),
       elapsedSec,
@@ -685,6 +761,8 @@ async function main() {
       aiLlm: {
         aiMonitorVerified,
         aiMonitorSnapshot,
+        remoteAiStart,
+        remoteAiLatest,
         delta: aiDelta
       },
       dynamicMap: {
@@ -693,7 +771,11 @@ async function main() {
         dynArtImageVerified,
         unavailHintVerified,
         decisionFocusVerified,
-        mapA11yVerified
+        mapA11yVerified,
+        btModalVerified,
+        freshBindVerified,
+        freshRenameVerified,
+        consecutiveDupLogCount
       },
       featureCounts,
       checkpoints
@@ -703,21 +785,89 @@ async function main() {
   };
 
   try {
-    // 1. 打开页面并注入老账号 token（避免新建游客）
+    // 1. 打开页面：新账号模式清空本地凭证自动建号，老账号模式注入既有 token
     await cdp.send('Page.navigate', { url: BASE_URL });
-    await sleep(1800);
-    await cdp.eval(`localStorage.setItem('xiuxian-auto-mud.token', ${JSON.stringify(account.token)});`);
-    await cdp.send('Page.reload', { ignoreCache: true });
-    await sleep(2500);
-    await waitNotBusy(15000);
+    await sleep(2000);
+    if (freshAccount) {
+      await cdp.eval(`localStorage.clear();`);
+      await cdp.send('Page.reload', { ignoreCache: true });
+      await sleep(3000);
+      await waitNotBusy(15000);
+      const me = await cdp.eval<{ id: string; name: string; loc: string; stones: number }>(`
+        const tok = localStorage.getItem('xiuxian-auto-mud.token') || '';
+        const r = await fetch('/api/me', { headers: tok ? { 'X-Token': tok } : {} });
+        const j = await r.json();
+        const r2 = await fetch('/api/host/status', { headers: tok ? { 'X-Token': tok } : {} });
+        const j2 = await r2.json();
+        const p = (j2 && j2.snapshot && j2.snapshot.player) || {};
+        return { id: String(j.playerId || p.id || ''), name: String(p.name || ''), loc: String(p.loc || ''), stones: Number(p.stones || 0) };
+      `);
+      account = { id: me.id, token: '', name: me.name || '新游客', realm: 0, loc: me.loc, stones: me.stones };
+      console.log(`[${prefix}] Created fresh guest account on ${baseUrl}: name=${account.name} id=${account.id} loc=${account.loc} stones=${account.stones}`);
+    } else {
+      await cdp.eval(`localStorage.setItem('xiuxian-auto-mud.token', ${JSON.stringify(account.token)});`);
+      await cdp.send('Page.reload', { ignoreCache: true });
+      await sleep(2500);
+      await waitNotBusy(15000);
+    }
 
-    // 确认已成功加载老账号 & 拉取动态长图基线状态
+    // 确认已成功加载界面 & 拉取动态长图 + 远端 AI 基线状态
     const initCheck = await checkLayoutAndText(0);
     dynMapStart = await fetchDynamicMapStatus();
     dynMapLatest = dynMapStart;
-    console.log(`[sim-ui-3h] Loaded veteran UI: player=${initCheck.playerName} realm=${initCheck.realmName} loc=${initCheck.locName} stones=${initCheck.stones} topbarH=${initCheck.topbarH} vitalsVis=${initCheck.vitalsVisible} quests=${initCheck.activeQuestCount} dynMap=${JSON.stringify(dynMapStart)}`);
+    remoteAiStart = await fetchRemoteAiStatus();
+    remoteAiLatest = remoteAiStart;
+    console.log(`[${prefix}] Loaded UI: player=${initCheck.playerName} realm=${initCheck.realmName} loc=${initCheck.locName} stones=${initCheck.stones} topbarH=${initCheck.topbarH} vitalsVis=${initCheck.vitalsVisible} fateVis=${initCheck.fateVisible} quests=${initCheck.activeQuestCount} dynMap=${JSON.stringify(dynMapStart)} aiStart=${JSON.stringify(remoteAiStart)}`);
     await cdp.screenshot(path.join(shotsDir, '01-initial-day.png'));
     lastShotMs = Date.now();
+
+    // 1.5 新账号模式：实测「绑定邮箱」与「修改道号」完整账号流
+    if (freshAccount && await clickSel('[data-act="open-account"]', 500)) {
+      bump('modal_account_open');
+      const testEmail = `fresh_ui_${Date.now().toString().slice(-6)}@example.com`;
+      const boundOk = await cdp.eval<boolean>(`
+        const em = document.getElementById('acc-bind-email');
+        const pw = document.getElementById('acc-bind-pwd');
+        const btn = document.querySelector('[data-act="account-bind"]');
+        if (!em || !pw || !btn) return false;
+        em.value = ${JSON.stringify(testEmail)};
+        em.dispatchEvent(new Event('input', { bubbles: true }));
+        pw.value = 'xiuxian2026';
+        pw.dispatchEvent(new Event('input', { bubbles: true }));
+        btn.click();
+        return true;
+      `);
+      if (boundOk) {
+        bump('account_bind_email');
+        await sleep(1200);
+        await waitNotBusy(10000);
+        const topTxt = await cdp.eval<string>(`return document.querySelector('[data-act="open-account"]')?.textContent || '';`);
+        freshBindVerified = topTxt.includes('账号');
+      }
+      await clickSel('[data-act="open-account"]', 450);
+      if (await clickSel('[data-act="account-tab"][data-tab="rename"]', 300)) {
+        const newName = `清风试剑${String(Date.now()).slice(-2)}`;
+        const renOk = await cdp.eval<boolean>(`
+          const inp = document.getElementById('acc-rename-input');
+          const btn = document.querySelector('[data-act="account-rename"]');
+          if (!inp || !btn) return false;
+          inp.value = ${JSON.stringify(newName)};
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+          btn.click();
+          return true;
+        `);
+        if (renOk) {
+          bump('account_rename');
+          await sleep(1000);
+          await waitNotBusy(10000);
+          const roleName = await cdp.eval<string>(`return (document.querySelector('.role-name')?.textContent || '').trim();`);
+          freshRenameVerified = roleName === newName;
+          if (freshRenameVerified) account.name = newName;
+        }
+      }
+      await closeAnyModal();
+      console.log(`[${prefix}] Fresh account bind=${freshBindVerified} rename=${freshRenameVerified} (${account.name})`);
+    }
 
     // 2. 启动必测：验证设置弹窗 -> AI 运行监控确认大模型已开启 + 详略/字号/主题
     if (await clickSel('[data-act="open-settings"]', 500)) {
@@ -770,7 +920,7 @@ async function main() {
       await resolveBlockingCards();
 
       const now = Date.now();
-      const canTriggerPersonalAi = (now - lastPersonalAiMs) >= (durationMin <= 5 ? 18_000 : 120_000);
+      const canTriggerPersonalAi = (now - lastPersonalAiMs) >= (durationMin <= 5 ? 18_000 : (freshAccount ? 45_000 : 120_000));
       const slot = totalCycles % 12;
 
       try {
@@ -778,7 +928,14 @@ async function main() {
           // A. 顶栏策略 + 单步 + 冲关准备面板 + 左侧行囊/演命/性情折叠
           if (await clickSel('[data-act="breakthrough"]:not(:disabled)', 500)) {
             bump('left_breakthrough');
-            // 在冲关准备弹窗里自动尝试研读未读法门或推进经历或发起冲关，然后关闭弹窗
+            const hasBtModal = await cdp.eval<boolean>(`return !!document.querySelector('.bt-modal');`);
+            if (hasBtModal) {
+              btModalVerified = true;
+              if (!btShotTaken) {
+                await cdp.screenshot(path.join(shotsDir, `shot-bt-modal-c${totalCycles}.png`));
+                btShotTaken = true;
+              }
+            }
             if (await clickSel('[data-act="bt-read"]:not(:disabled)', 500)) {
               bump('bt_modal_read');
               await waitNotBusy(10000);
@@ -888,6 +1045,12 @@ async function main() {
               }
               if (await clickSel('[data-act="npc-subtab"][data-tab="shop"]:not(:disabled)', 400)) {
                 bump('npc_shop_tab');
+                if (totalCycles % 24 === 2) {
+                  if (await clickSel('[data-act="npc-shop-buy"]:not(:disabled)', 550)) {
+                    bump('npc_shop_buy');
+                    await waitNotBusy(10000);
+                  }
+                }
               }
             }
             // 无障碍伪禁用提示按钮验证（点击 is-unavail 弹出可读原因 Toast）
@@ -1275,7 +1438,10 @@ async function main() {
       // 每 15 分钟写一次滚动检查点（短测每 1 分钟）
       const cpIntervalMs = durationMin <= 5 ? 60_000 : 15 * 60 * 1000;
       if (Date.now() - lastCheckpointMs >= cpIntervalMs) {
-        const aiNow = queryAiUsageDelta(startAiId, account.id);
+        remoteAiLatest = await fetchRemoteAiStatus();
+        const aiCallsNow = isRemoteHost
+          ? Math.max(0, (remoteAiLatest?.calls ?? 0) - (remoteAiStart?.calls ?? 0))
+          : queryAiUsageDelta(startAiId, account.id).remoteCalls;
         dynMapLatest = await fetchDynamicMapStatus();
         checkpoints.push({
           at: new Date().toISOString(),
@@ -1294,10 +1460,8 @@ async function main() {
           consoleErrors: consoleErrors.length,
           pageErrors: pageErrors.length,
           layoutFailures: layoutFailures.length,
-          aiRemoteCalls: aiNow.remoteCalls,
-          aiOkCalls: aiNow.okCalls,
-          aiPlayerCalls: aiNow.playerCalls,
-          aiAvgLatMs: aiNow.avgLatencyMs
+          dupLogs: consecutiveDupLogCount,
+          aiRemoteCalls: aiCallsNow
         });
         writeReport('running');
         lastCheckpointMs = Date.now();
@@ -1306,12 +1470,15 @@ async function main() {
       // 每 5 分钟输出一次简洁进度日志（短测每 30 秒）
       const logIntervalMs = durationMin <= 5 ? 30_000 : 5 * 60 * 1000;
       if (Date.now() - lastLogPrintMs >= logIntervalMs) {
-        const aiNow = queryAiUsageDelta(startAiId, account.id);
+        remoteAiLatest = await fetchRemoteAiStatus();
+        const aiCallsNow = isRemoteHost
+          ? Math.max(0, (remoteAiLatest?.calls ?? 0) - (remoteAiStart?.calls ?? 0))
+          : queryAiUsageDelta(startAiId, account.id).remoteCalls;
         const mins = ((Date.now() - startTime) / 60000).toFixed(1);
         console.log(
-          `[sim-ui-3h] t=${mins}m/${durationMin}m cycle=${totalCycles} loc=${chk.locName} realm=${chk.realmName} stones=${chk.stones} ` +
+          `[${prefix}] t=${mins}m/${durationMin}m cycle=${totalCycles} loc=${chk.locName} realm=${chk.realmName} stones=${chk.stones} ` +
           `http=${totalHttpRequests}(5xx=${http5xx.length},4xx=${httpErrors.length}) jsErr=${consoleErrors.length + pageErrors.length} ` +
-          `layoutFail=${layoutFailures.length} aiRemote=${aiNow.remoteCalls}(ok=${aiNow.okCalls},avg=${aiNow.avgLatencyMs}ms)`
+          `layoutFail=${layoutFailures.length} dupLog=${consecutiveDupLogCount} aiDeltaCalls=${aiCallsNow}`
         );
         lastLogPrintMs = Date.now();
       }
@@ -1328,11 +1495,12 @@ async function main() {
     await clickSel('[data-act="right-tab"][data-tab="life"]', 350);
     await checkLayoutAndText(totalCycles + 1);
     dynMapLatest = await fetchDynamicMapStatus();
+    remoteAiLatest = await fetchRemoteAiStatus();
     await cdp.screenshot(path.join(shotsDir, '99-final-day.png'));
 
     const finalReport = writeReport('completed');
-    console.log(`[sim-ui-3h] COMPLETED! Report saved to: ${reportPath}`);
-    console.log(`[sim-ui-3h] SUMMARY: cycles=${totalCycles} http=${totalHttpRequests} 5xx=${http5xx.length} 4xx=${httpErrors.length} consoleErr=${consoleErrors.length} pageErr=${pageErrors.length} layoutFail=${layoutFailures.length} hallucination=${hallucinationHits.length} aiRemote=${finalReport.aiLlm.delta.remoteCalls} aiOk=${finalReport.aiLlm.delta.okCalls} aiModels=${JSON.stringify(finalReport.aiLlm.delta.byModel)}`);
+    console.log(`[${prefix}] COMPLETED! Report saved to: ${reportPath}`);
+    console.log(`[${prefix}] SUMMARY: cycles=${totalCycles} http=${totalHttpRequests} 5xx=${http5xx.length} 4xx=${httpErrors.length} consoleErr=${consoleErrors.length} pageErr=${pageErrors.length} layoutFail=${layoutFailures.length} dupLog=${consecutiveDupLogCount} hallucination=${hallucinationHits.length} aiDeltaCalls=${finalReport.aiLlm.delta.remoteCalls}`);
   } finally {
     cdp.close();
     try { chromeProc.kill(); } catch { /* ignore */ }

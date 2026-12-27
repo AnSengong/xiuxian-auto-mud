@@ -13,18 +13,77 @@ export function renderBreakthroughModalHtml(): string {
   const hasBt = Object.keys(bt).length > 0;
 
   if (!hasBt) {
+    const artsList = arr(player.arts).map(x => str(x)).filter(Boolean);
+    const items = arr(player.items).map(rec);
+    const hasYinqiPill = items.some(it => str(it.name) === '引气丹' && num(it.n, 0) > 0);
+    const mapNodes = arr(snap.map).map(rec);
+    const mapById = new Map<string, Record<string, unknown>>();
+    for (const m of mapNodes) {
+      const mid = str(m.id);
+      if (mid) mapById.set(mid, m);
+    }
+    const quickList = arr(snap.quick).map(rec);
+    const learnIdx = quickList.findIndex(q => str(rec(q.action).type) === 'learn' || str(q.label).includes('参悟'));
+    const canGoLoc = (locId: string) => {
+      const m = mapById.get(locId);
+      return !!m && !bool(m.here) && (bool(m.near) || num(m.hops, 0) > 0);
+    };
+    const isHereLoc = (locId: string) => bool(mapById.get(locId)?.here);
+
+    const newbieStepsHtml = realm < 1 ? `
+      <div class="bt-summary-grid">
+        <div class="stat-box"><b>修为</b><span class="${cultCur >= cultNeed && cultNeed > 0 ? 'ok' : ''}">${cultCur}/${cultNeed}</span></div>
+        <div class="stat-box"><b>引气功法</b><span class="${artsList.length ? 'ok' : 'warn'}">${artsList.length ? '已习得' : '未习得'}</span></div>
+        <div class="stat-box"><b>引气丹</b><span class="${hasYinqiPill ? 'ok' : 'muted'}">${hasYinqiPill ? '行囊已有' : '待寻觅'}</span></div>
+        <div class="stat-box"><b>目标境界</b><span>炼气一层</span></div>
+      </div>
+      <div class="section-title">凡人入道指引（三步踏入仙途）</div>
+      <div class="bt-list">
+        <div class="bt-row">
+          <div>
+            <strong>1. 寻得引气功法（如《引气诀》）</strong>
+            <div class="small muted">${artsList.length
+              ? `已习得功法：${esc(artsList.join('、'))}。`
+              : learnIdx >= 0
+                ? '口诀已得授！直接参悟即可记为功法。'
+                : '可往「悦来酒肆」向掌柜/青衣剑客打听旧事，或往「山间破庙」探索偶遇授业高人。'}</div>
+          </div>
+          ${artsList.length
+            ? '<span class="chip good">已完成</span>'
+            : learnIdx >= 0
+              ? `<button class="btn tiny primary" data-act="quick" data-index="${learnIdx}" ${state.busy ? 'disabled' : ''}>立即参悟</button>`
+              : `<span class="bag-acts">
+                  ${canGoLoc('jiushi') ? `<button class="btn tiny good" data-act="bt-goto" data-loc="jiushi" ${state.busy ? 'disabled' : ''}>去酒肆</button>` : isHereLoc('jiushi') ? '<span class="chip fact">已在酒肆</span>' : ''}
+                  ${canGoLoc('pomeao') ? `<button class="btn tiny good" data-act="bt-goto" data-loc="pomeao" ${state.busy ? 'disabled' : ''}>去破庙</button>` : isHereLoc('pomeao') ? '<span class="chip fact">已在破庙</span>' : ''}
+                </span>`}
+        </div>
+        <div class="bt-row">
+          <div>
+            <strong>2. 蓄满凡人修为（${cultCur} / ${cultNeed}）</strong>
+            <div class="small muted">${cultCur >= cultNeed && cultNeed > 0 ? '修为已满，火候已足。' : '习得功法后于静处修炼，或游历机缘积累修为。'}</div>
+          </div>
+          <span class="chip ${cultCur >= cultNeed && cultNeed > 0 ? 'good' : ''}">${cultCur >= cultNeed && cultNeed > 0 ? '已蓄满' : '积累中'}</span>
+        </div>
+        <div class="bt-row">
+          <div>
+            <strong>3. 服用「引气丹」正式入道</strong>
+            <div class="small muted">${hasYinqiPill ? '行囊已有引气丹，满足前两步后可直接服用破境。' : '可通过药铺、坊市或镇周奇遇获取引气丹。'}</div>
+          </div>
+          ${hasYinqiPill && artsList.length && cultCur >= cultNeed
+            ? `<button class="btn tiny primary" data-act="item-use" data-name="引气丹" ${state.busy ? 'disabled' : ''}>服丹入道</button>`
+            : `<span class="chip ${hasYinqiPill ? 'good' : ''}">${hasYinqiPill ? '已备丹' : '待备丹'}</span>`}
+        </div>
+      </div>`
+      : `<div class="bio-fact">当前境界暂未开放炼气冲关准备面板，请依宗门与后续篇章指引修行。</div>
+         <div class="kv"><span class="k">当前修为</span><span>${cultCur} / ${cultNeed}</span></div>`;
+
     return `<div class="modal-mask" data-mask="breakthrough">
       <div class="modal bt-modal">
         <div class="modal-head">
-          <h2>破境准备 · ${esc(realmName)}</h2>
+          <h2>${realm < 1 ? '入道指引 · 凡人破境' : `破境准备 · ${esc(realmName)}`}</h2>
           <button class="modal-x" data-act="close-breakthrough" aria-label="关闭">×</button>
         </div>
-        <div class="bio-fact">
-          ${realm < 1
-            ? '凡人入道须先习得一部引气功法、蓄满修为，并在行囊中服用「引气丹」方可踏入炼气一层。'
-            : '当前境界暂未开放炼气冲关准备面板，请依宗门与后续篇章指引修行。'}
-        </div>
-        <div class="kv"><span class="k">当前修为</span><span>${cultCur} / ${cultNeed}</span></div>
+        ${newbieStepsHtml}
         <div class="foot">
           <button class="btn primary" data-act="close-breakthrough">知道了</button>
         </div>

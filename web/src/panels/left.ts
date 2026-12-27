@@ -264,7 +264,8 @@ export function renderLeftHtml(): string {
       ${artsList.length
         ? `<span>修为圆满${str(btView.nextName) ? `（冲刺${esc(str(btView.nextName))}）` : ''}</span>
            <button class="btn tiny primary" data-act="breakthrough" ${state.busy ? 'disabled' : ''}>${hasBtView ? '冲关准备' : '破境'}</button>`
-        : `<span>修为已满：需先习得引气功法方可破境</span>`}
+        : `<span>修为已满：尚缺引气功法</span>
+           <button class="btn tiny good" data-act="breakthrough" title="查看凡人入道寻功法与破境指引">入道指引</button>`}
     </div>` : ''}
 
     <div class="grid4 combat-grid4">
