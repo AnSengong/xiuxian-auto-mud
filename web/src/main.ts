@@ -1658,10 +1658,12 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
   'item-use': (el) => {
     const name = el.dataset.name ?? '';
     if (!name) return;
+    const fromBt = state.breakthroughOpen;
     void withBusy(async () => {
       const r = await api.action({ type: 'use', name });
       appendOutcomeEvents(rec(r.data));
       if (!r.ok) showToast('未能使用：' + (r.error ?? ''), true);
+      else if (fromBt && name === '引气丹') state.breakthroughOpen = false;
     });
   },
   'item-equip': (el) => {

@@ -22,11 +22,13 @@ export function renderBreakthroughModalHtml(): string {
       const mid = str(m.id);
       if (mid) mapById.set(mid, m);
     }
+    const journey = rec(snap.journey);
+    const inJourney = str(journey.to).length > 0;
     const quickList = arr(snap.quick).map(rec);
     const learnIdx = quickList.findIndex(q => str(rec(q.action).type) === 'learn' || str(q.label).includes('参悟'));
     const canGoLoc = (locId: string) => {
       const m = mapById.get(locId);
-      return !!m && !bool(m.here) && (bool(m.near) || num(m.hops, 0) > 0);
+      return !!m && !bool(m.here) && !inJourney && (bool(m.near) || num(m.route, 0) > 0);
     };
     const isHereLoc = (locId: string) => bool(mapById.get(locId)?.here);
 
