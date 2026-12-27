@@ -364,9 +364,11 @@ async function main() {
   let mapA11yVerified = false;
   let btModalVerified = false;
   let btShotTaken = false;
+  let introGuideVerified = false;
   let freshBindVerified = false;
   let freshRenameVerified = false;
   let consecutiveDupLogCount = 0;
+  let truncatedEchoCount = 0;
   let lastPersonalAiMs = 0;
   let lastAuctionCycleMs = 0;
   let lastShotMs = 0;
@@ -665,11 +667,18 @@ async function main() {
         txt: ((el.querySelector('.body') || el.querySelector('.txt'))?.textContent || '').replace(/\\s+/g, ' ').trim()
       }));
       let dupFound = false;
+      let truncEchoFound = false;
       for (let i = 1; i < recentDomLogs.length; i++) {
         const a = recentDomLogs[i - 1], b = recentDomLogs[i];
         if (a.txt.length >= 10 && a.txt === b.txt && a.time === b.time && !a.time.startsWith('刻')) {
           dupFound = true;
-          break;
+        }
+        if (/[…]$|\.{3}$/.test(b.txt) && !b.time.startsWith('刻')) {
+          const core = b.txt.replace(/(?:…|\.{3})+$/, '').trim();
+          if (core.length >= 14) {
+            const joined = recentDomLogs.slice(Math.max(0, i - 4), i).filter(x => x.time === b.time).map(x => x.txt).join(' ');
+            if (joined.startsWith(core)) truncEchoFound = true;
+          }
         }
       }
       return {
@@ -691,10 +700,12 @@ async function main() {
         activeQuestCount: document.querySelectorAll('.quest-active-card').length,
         inDynPlace: !!document.querySelector('.dyn-ink-banner, [data-act="dyn-feature-interact"]'),
         dupFound,
+        truncEchoFound,
         sampleTexts
       };
     `);
     if ((res as unknown as { dupFound?: boolean }).dupFound) consecutiveDupLogCount++;
+    if ((res as unknown as { truncEchoFound?: boolean }).truncEchoFound) truncatedEchoCount++;
     for (const t of res.sampleTexts) {
       for (const re of HALLUCINATION_PATTERNS) {
         if (re.test(t) && !hallucinationHits.some(h => h.text === t)) {
@@ -773,9 +784,11 @@ async function main() {
         decisionFocusVerified,
         mapA11yVerified,
         btModalVerified,
+        introGuideVerified,
         freshBindVerified,
         freshRenameVerified,
-        consecutiveDupLogCount
+        consecutiveDupLogCount,
+        truncatedEchoCount
       },
       featureCounts,
       checkpoints
@@ -928,15 +941,36 @@ async function main() {
           // A. 顶栏策略 + 单步 + 冲关准备面板 + 左侧行囊/演命/性情折叠
           if (await clickSel('[data-act="breakthrough"]:not(:disabled)', 500)) {
             bump('left_breakthrough');
-            const hasBtModal = await cdp.eval<boolean>(`return !!document.querySelector('.bt-modal');`);
-            if (hasBtModal) {
+            const btInfo = await cdp.eval<{ opened: boolean; title: string; gotoCount: number }>(`
+              const m = document.querySelector('.bt-modal');
+              if (!m) return { opened: false, title: '', gotoCount: 0 };
+              return {
+                opened: true,
+                title: (m.querySelector('h2')?.textContent || '').trim(),
+                gotoCount: m.querySelectorAll('[data-act="bt-goto"], [data-act="quick"], [data-act="item-use"]').length
+              };
+            `);
+            if (btInfo.opened) {
               btModalVerified = true;
+              if (btInfo.title.includes('入道指引') && btInfo.gotoCount > 0) {
+                introGuideVerified = true;
+                bump('bt_intro_guide_open');
+              }
               if (!btShotTaken) {
                 await cdp.screenshot(path.join(shotsDir, `shot-bt-modal-c${totalCycles}.png`));
                 btShotTaken = true;
               }
             }
-            if (await clickSel('[data-act="bt-read"]:not(:disabled)', 500)) {
+            if (await clickSel('.bt-modal [data-act="quick"]:not(:disabled)', 500)) {
+              bump('bt_intro_learn');
+              await waitNotBusy(10000);
+            } else if (await clickSel('.bt-modal [data-act="item-use"]:not(:disabled)', 550)) {
+              bump('bt_intro_pill');
+              await waitNotBusy(12000);
+            } else if (await clickSel('.bt-modal [data-act="bt-goto"]:not(:disabled)', 550)) {
+              bump('bt_intro_goto');
+              await waitNotBusy(12000);
+            } else if (await clickSel('[data-act="bt-read"]:not(:disabled)', 500)) {
               bump('bt_modal_read');
               await waitNotBusy(10000);
             } else if (await clickSel('[data-act="bt-exp"]:not(:disabled)', 500)) {
