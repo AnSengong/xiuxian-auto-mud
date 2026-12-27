@@ -103,6 +103,13 @@ import { LIVING_WORLD_PUBLIC_CREATIONS_ENABLED, LIVING_WORLD_CREATIONS_ENABLED }
 import { NPC_SOCIAL_EXCHANGE_ENABLED } from '../shared/config.ts';
 import { tickSocialExchange } from '../domain/living-world/social-exchange.ts';
 import { prepareSocialMovementIntent,socialMovementOutcome,prepareMentorLifeIntents,mentorSchedulePermit } from './living-world-runner.ts';
+import {
+  dynamicFeatureViewForPlayer,
+  dynamicMapNodeMetaForSnapshot,
+  loadDynamicMapIntoRuntime,
+  unloadDynamicMapFromRuntime,
+  type DynamicFeatureSnapshotView
+} from './dynamic-map-service.ts';
 import { socialExchangeSources } from './social-exchange-sources.ts';
 import { recordSocialExchangeWitnesses } from './social-exchange-witnesses.ts';
 import { creationContextFor, authorizedCreationLocations } from './private-creations.ts';
@@ -1759,6 +1766,7 @@ export function bootstrap(): { offlineReset: number; worldResumed: boolean; ai: 
   livingWorld = createLivingWorldRunner(() => WORLD, INTENT_QUEUE, livingWorldConfiguration);
   const loaded = loadWorld();
   WORLD = applySpawnSwitch(loaded ?? newWorld(freshWorldSeed()));
+  loadDynamicMapIntoRuntime();
   registerPgxWorld(WORLD);
   syncPartyState();
   // Duty initialization, its real source events and derived Knowledge commit together.
@@ -1965,6 +1973,7 @@ export function resetWorld(): void {
   });
   sideQuestOn = cognitionOn && AI_SIDEQUEST;
   // NPC-SIM-P3-B RESET BEGIN
+  unloadDynamicMapFromRuntime(true);
   const batch = commitAtomically(snapshotWorld(), () => {
     clearSimulationForWorldReset();
     WORLD = applySpawnSwitch(newWorld(freshWorldSeed()));
@@ -2466,7 +2475,7 @@ export interface Snapshot {
   taskConfirmations: Array<import('../shared/task-confirmation.ts').TaskConfirmationView>;
   player: Record<string, unknown>;
   world: { day: number; hour: number; tick: number; clock: string };
-  here: { loc: string; name: string; tag: string; desc: string; exits: Record<string, string>; danger: DangerView };
+  here: { loc: string; name: string; tag: string; desc: string; exits: Record<string, string>; danger: DangerView; dynamicFeature?: DynamicFeatureSnapshotView };
   /**
    * 此地的人。`impression` 是**「他对我的印象」**（T-028）：
    * 展示视图由服务端拼好（铁律 6），且只给档位与最近几条由来、**不给分数**。
@@ -2508,7 +2517,7 @@ export interface Snapshot {
    * `route`（★ T-163）：去过的、**不相邻**的地点，沿去过的路要走几段（1 段的就是「可去之处」，不给）。
    * 前端据此显示「赶路前往（N 段）」；没有 `route` ⇒ 不能一口气赶过去。
    */
-  map: Array<{ id: string; name: string; tag: string; here: boolean; near: boolean; visited: boolean; links?: Array<{ dir: string; to: string }>; route?: number; carriage?: { ok: boolean; reason?: string; cost: number; seconds: number; stamina: number } }>;
+  map: Array<{ id: string; name: string; tag: string; here: boolean; near: boolean; visited: boolean; dynamic?: true; branchTitle?: string; discoverer?: string; originTitle?: string; links?: Array<{ dir: string; to: string }>; route?: number; carriage?: { ok: boolean; reason?: string; cost: number; seconds: number; stamina: number } }>;
   /**
    * 此地**可战之物**（T-018：野 / 山才有）。
    *
@@ -2891,6 +2900,7 @@ function buildSnapshotProjection(p: Player,worldIncidents:ReturnType<typeof worl
       here: id === p.loc,
       near: nearSet.has(id),
       visited: (p.visited?.[id] ?? 0) > 0,
+      ...dynamicMapNodeMetaForSnapshot(id),
       ...(links.length ? { links } : {}),
       ...routeField(p, id, nearSet)                        /* ★ T-163 */
     };
@@ -2924,7 +2934,12 @@ function buildSnapshotProjection(p: Player,worldIncidents:ReturnType<typeof worl
       /* 时间文案只在 store.timeLabel 里实现一份，别处一律复用 */
       clock: timeLabel(WORLD)
     },
-    here: { loc: p.loc, name: loc.name, tag: loc.tag, desc: [loc.desc, chapter2CastCapacityNote(WORLD, p), ...lifeTracesFor(WORLD,p.loc,p)].filter(Boolean).join(' '), exits, danger: dangerViewOf(p, p.loc) },
+    here: {
+      loc: p.loc, name: loc.name, tag: loc.tag,
+      desc: [loc.desc, chapter2CastCapacityNote(WORLD, p), ...lifeTracesFor(WORLD,p.loc,p)].filter(Boolean).join(' '),
+      exits, danger: dangerViewOf(p, p.loc),
+      ...(dynamicFeatureViewForPlayer(p, p.loc) ? { dynamicFeature: dynamicFeatureViewForPlayer(p, p.loc) } : {})
+    },
     npcs,
     doors,                                                              /* ★ T-197 */
     players,

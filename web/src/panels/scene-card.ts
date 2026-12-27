@@ -1,4 +1,4 @@
-import { state, rec, arr, str, num, bool, esc } from '../state.ts';
+import { state, rec, arr, str, num, bool, esc, hasBlockingDecision } from '../state.ts';
 import { locNameOf } from '../i18n.ts';
 import { renderActivePartyBattleHtml } from './party.ts';
 import { renderSecretRealmHtml } from './secret-realm.ts';
@@ -23,14 +23,15 @@ export function renderSceneCardHtml(): string {
   const gazette = rec(host.townGazette);
   const hasGazette = str(gazette.title).length > 0;
   const gazetteRumors = arr(gazette.rumors).map(x => str(x)).filter(Boolean);
-  const folded = state.gazetteCollapsed;
+  const blockingDecision = hasBlockingDecision();
+  const folded = state.gazetteCollapsed || blockingDecision;
   const gazetteHtml = hasGazette
-    ? `<div class="scene-life-strip" style="flex-direction:column;align-items:flex-start;gap:3px;margin-top:6px">
-        <div style="display:flex;justify-content:space-between;width:100%;align-items:center;gap:6px">
+    ? `<div class="scene-life-strip scene-gazette-strip ${folded ? 'is-folded' : ''}">
+        <div class="scene-strip-head">
           <span><span class="chip fact">近日风貌 · ${esc(str(gazette.seedLabel))}</span> <strong>${esc(str(gazette.title))}</strong> <span class="small muted">${esc(str(gazette.modsSummary))}</span></span>
           <span class="bag-acts">
-            ${str(gazette.source) !== 'ai' ? `<button class="btn tiny ghost" data-act="gazette-refresh" title="采集本周期小镇风物志（全服共享）" ${state.busy ? 'disabled' : ''}>采风</button>` : ''}
-            <button class="btn tiny ghost" data-act="toggle-gazette" title="${folded ? '展开风貌与流言详情' : '折叠为单行，给游历纪实留更多空间'}">${folded ? '展开' : '收起'}</button>
+            ${str(gazette.source) !== 'ai' && !blockingDecision ? `<button class="btn tiny ghost" data-act="gazette-refresh" title="采集本周期小镇风物志（全服共享）" ${state.busy ? 'disabled' : ''}>采风</button>` : ''}
+            ${!blockingDecision ? `<button class="btn tiny ghost" data-act="toggle-gazette" aria-expanded="${!folded}" title="${folded ? '展开风貌与流言详情' : '折叠为单行，给游历纪实留更多空间'}">${folded ? '展开' : '收起'}</button>` : ''}
           </span>
         </div>
         ${!folded ? `<div class="small muted">${esc(str(gazette.sketch))}</div>
@@ -42,12 +43,12 @@ export function renderSceneCardHtml(): string {
   const hasAffair = str(sectAffair.title).length > 0;
   const affairRumors = arr(sectAffair.rumors).map(x => str(x)).filter(Boolean);
   const sectAffairHtml = hasAffair
-    ? `<div class="scene-life-strip" style="flex-direction:column;align-items:flex-start;gap:3px;margin-top:6px">
-        <div style="display:flex;justify-content:space-between;width:100%;align-items:center;gap:6px">
+    ? `<div class="scene-life-strip scene-gazette-strip ${folded ? 'is-folded' : ''}">
+        <div class="scene-strip-head">
           <span><span class="chip fact">宗门风波 · ${esc(str(sectAffair.affairLabel))}</span> <strong>${esc(str(sectAffair.title))}</strong> <span class="small muted">${esc(str(sectAffair.modsSummary))}</span></span>
           <span class="bag-acts">
-            ${str(sectAffair.source) !== 'ai' ? `<button class="btn tiny ghost" data-act="sect-affair-refresh" title="向门中打听本周期风波详情" ${state.busy ? 'disabled' : ''}>问讯</button>` : ''}
-            <button class="btn tiny ghost" data-act="toggle-gazette" title="${folded ? '展开风波详情' : '折叠为单行'}">${folded ? '展开' : '收起'}</button>
+            ${str(sectAffair.source) !== 'ai' && !blockingDecision ? `<button class="btn tiny ghost" data-act="sect-affair-refresh" title="向门中打听本周期风波详情" ${state.busy ? 'disabled' : ''}>问讯</button>` : ''}
+            ${!blockingDecision ? `<button class="btn tiny ghost" data-act="toggle-gazette" aria-expanded="${!folded}" title="${folded ? '展开风波详情' : '折叠为单行'}">${folded ? '展开' : '收起'}</button>` : ''}
           </span>
         </div>
         ${!folded ? `<div class="small muted">${esc(str(sectAffair.notice))}</div>
@@ -172,9 +173,29 @@ export function renderSceneCardHtml(): string {
     `<button class="scene-chip scarce" data-act="scarce-bid" data-id="${esc(str(it.resourceId))}">机缘 · ${esc(str(it.title))}</button>`
   ).join('');
 
+  const dynFeat = rec(here.dynamicFeature);
+  const hasDynFeat = str(dynFeat.name).length > 0;
+  const dynFeatClaimed = bool(dynFeat.claimed);
+  const dynFeatHtml = hasDynFeat
+    ? `<div class="scene-life-strip" style="flex-direction:column;align-items:flex-start;gap:4px;margin-top:6px">
+        <div style="display:flex;justify-content:space-between;width:100%;align-items:center;gap:6px;flex-wrap:wrap">
+          <span>
+            <span class="chip good">新辟秘地 · ${esc(str(dynFeat.kindLabel, '奇物'))}</span>
+            <strong>${esc(str(dynFeat.name))}</strong>
+            <span class="small muted">首辟：${esc(str(dynFeat.discovererName, '无名道友'))}${str(dynFeat.worldFirstBy) ? ` · 首启：${esc(str(dynFeat.worldFirstBy))}` : ''}</span>
+          </span>
+          <button class="btn tiny ${dynFeatClaimed ? 'ghost' : 'primary'}" data-act="dyn-feature-interact" ${state.busy ? 'disabled' : ''}>
+            ${dynFeatClaimed ? '已探明' : esc(str(dynFeat.actionLabel, '上前查探'))}
+          </button>
+        </div>
+        <div class="small muted">${esc(str(dynFeat.desc))}</div>
+        ${str(dynFeat.lore) ? `<div class="small muted">旧闻：${esc(str(dynFeat.lore))}</div>` : ''}
+      </div>`
+    : '';
+
   const hasPresence = !!(npcChips || doorChips || peerChips || foeChips || scarceChips);
 
-  return `<section class="scene-card">
+  return `<section class="scene-card ${blockingDecision ? 'is-compact-decision' : ''}">
     <div class="scene-inner">
       <div class="scene-head">
         <div class="scene-title">
@@ -186,19 +207,20 @@ export function renderSceneCardHtml(): string {
       ${desc ? `<p class="scene-desc">${esc(desc)}</p>` : ''}
       ${gazetteHtml}
       ${sectAffairHtml}
-      ${localSectHtml}
-      ${localClanHtml}
+      ${!blockingDecision ? localSectHtml : ''}
+      ${!blockingDecision ? localClanHtml : ''}
+      ${!blockingDecision ? dynFeatHtml : ''}
       ${renderSecretRealmHtml()}
       ${renderActivePartyBattleHtml()}
       ${hasPresence ? `<div class="scene-presence">
-        ${npcChips ? `<div class="presence-group"><span class="muted small">在场人物：</span>${npcChips}</div>` : ''}
+        ${npcChips ? `<div class="presence-group ${npcs.length > 5 ? 'is-crowded' : ''}"><span class="muted small">在场人物：</span>${npcChips}</div>` : ''}
         ${doorChips ? `<div class="presence-group"><span class="muted small">歇息：</span>${doorChips}</div>` : ''}
         ${peerChips ? `<div class="presence-group"><span class="muted small">同道：</span>${peerChips}</div>` : ''}
         ${foeChips ? `<div class="presence-group"><span class="muted small">异动：</span>${foeChips}</div>` : ''}
         ${scarceChips ? `<div class="presence-group"><span class="muted small">争锋：</span>${scarceChips}</div>` : ''}
       </div>` : ''}
-      ${renderNpcActionCardHtml()}
-      ${liveLines.length ? `<div class="scene-life-strip">${liveLines.join('')}</div>` : ''}
+      ${!blockingDecision ? renderNpcActionCardHtml() : ''}
+      ${!blockingDecision && liveLines.length ? `<div class="scene-life-strip">${liveLines.join('')}</div>` : ''}
     </div>
   </section>`;
 }

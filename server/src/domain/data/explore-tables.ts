@@ -1,5 +1,6 @@
 import { DEITY_EXPLORE, DEITY_CLUES } from './deity-region.ts';
 import { NASCENT_EXPLORE, NASCENT_CLUES } from './nascent-region.ts';
+import { dynamicEcologyAnchorOf } from '../dynamic-map-registry.ts';
 /**
  * 探索表 —— 各地点「能翻出什么」。
  *
@@ -478,5 +479,7 @@ export const LOCATION_CLUES: Record<string, string[]> = {
 
 /** 该地点是否有可探索的产出（null = 没有，explore 会被拒） */
 export function tableOf(loc: string): ExploreEntry[] | null {
-  return EXPLORE_TABLES[loc] ?? null;
+  if (Object.hasOwn(EXPLORE_TABLES, loc)) return EXPLORE_TABLES[loc] ?? null;
+  const eco = dynamicEcologyAnchorOf(loc);
+  return eco ? (EXPLORE_TABLES[eco] ?? null) : null;
 }

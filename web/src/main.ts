@@ -2,7 +2,7 @@ import './style.css';
 import { api, getToken, setToken, clearToken } from './api/client.ts';
 import {
   state, rec, arr, str, num, bool, esc,
-  pushLog, resetLogs, isAnyModalOpen,
+  pushLog, resetLogs, isAnyModalOpen, hasBlockingDecision,
   type AccountTab, type AuctionSubTab, type BondsFilter, type CampaignSide,
   type FontScale, type LogFilter, type Rec, type RightTab, type SettingsTab, type ThemeMode
 } from './state.ts';
@@ -213,6 +213,7 @@ function renderAll(forceDock = false): void {
   const nav = document.getElementById('narrative');
   const jumpBtn = document.getElementById('jump-bottom');
   const shouldKeepBottom = nav ? (narrativePinned || isNarrativeNearBottom(nav)) : true;
+  if (!hasBlockingDecision()) state.dockSecondaryOpen = false;
 
   patchSlot('slot-topbar', renderTopbarHtml());
   patchSlot('slot-left', renderLeftHtml(), true);
@@ -593,6 +594,23 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
   'close-map': () => {
     state.mapOpen = false;
     renderModals();
+  },
+  'map-center': () => {
+    centerSvgMapOnHere();
+  },
+  'map-tag': (el) => {
+    state.mapTagFilter = el.dataset.tag || 'all';
+    renderModals();
+  },
+  'unavail-hint': (el) => {
+    showToast(el.dataset.reason || '当前暂不可执行此操作');
+  },
+  'toggle-trait': (el) => {
+    const id = el.dataset.id ?? '';
+    if (!id) return;
+    if (state.expandedTraits.has(id)) state.expandedTraits.delete(id);
+    else state.expandedTraits.add(id);
+    patchSlot('slot-left', renderLeftHtml(), true);
   },
   'open-hotkeys': () => {
     state.hotkeysOpen = !state.hotkeysOpen;
@@ -980,6 +998,20 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
       showToast(msg, !r.ok || !d.discovered);
     }, '神识察微中…');
   },
+  'dyn-feature-interact': () => {
+    void withBusy(async () => {
+      const r = await api.dynamicFeatureInteract();
+      const d = rec(r.data);
+      const msg = str(d.message) || (r.ok ? '已查探秘地奇物。' : '暂不可查探：' + (str(d.error) || r.error || 'unknown'));
+      if (r.ok) {
+        pushLog({ key: `dyn-feat:${Date.now()}`, kind: 'encounter', tag: '秘地奇物', text: msg });
+        if (bool(d.isWorldFirst)) {
+          showCeremony('全服首启秘地奇物', str(d.rewardSummary) || msg);
+        }
+      }
+      showToast(msg, !r.ok);
+    }, '查探秘地奇物中…');
+  },
   'clan-forge': (el) => {
     const id = el.dataset.id ?? '';
     if (!id) return;
@@ -1363,13 +1395,16 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
       const d = rec(r.data);
       if (r.ok && d.ok) {
         const title = str(rec(d.proposal).title, '人物互动');
+        state.dockSecondaryOpen = false;
         pushLog({
           key: `npc-ev:${npcId}:${Date.now()}`,
           kind: str(d.source) === 'ai' ? 'ai' : 'encounter',
           tag: str(d.source) === 'ai' ? 'AI 人物互动' : '人物互动',
           text: `触发与对方相关的随机事件「${title}」，请在下方拍板抉择。`
         });
-        showToast(`已生成随机互动事件「${title}」`);
+        requestAnimationFrame(() => {
+          document.querySelector('#slot-dock .encounter-card')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
       } else {
         showToast(str(d.message) || str(d.error) || r.error || '暂未能触发随机互动', true);
       }
@@ -1888,6 +1923,17 @@ document.addEventListener('keydown', (ev) => {
   }
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const active = document.activeElement;
+  if (
+    active instanceof Element &&
+    active.getAttribute('role') === 'button' &&
+    active.hasAttribute('data-act') &&
+    (ev.key === 'Enter' || ev.key === ' ')
+  ) {
+    ev.preventDefault();
+    const act = active.getAttribute('data-act') ?? '';
+    handlers[act]?.(active as HTMLElement);
+    return;
+  }
   if (active instanceof HTMLElement && (['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName) || active.isContentEditable)) return;
 
   if (ev.key === '?' || (ev.key === '/' && ev.shiftKey)) {
@@ -1906,6 +1952,24 @@ document.addEventListener('keydown', (ev) => {
   if (isAnyModalOpen() || state.busy) return;
 
   const k = ev.key.toLowerCase();
+  if (['1', '2', '3', '4'].includes(k)) {
+    const choices = Array.from(document.querySelectorAll('#slot-dock .choice:not(:disabled)')) as HTMLElement[];
+    const idx = Number(k) - 1;
+    if (choices[idx]) {
+      ev.preventDefault();
+      choices[idx]!.click();
+    }
+    return;
+  }
+  if (k === 'h') {
+    ev.preventDefault();
+    const running = str(state.status.status, 'idle') === 'running';
+    if (running) handlers['host-pause']?.(document.body);
+    else handlers['host-start']?.(document.body);
+    return;
+  }
+  if (hasBlockingDecision() && !state.dockSecondaryOpen) return;
+
   const dirMap: Record<string, string> = {
     w: 'n', arrowup: 'n',
     s: 's', arrowdown: 's',
@@ -1926,13 +1990,6 @@ document.addEventListener('keydown', (ev) => {
     handlers['host-step']?.(document.body);
     return;
   }
-  if (k === 'h') {
-    ev.preventDefault();
-    const running = str(state.status.status, 'idle') === 'running';
-    if (running) handlers['host-pause']?.(document.body);
-    else handlers['host-start']?.(document.body);
-    return;
-  }
   if (k === 'r') {
     const restBtn = Array.from(document.querySelectorAll('#slot-dock [data-act="quick"]:not(:disabled)'))
       .find(el => el.textContent?.includes('歇息')) as HTMLElement | undefined;
@@ -1943,15 +2000,6 @@ document.addEventListener('keydown', (ev) => {
     const lookBtn = Array.from(document.querySelectorAll('#slot-dock [data-act="quick"]:not(:disabled)'))
       .find(el => el.textContent?.includes('观察')) as HTMLElement | undefined;
     if (lookBtn) { ev.preventDefault(); lookBtn.click(); }
-    return;
-  }
-  if (['1', '2', '3', '4'].includes(k)) {
-    const choices = Array.from(document.querySelectorAll('#slot-dock .choice:not(:disabled)')) as HTMLElement[];
-    const idx = Number(k) - 1;
-    if (choices[idx]) {
-      ev.preventDefault();
-      choices[idx]!.click();
-    }
   }
 });
 
@@ -1960,6 +2008,8 @@ document.addEventListener('toggle', (ev) => {
   if (!el) return;
   if (el.dataset.fold === 'left-details') {
     state.leftDetailsOpen = el.open;
+  } else if (el.dataset.fold === 'dock-secondary') {
+    state.dockSecondaryOpen = el.open;
   } else if (el.classList.contains('party-trials-fold') && el.open) {
     el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }

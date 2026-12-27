@@ -15,8 +15,8 @@
 │    - 统一维护：提示词声线(voice) + 破壁禁词 + 神兵禁词 + 数值闸门 + 命名规则 │
 ├─────────────────────────────────────────────────────────────────────────┤
 │ 2. 模块注册表与开关中枢   server/src/shared/world-modules.ts              │
-│    - 7 个模块独立开关（WORLD_MOD_* / HOST_DAILY_AI_ENABLED）              │
-│    - 周期/数量可调参数（镇志周期、宗门风波周期、小宗门数）                 │
+│    - 9 个模块独立开关（WORLD_MOD_* / HOST_DAILY_AI_ENABLED）              │
+│    - 周期/数量可调参数（镇志周期、宗门风波周期、小宗门数、动态长图配额）   │
 │    - 运行期只读诊断视图：GET /api/host/modules                           │
 ├─────────────────────────────────────────────────────────────────────────┤
 │ 3. 规则底座与持久化层     server/src/domain/* + server/src/db/*           │
@@ -42,6 +42,8 @@
 | `town_gazette` | 阶段三：周期小镇风貌与茶馆流言 | `WORLD_MOD_TOWN_GAZETTE_AI` | `town_gazette` | `fast` | 保留按世界变量加权的规则镇志与温和倍率 | `domain/town-gazette.ts`<br>`game/town-gazette-service.ts` |
 | `sect_affairs` | 阶段四·上：核心宗门周期风波 | `WORLD_MOD_SECT_AFFAIRS_AI` | `sect_affair_gen` | `fast` | 保留规则宗门通告、同门议论与环境修正 | `domain/dynamic-sects.ts`<br>`game/dynamic-sects-service.ts` |
 | `dynamic_sects` | 阶段四·下：江湖随机小宗门与洞府 | `WORLD_MOD_DYNAMIC_SECTS_AI` | `dynamic_sect_forge` | `fast` | 保留 `worldSeed` 规则名号、祖训、门主与拜山论道 | `domain/dynamic-sects.ts`<br>`game/dynamic-sects-service.ts` |
+| `hidden_clans` | 阶段五：隐世家族与半隐匿客卿 | `WORLD_MOD_HIDDEN_CLANS_AI` | `hidden_clan_forge` | `fast` | 保留 `worldSeed` 隐世氏族、家主长老、家规秘闻与客卿密托 | `domain/hidden-clans.ts`<br>`game/hidden-clans-service.ts` |
+| `dynamic_map` | 阶段六：固定主干外围动态地界生长 | `WORLD_MOD_DYNAMIC_MAP_AI`（总开关 `WORLD_MOD_DYNAMIC_MAP`） | `dynamic_place_forge` | `fast` | 保留规则拓扑、锚点门禁/生态继承、深处奇物与确定性古风地名白描兜底 | `domain/dynamic-map.ts`<br>`game/dynamic-map-service.ts` |
 | `host_daily_ai` | 托管日常起心动念与途中手记 | `HOST_DAILY_AI_ENABLED` | `host_daily_intent`<br>`host_travel_note` | `fast` | 退回规则加权随机行动并跳过途中手记 | `game/host-daily-ai.ts` |
 | `free_encounter` | 核心主链：大模型随机奇遇与演绎 | `WORLD_MOD_FREE_ENCOUNTER_AI` | `free_encounter_proposal`<br>`free_encounter_result` | `judge` / `narrative` | 无缝回退 21 条固定奇遇池与已落库规则事实 | `game/free-encounter.ts`<br>`game/world-event-settlement.ts` |
 
@@ -107,13 +109,20 @@ WORLD_MOD_PLAYER_TRAITS_AI=1
 WORLD_MOD_TOWN_GAZETTE_AI=1
 WORLD_MOD_SECT_AFFAIRS_AI=1
 WORLD_MOD_DYNAMIC_SECTS_AI=1
+WORLD_MOD_HIDDEN_CLANS_AI=1
+WORLD_MOD_DYNAMIC_MAP=1
+WORLD_MOD_DYNAMIC_MAP_AI=1
 WORLD_MOD_FREE_ENCOUNTER_AI=1
 HOST_DAILY_AI_ENABLED=1
 
 # 2) 调整刷新节奏与生成规模（内置安全钳制，配错也不会越界）
-WORLD_TOWN_GAZETTE_CYCLE_DAYS=3   # 小镇风貌刷新周期（1..14 世界日）
-WORLD_SECT_AFFAIR_CYCLE_DAYS=4    # 核心宗门风波周期（1..14 世界日）
-WORLD_DYNAMIC_SECT_COUNT=3        # 江湖随机小宗门数（1..4 座）
+WORLD_TOWN_GAZETTE_CYCLE_DAYS=3         # 小镇风貌刷新周期（1..14 世界日）
+WORLD_SECT_AFFAIR_CYCLE_DAYS=4          # 核心宗门风波周期（1..14 世界日）
+WORLD_DYNAMIC_SECT_COUNT=3              # 江湖随机小宗门数（1..4 座）
+WORLD_DYNAMIC_MAP_MAX_BRANCHES=12       # 动态长图全服支线上限（1..16）
+WORLD_DYNAMIC_MAP_MAX_NODES=24          # 动态长图全服节点上限（2..32）
+WORLD_DYNAMIC_MAP_MAX_PER_ZONE=4        # 单大区动态节点上限（1..6）
+WORLD_DYNAMIC_MAP_DAILY_CAP_PER_PLAYER=1 # 单人每日辟地次数上限（1..3）
 
 # 3) 调整托管日常 AI 频率与超时
 HOST_DAILY_INTENT_EVERY_STEPS=3
@@ -133,7 +142,7 @@ HOST_DAILY_AI_TIMEOUT_MS=4000
 业务层采用标准 OpenAI Chat Completions 协议且零厂商名耦合，可自由混用 DeepSeek / Qwen / Gemini / OpenAI / Claude / 本地 Ollama：
 
 1. **三槽位按职责分流**：
-   - `AI_SLOT_FAST_MODEL`：承载 `npc_persona_seed`、`player_trait_forge`、`town_gazette`、`sect_affair_gen`、`dynamic_sect_forge`、`host_daily_intent`、`host_travel_note` —— **推荐 1~3 秒响应的非思考快模型**；
+   - `AI_SLOT_FAST_MODEL`：承载 `npc_persona_seed`、`player_trait_forge`、`town_gazette`、`sect_affair_gen`、`dynamic_sect_forge`、`hidden_clan_forge`、`dynamic_place_forge`、`host_daily_intent`、`host_travel_note` —— **推荐 1~3 秒响应的非思考快模型**；
    - `AI_SLOT_JUDGE_MODEL`：承载 `free_encounter_proposal`、`cognition` —— 若接入慢速或思考模型，将 `AI_TIMEOUT_MS` 调宽至 `12000~20000`；
    - `AI_SLOT_NARRATIVE_MODEL`：承载 `npc_reply`、`free_encounter_result` —— 重文采与人设稳定。
 2. **Thinking（思考模型）控制**：
@@ -180,15 +189,18 @@ npm run verify:npc      # 阶段一：动态偶遇活人与冻结人设（16 项
 npm run verify:traits   # 阶段二：角色命格词条 + 模块化风格闸门（20 项）
 npm run verify:town     # 阶段三：周期小镇风貌与流言（12 项）
 npm run verify:sects    # 阶段四：核心宗门风波 + 江湖随机小宗门（15 项）
+npm run verify:clans    # 阶段五：隐世家族半隐匿、引荐拜帖与 AI 深化（25 项）
+npm run verify:map      # 阶段六：固定主干 + 随机任务动态长图（31 项）
 npm run verify:world    # 世界引擎 + 故事线 + 羁绊全量校验
 
-# 3. 13 项全特性回归汇总
+# 3. 22 项全特性回归汇总
 npm run verify:features
 
 # 4. 真实大模型端到端演练（读取 .env 中模型，使用临时库自动清理）
 npm run demo:world:live
 
-# 5. 长程真实模型「防幻觉 + 记忆连贯性」压测（可自定义分钟数，报告落盘 data/soak-hm-*.json）
+# 5. 长程压测（防幻觉与记忆压测 / 12 小时全系统综合压测，独立临时库）
 npm run soak:hm -- --duration-min 4
 npm run soak:hm -- --duration-min 15
+npm run soak:12h -- --duration-min 30
 ```

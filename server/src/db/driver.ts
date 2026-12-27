@@ -200,7 +200,8 @@ export const REQUIRED_TABLES: readonly string[] = [
   'reward_receipts', 'pending_rewards', 'free_encounters', 'llm_world_state', 'player_chronicle',
   'scarce_resources', 'scarce_claims', 'npc_bond_ledger', 'player_traits', 'town_gazettes',
   'sect_affairs', 'dynamic_sects', 'dynamic_sect_relations',
-  'world_chat_messages', 'hidden_clans', 'hidden_clan_relations', 'clan_campaigns', 'clan_campaign_contribs'
+  'world_chat_messages', 'hidden_clans', 'hidden_clan_relations', 'clan_campaigns', 'clan_campaign_contribs',
+  'dynamic_map_branches', 'dynamic_locations', 'dynamic_location_claims'
 ];
 
 function assertRequiredTables(): void {

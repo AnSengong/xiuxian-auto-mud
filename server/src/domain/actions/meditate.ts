@@ -38,6 +38,7 @@ import { sectMeditationMultiplier } from '../sect-construction.ts';
 import { selectedSectId } from '../sect-account.ts';
 import { trainingRoomDrained } from '../sect-world-effects.ts';
 import { SECT_WORLD_EFFECT_TEXT } from '../data/sect-world-effects.ts';
+import { dynamicMeditationMultiplierAt } from '../dynamic-map-registry.ts';
 
 /** 此地此刻有谁（排序后的 id 串）—— 判"人变了没有"，与遍历顺序无关 */
 function whoIsHere(state: GameState): string {
@@ -61,13 +62,15 @@ function doMeditate(state: GameState, events: GameEvent[]): void {
   const sectId = selectedSectId(p), room = sectMeditationMultiplier(state.world, p.loc, sectId);
   const drained = room > 1 && trainingRoomDrained(state.world, sectId);
   if (drained) events.push({ t: 'sys', text: SECT_WORLD_EFFECT_TEXT.trainingDrained + '。', ...at });
+  const springMul = dynamicMeditationMultiplierAt(p.loc);
+  const effectiveMul = drained ? 1 : Math.max(room, springMul);
 
   let hours = 0;
   let why: 'full' | 'breakthrough' | 'capped' | 'disturbed' | 'story' | 'weak' = 'full';
   for (let i = 0; i < MEDITATE_MAX_HOURS; i++) {
     const before = whoIsHere(state);
     const mark = events.length;
-    const r = cultivateOnce(state, events, drained ? 1 : sectMeditationMultiplier(state.world, p.loc, sectId));
+    const r = cultivateOnce(state, events, effectiveMul);
     hours += 1;
 
     if (r.outcome === 'weak') { why = 'weak'; break; }

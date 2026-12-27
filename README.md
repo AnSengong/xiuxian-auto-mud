@@ -15,7 +15,7 @@ cd xiuxian-auto-mud
 
 `start.ps1` / `start.sh` 会自动从 `.env.example` 生成 `.env`（已存在则不覆盖）、创建 `data/`、安装依赖并构建 `web/dist`，然后启动服务；浏览器打开 **http://localhost:3100** 即可游玩。
 
-根目录提供统一 npm 快捷命令（在仓库根执行）：`npm run dev`（服务端）、`npm run dev:web`（前端热更新）、`npm run build`、`npm run check`、`npm run verify`、`npm run verify:world`、`npm run verify:scarce`、`npm run verify:chronicle`、`npm run verify:summary`、`npm run smoke`；详见 [scripts/README.md](scripts/README.md)。
+根目录提供统一 npm 快捷命令（在仓库根执行）：`npm run dev`（服务端）、`npm run dev:web`（前端热更新）、`npm run build`、`npm run check`、`npm run verify`、`npm run verify:world`、`npm run verify:features`（串行回归全部 21 套功能专项）、`npm run demo:world`、`npm run soak:12h`、`npm run smoke`；完整列表见 [scripts/README.md](scripts/README.md) 与 [package.json](package.json)。
 
 ## 一键启动（Windows）
 
@@ -159,4 +159,6 @@ npm run verify:chronicle # 修仙纪 / 传记专项
 - 阶段 7（`fef620f`）：协作指南与格式规范、`verify-all.ts` 便携化、首个 GitHub 仓库推送
 - 阶段 8（`a778bc6`）：P0 清理——稀缺资源竞争裁定收尾、旧 Vue 组件迁入 `web/legacy-vue/`、启动横幅与文档同步
 - 阶段 9：P1 工程化与文档体系——根 `package.json` 快捷命令、`start.sh`、`docs/ONBOARDING.md` / `docs/ARCHITECTURE.md` / `docs/README.md` 文档导航、`scripts/README.md`、`server/src/domain/data/README.md`、重点文件头注释
-- 进度记录：`docs/PROGRESS.md`（每次修改必须追加）
+- 阶段 10（`c85635c`）：渐进随机世界四阶段（动态 NPC 落户冻结人设、先天/后天命格词条、周期小镇风貌、宗门风波与随机小宗门）、骨龄寿元、托管日常 AI、手动奇遇机缘槽与 `world_shift` 宏观级联，以及统一风格闸门与模块开关中枢（详见 [docs/WORLD_MODULAR_GUIDE.md](docs/WORLD_MODULAR_GUIDE.md)）
+- 阶段 11（`e245c17`、`46b86f4`）：多人账号与跨地点传音玉简、全服/宗门世界事件与坊市拍卖默认开启及前端化、隐世家族与破隐出世跨势力战役、同行小队（10 静态 + 动态故人）与秘境界面、NPC 快捷交互卡片、右栏 5 页签与 SVG 拓扑图/快捷键/昼夜主题全面升级
+- 规划与进行中：固定主干 + 随机任务动态长图（[docs/dynamic-map-growth-design.md](docs/dynamic-map-growth-design.md)）；逐次完整记录见 [docs/PROGRESS.md](docs/PROGRESS.md)（每次修改必须追加）

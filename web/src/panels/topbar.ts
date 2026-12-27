@@ -67,7 +67,7 @@ export function renderTopbarHtml(): string {
       <div class="top-utils">
         <button class="btn top-util-btn" data-act="open-account" title="${meEmail ? `已绑定：${esc(meEmail)}` : '游客身份，可绑定邮箱或切换账号'}">${meEmail ? '账号' : '绑定邮箱'}</button>
         <button class="btn top-util-btn" data-act="toggle-theme" title="切换宣纸昼读 / 墨玉夜读护眼模式">${state.theme === 'ink' ? '昼读' : '夜读'}</button>
-        <button class="btn top-util-btn top-util-icon" data-act="open-hotkeys" title="查看键盘快捷键（?）">?</button>
+        <button class="btn top-util-btn top-util-icon" data-act="open-hotkeys" aria-label="查看键盘快捷键" title="查看键盘快捷键（?）">?</button>
         <button class="btn top-util-btn" data-act="open-settings" title="设置与大模型配置">设置</button>
       </div>
     </div>

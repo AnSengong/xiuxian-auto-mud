@@ -31,6 +31,7 @@ import { parseBattleCarry } from '../../domain/battle/attributes.ts';
 import type { Player, ItemStack, PlayerFlags, RealmView, EquipSlot, PendingEncounter, Fate } from '../../domain/types.ts';
 import { EQUIP_SLOTS } from '../../domain/types.ts';
 import { REALMS, LOCATIONS } from '../../domain/world-data.ts';
+import { findAnchorFallbackForLocation } from './dynamic-map-repo.ts';
 /* ★ M5-F（T-065）：动态任务簿的**唯一解析口径**在 domain 层（`parseQuestLog`）。
    repo 只负责"把它登记进读取白名单"，**不自己解析**那段 JSON —— 否则这里会变成
    第二套形状校验，与 domain 的口径迟早漂移。 */
@@ -301,9 +302,13 @@ function rowToPlayer(row: Record<string, unknown>): Player {
     stones: toInt(row['stones']),
     items,
     flags,
-    /* EXP-SECT-01 / SC-22：存档里的地点已不在注册表里（新增宗门被撤、回滚到旧版本）⇒ 回到起点，宗籍与账目原样留在 flags 里。
-       否则这名玩家的每个动作都回「世界状态异常」，等于被困在一个不存在的地方。 */
-    loc: Object.hasOwn(LOCATIONS, toStr(row['loc'], 'jiushi')) ? toStr(row['loc'], 'jiushi') : 'jiushi',
+    /* EXP-SECT-01 / SC-22 + 阶段六动态长图关开关回退：存档地点已不在注册表时优先退回对应动态锚点，再兜底起点。 */
+    loc: (() => {
+      const rawLoc = toStr(row['loc'], 'jiushi');
+      if (Object.hasOwn(LOCATIONS, rawLoc)) return rawLoc;
+      const anchor = findAnchorFallbackForLocation(rawLoc);
+      return anchor && Object.hasOwn(LOCATIONS, anchor) ? anchor : 'jiushi';
+    })(),
     online: toInt(row['online']) === 1,
     visited,
     arts,

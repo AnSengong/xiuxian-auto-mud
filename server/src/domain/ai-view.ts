@@ -569,12 +569,19 @@ export interface HiddenClanForgeView {
   readonly loc: string;
 }
 
+/** 固定主干外围动态地界锻造：只给锚点地貌、大区、主题、格数、奇物类型与避重地名样本，不含敏感数据。 */
+export interface DynamicPlaceForgeView {
+  readonly kind: 'dynamic_place_forge';
+  readonly ruleText: string;
+  readonly loc: string;
+}
+
 export type AgentView =
   | LifeAiArcView | MentorGuidanceView | DialogueView | NarrativeView | CognitionView | ReplyView | AmbientChatView | QuestProposalView
   | SocialSceneView | FortuneTaleView | MemorySummaryView | SectFacilityVoiceView | SectDeedRetellVoiceView | SectTaskVoiceView | SectProactiveVoiceView | PlaytestAgentView | SectRumorReasonView | AuctionVoiceView
   | AuctionBidDecisionView | ChatAdjudicationView | FreeEncounterView | FreeEncounterResultView
   | HostDailyIntentView | HostTravelNoteView | NpcPersonaSeedView | PlayerTraitForgeView | TownGazetteView
-  | SectAffairGenView | DynamicSectForgeView | HiddenClanForgeView;
+  | SectAffairGenView | DynamicSectForgeView | HiddenClanForgeView | DynamicPlaceForgeView;
 
 /**
  * 还没有视图的 kind。它们的请求**造不出上下文**（拿不到符合契约的 view）。

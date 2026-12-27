@@ -36,7 +36,8 @@ export const AI_CALL_LIMITS = Object.freeze({
   /* 独立项目新增：核心宗门风波 + 江湖随机小宗门 + 隐世家族执笔（全服共享，低频冻结） */
   sect_affair_gen: 16,
   dynamic_sect_forge: 12,
-  hidden_clan_forge: 12
+  hidden_clan_forge: 12,
+  dynamic_place_forge: 16
 });
 /** Preserve the original closed planning table; the separately reviewed quota has its own policy. */
 export type AiBudgetKind = keyof typeof AI_CALL_LIMITS | 'npc_chat_adjudication';

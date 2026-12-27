@@ -33,6 +33,7 @@ import { VISITOR_ACTIVITY_CONFIGS } from './data/ch3-visitor.ts';
 import { visitorMoveRefusal } from './visitor-spar.ts';
 import { sectEntryRefusal, sectRankOf } from './sect-membership.ts';
 import { sectPlaceOf, type SectDepartment } from './data/sects.ts';
+import { dynamicLocationMetaOf } from './dynamic-map-registry.ts';
 
 export const DANGER_LABEL: readonly string[] = ['安稳', '平常', '有险', '凶险', '极险', '绝地'];
 /** 各档建议境界（候选；与第二章五区等级段对应：1~3 / 2~4 · 3~5 / 4~7 / 6~9） */
@@ -42,6 +43,8 @@ export const DANGER_RECOMMEND_REALM: readonly number[] = [0, 0, 2, 4, 6, 9];
 export const SECT_PLACE_DANGER: Readonly<Partial<Record<SectDepartment, number>>> = { backhill: 2, cliff: 1, forbidden: 4 };
 
 export function dangerOf(loc: string): number {
+  const dyn = dynamicLocationMetaOf(loc);
+  if (dyn) return dyn.danger;
   if (Object.hasOwn(DEITY_DANGER, loc)) return DEITY_DANGER[loc]!;
   if (Object.hasOwn(NASCENT_DANGER, loc)) return NASCENT_DANGER[loc]!;
   if (Object.hasOwn(CH2_DANGER, loc)) return CH2_DANGER[loc]!;
@@ -63,6 +66,20 @@ export interface DangerView {
 }
 
 export function dangerViewOf(p: Player, loc: string): DangerView {
+  const dyn = dynamicLocationMetaOf(loc);
+  if (dyn && dyn.inheritGateLoc !== loc) {
+    const level = dyn.danger;
+    const inherited = dangerViewOf(p, dyn.inheritGateLoc);
+    if (inherited.advice) {
+      return { level, label: DANGER_LABEL[level] ?? '', advice: inherited.advice, warn: inherited.warn };
+    }
+    const rec = DANGER_RECOMMEND_REALM[level] ?? 0;
+    return {
+      level, label: DANGER_LABEL[level] ?? '',
+      ...(rec > 0 ? { advice: '宜' + (REALMS[rec] ?? '') + '以上' } : {}),
+      warn: !meetsQiRequirement(p, rec)
+    };
+  }
   const level = dangerOf(loc);
   if (Object.hasOwn(DEITY_MIN_LAYER, loc)) return { level, label: DANGER_LABEL[level] ?? '',
     advice: '宜' + cultivationName({ version: 1, realmId: 'spirit', layer: DEITY_MIN_LAYER[loc]! }) + '以上', warn: !!deityStageRefusal(p, loc) };
@@ -144,6 +161,8 @@ function stageAtLeast(p: Player, realmId: 'foundation' | 'golden', layer: number
 }
 
 export function gateRefusal(p: Player, to: string, gates: Readonly<Record<string, LocationGate>> = LOCATION_GATES): string {
+  const dyn = dynamicLocationMetaOf(to);
+  if (dyn && dyn.inheritGateLoc !== to) return gateRefusal(p, dyn.inheritGateLoc, gates);
   const stageReason = cultivationAccessRefusal(p);
   if (stageReason) return stageReason;
   const deityReason = deityEntryRefusal(p, to);

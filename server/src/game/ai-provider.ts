@@ -195,7 +195,7 @@ function isChatWire(endpoint: string): boolean {
 const STRUCTURED_KINDS: ReadonlySet<string> = new Set([
   'cognition', 'quest_proposal', 'social_scene', 'playtest_agent', 'npc_life_ai_arc',
   'free_encounter_proposal', 'host_daily_intent', 'npc_persona_seed', 'player_trait_forge',
-  'town_gazette', 'sect_affair_gen', 'dynamic_sect_forge', 'hidden_clan_forge'
+  'town_gazette', 'sect_affair_gen', 'dynamic_sect_forge', 'hidden_clan_forge', 'dynamic_place_forge'
 ]);
 
 /** 独立项目：自由奇遇提案的严格 JSON 契约（Validator 在 game/free-encounter.ts）。 */
@@ -221,7 +221,7 @@ const SYSTEM_WORLD_PROPOSAL = [
   'event_type、tone 必须严格取自 allowed_event_types、allowed_tones。',
   'involved_npcs 合计最多四位，可为空数组：真实人物填 {"kind":"npc","id":"present_npcs中的ID","role":"allowed_roles中一项"}；临时人物填 {"kind":"archetype","archetype_id":"available_archetypes中一项","role":"source","name":"2~4字古风姓名","persona_hint":"可选4~36字外貌或执念白描"}。硬约束：每个 archetype_id 必须严格存在于 available_archetypes 中且同一提案内不可重复同一个 archetype_id（严禁自造原型 ID）；新偶遇鼓励自拟 2~4 字古风姓名（避开 existing_dynamic_names 与已知熟人）；延续 active_chain 若旧人已有名字须沿用旧名；未列入 involved_npcs 的人名与不在场熟人姓名不得写入正文。',
   'choices 填两至四项，每项形如 {"id":"A","label":"短句","intent_tag":"observe","risk_level":"low","cost_hint":"代价提示","check_req":null,"effects":[{"type":"retreat","magnitude":"small"}]}。id 选 A 到 D 不重复，intent_tag 取 allowed_intents，risk_level 取 low/medium/high。每项 1~3 个互不相同的效果，且所有选项至少体现两种不同效果组合。check_req 为 null 或 {"attr":"allowed_check_attrs中一项","dc":12}（整数 5~25）。',
-  'effects 硬约束（极易出错，务必逐条核对）：① 每个 effect.type 必须严格存在于本次快照的 allowed_effects 数组中，若快照的 allowed_effects 未包含某类型（如无在场真实人物时不含 relation_delta、城镇无野兽时不含 trigger_battle、已有进行中事件链时不含 start_chain）则绝不可使用；② 只有 status_add / relation_delta / trigger_battle / world_shift 四种效果必须且可以带 target 字段，其余所有效果对象只能写 {"type":"...","magnitude":"small|medium|large"} 两键、严禁加 target 字段；③ status_add 的 target 取 allowed_status_ids，relation_delta 只能指向 involved_npcs 中 kind="npc" 的真实人物 id（不可指向 archetype；threaten 为负），trigger_battle 取 beasts_by_region 且仅可搭配 mp_cost/hp_damage，world_shift 仅在确会牵动世局时使用且 target 必须精确取自 allowed_world_shifts[].target；④ 含 retreat 的选项 effects 必须且只能是 [{"type":"retreat","magnitude":"small"}]。不得预结算战果。',
+  'effects 硬约束（极易出错，务必逐条核对）：① 每个 effect.type 必须严格存在于本次快照的 allowed_effects 数组中，若快照的 allowed_effects 未包含某类型（如无在场真实人物时不含 relation_delta、城镇无野兽时不含 trigger_battle、已有进行中事件链时不含 start_chain、未开放辟地时不含 discover_place）则绝不可使用；② 只有 status_add / relation_delta / trigger_battle / world_shift / discover_place 五种效果可以带 target 字段（其中 discover_place 的 target 可选，若填写须严格取自 allowed_discover_themes），其余所有效果对象只能写 {"type":"...","magnitude":"small|medium|large"} 两键、严禁加 target 字段；③ status_add 的 target 取 allowed_status_ids，relation_delta 只能指向 involved_npcs 中 kind="npc" 的真实人物 id（不可指向 archetype；threaten 为负），trigger_battle 取 beasts_by_region 且仅可搭配 mp_cost/hp_damage（不可与 discover_place 同用），world_shift 仅在确会牵动世局时使用且 target 必须精确取自 allowed_world_shifts[].target；④ 含 retreat 的选项 effects 必须且只能是 [{"type":"retreat","magnitude":"small"}]。不得预结算战果。',
   '事件链配对硬约束：以单步收束为主；仅当 allowed_effects 包含 start_chain 且确实开启后续追查时，才在同一个 choice 中**同时**包含 {"type":"start_chain","magnitude":"small"} 与 chain_next 对象（{"chain_title":"≤30字后续标题","hint":"≤40字下一步去向","ttl_ticks":60}，ttl_ticks 为 30~200 整数）；不含 start_chain 时严禁写 chain_next，写了 start_chain 时绝不可漏写 chain_next。clue_add 只记录线索，不配 chain_next。',
   '优先延续 active_chain 的已知事实，沿用旧人身份和称呼。未列出的旁人不知情。无可用旧人则从手中线索写起。不可让陌生人报恩。区分尝试成本和成功效果，给出不同代价。若不能 start_chain，本次必须收束。',
   '兼顾双方骨龄、寿元阶段与 address_hint 拿捏称呼与岁月感（如年长者呼小友/后生、高境称前辈、凡人渐老）；仅在涉及禁术秘宝或岁月机缘的险峻抉择时适度使用 lifespan_cost 或 lifespan_gain（均不得写具体年数）。',
@@ -240,6 +240,7 @@ function buildStyledWorldPrompt(
     | 'sect_affair_gen'
     | 'dynamic_sect_forge'
     | 'hidden_clan_forge'
+    | 'dynamic_place_forge'
 ): string {
   const v = activeWorldStyle().voice;
   if (kind === 'free_encounter_result') {
@@ -289,6 +290,14 @@ function buildStyledWorldPrompt(
       + '只输出一个 JSON 对象本身，不得包含解释、Markdown 或代码块标记，严格只有以下三键：'
       + '{"title":"6~14字风波标题","notice":"32~86字宗门近况或告示白描（勿超110字）","rumors":["14~38字同门议论一（勿超50字）","14~38字同门议论二（勿超50字）"]}。'
       + `硬约束：${v.guardPromptRule}，禁用「不是……而是……」句式，不得写灭门/屠宗/毁灭大灾，不得宣称已发奖励或突破成功。`;
+  }
+  if (kind === 'dynamic_place_forge') {
+    return `你是${v.genreLabel}的边地秘境与新辟地界执笔器。用户提供所挂接的固定锚点名、所属大区、地貌主题（theme）、规则定好的节点数量（node_count，1~3格）、深处奇物类型（feature_kind）、引发此次发现的奇遇缘由及须避开的已有地名样本。`
+      + `请为其拟定沉静具象、紧扣当地风物的片区名、各格纯中文古风地名与白描、背景伏笔、供其他道友在锚点探索发现时的回执文案以及深处奇物名与描写（文风：${v.proseTone}）。`
+      + '只输出一个 JSON 对象本身，不得包含解释、Markdown 或代码块标记，严格只有以下六键：'
+      + '{"branch_title":"2~10字片区名","lore":"20~90字地界来历与伏笔白描","discovery_receipt":"18~80字在锚点探索发现入口时的回执，必须包含{place}占位符且不可提前写出任何真实地名",'
+      + `"nodes":[{"name":"2~6字纯中文${v.nameStyle}地名","desc":"28~100字场景白描"}],"feature_name":"2~8字奇物名","feature_desc":"18~70字奇物白描"}。`
+      + `硬约束：nodes 数组长度必须精确等于 node_count；各格地名互不相同且严禁与 existing_names 重名；discovery_receipt 严禁直接出现任何 node.name（必须用 {place} 代替）；禁用「不是……而是……」句式；${v.guardPromptRule}，不得声称已发物品、灵石或必胜。`;
   }
   if (kind === 'hidden_clan_forge') {
     return `你是${v.genreLabel}的隐世修真世家底蕴执笔器。用户提供一座隐世家族的姓氏（surname）、秘传流派、入世立场、隐匿地貌与关联宗门。`
@@ -579,7 +588,8 @@ function systemFor(kind: string): string {
   if (kind === 'free_encounter_proposal') return SYSTEM_FREE_ENCOUNTER;
   if (kind === 'free_encounter_result' || kind === 'host_daily_intent' || kind === 'host_travel_note'
     || kind === 'npc_persona_seed' || kind === 'player_trait_forge' || kind === 'town_gazette'
-    || kind === 'sect_affair_gen' || kind === 'dynamic_sect_forge' || kind === 'hidden_clan_forge') {
+    || kind === 'sect_affair_gen' || kind === 'dynamic_sect_forge' || kind === 'hidden_clan_forge'
+    || kind === 'dynamic_place_forge') {
     return buildStyledWorldPrompt(kind);
   }
   return STRUCTURED_KINDS.has(kind) ? SYSTEM_JSON : SYSTEM_TEXT;

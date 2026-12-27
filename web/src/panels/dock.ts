@@ -25,7 +25,7 @@ export function renderDockHtml(): string {
     const eventLoc = str(pendingFree.involved_location_id);
     const movedAway = eventLoc.length > 0 && hereLoc.length > 0 && eventLoc !== hereLoc;
 
-    blockingCards.push(`<div class="dock-card encounter-card">
+    blockingCards.push(`<div class="dock-card encounter-card is-spotlight" role="region" aria-label="奇遇待决：${esc(str(pendingFree.title))}">
       <div class="chips" style="margin-bottom:4px">
         <span class="chip world">${bool(pendingFree.schema_version === 2) ? '世界奇遇' : '途遇机缘'}</span>
         ${typeLabel ? `<span class="chip">${esc(typeLabel)}</span>` : ''}
@@ -40,7 +40,7 @@ export function renderDockHtml(): string {
       ${source.summary ? `<div class="muted small">缘由 · ${esc(str(source.summary))}</div>` : ''}
       ${people.length ? `<div class="muted small">涉事人物 · ${esc(people.join('、'))}</div>` : ''}
       <p>${esc(str(pendingFree.narrative))}</p>
-      <div class="choice-grid">
+      <div class="choice-grid ${choices.length % 2 === 1 ? 'choice-odd' : ''}">
         ${choices.map(c => {
           const req = rec(c.check_req);
           const chk = c.check_req === null || c.check_req === undefined
@@ -89,10 +89,10 @@ export function renderDockHtml(): string {
   const enc = rec(snap.encounter);
   if (Object.keys(enc).length) {
     const choices = arr(enc.choices).map(rec);
-    blockingCards.push(`<div class="dock-card encounter-card">
+    blockingCards.push(`<div class="dock-card encounter-card is-spotlight" role="region" aria-label="途遇抉择：${esc(str(enc.title, '途遇抉择'))}">
       <h4>${esc(str(enc.title, '途遇抉择'))}</h4>
       <p>${esc(str(enc.desc))}</p>
-      <div class="choice-grid">${choices.map(c => `<button class="choice" data-act="encounter-choice" data-index="${num(c.index)}" ${state.busy ? 'disabled' : ''}>
+      <div class="choice-grid ${choices.length % 2 === 1 ? 'choice-odd' : ''}">${choices.map(c => `<button class="choice" data-act="encounter-choice" data-index="${num(c.index)}" ${state.busy ? 'disabled' : ''}>
         <span class="label">${esc(str(c.text))}</span>
         <span class="hint">${esc(str(c.hint))}</span>
       </button>`).join('')}</div>
@@ -113,7 +113,7 @@ export function renderDockHtml(): string {
     const foeStatuses = arr(foe.statuses).map(x => str(x)).filter(Boolean);
     const roundHist = arr(b.roundHistory).map(rec).slice(-1);
 
-    blockingCards.push(`<div class="dock-card battle-card">
+    blockingCards.push(`<div class="dock-card battle-card is-spotlight" role="region" aria-label="交手中 · 第 ${num(b.turn)} 回合">
       <div class="kv" style="margin-bottom:4px">
         <h4 style="margin:0">交手中 · 第 ${num(b.turn)} 回合</h4>
         ${intentText ? `<span class="chip bad" title="${esc(intentHint)}">对手动向：${esc(intentText)}</span>` : ''}
@@ -170,7 +170,7 @@ export function renderDockHtml(): string {
   const quickHtml = quick.slice(0, 10).map((q, i) =>
     `<button class="btn small ${str(q.tone) === 'urge' ? 'good' : ''}" data-act="quick" data-index="${i}" title="${esc(str(q.hint))}" ${state.busy ? 'disabled' : ''}>${esc(str(q.label))}</button>`
   ).join('') + (!hasCultBtn && !blockingCards.length && !str(journey.to)
-    ? '<button class="btn small ghost" disabled title="此地喧嚣不宜静修，请前往悦来酒肆、客栈或宗门静室修炼">修炼（需静处）</button>'
+    ? '<button class="btn small ghost is-unavail" data-act="unavail-hint" data-reason="此地喧嚣不宜静修，请前往悦来酒肆、客栈或宗门静室修炼。" aria-disabled="true" title="此地喧嚣不宜静修，请前往悦来酒肆、客栈或宗门静室修炼">修炼（需静处）</button>'
     : '');
   const exitHtml = exits.map(([dir, dest]) =>
     `<button class="btn small" data-act="exit" data-dir="${dir}" ${state.busy ? 'disabled' : ''}>${dirLabel(dir)}行 · ${esc(dest)}</button>`
@@ -193,19 +193,27 @@ export function renderDockHtml(): string {
     <span class="cp-pad" aria-hidden="true"></span>
   </div>`;
 
-  return `<section class="dock">
-    <div class="dock-inner">
-      ${blockingCards.join('')}
-      ${journeyStrip}
-      ${pauseStrip}
-      <div class="dock-bottom-grid">
+  const hasDecisionFocus = Object.keys(pendingFree).length > 0 || Object.keys(enc).length > 0 || Object.keys(b).length > 0;
+  const bottomGridHtml = `<div class="dock-bottom-grid ${hasDecisionFocus ? 'is-decision-muted' : ''}">
         <div class="dock-bottom-rows">
           <div class="quick-row">${quickHtml || '<span class="muted small">暂无可用动作</span>'}</div>
           ${chatRow}
           <div class="exit-row"><span class="muted small">邻近：</span>${exitHtml || '<span class="muted small">此地无出口</span>'}<button class="btn tiny ghost" data-act="open-map" title="查看已探地界拓扑图与快捷赶路（M）">地界简图</button></div>
         </div>
         ${compassHtml}
-      </div>
+      </div>`;
+
+  return `<section class="dock ${hasDecisionFocus ? 'has-decision' : ''}">
+    <div class="dock-inner">
+      ${blockingCards.join('')}
+      ${journeyStrip}
+      ${pauseStrip}
+      ${hasDecisionFocus
+        ? `<details class="dock-secondary-fold" data-fold="dock-secondary" ${state.dockSecondaryOpen ? 'open' : ''}>
+            <summary>常规行动与移动<span class="muted small">（请优先处理上方待决事项，或点「先不理会」退出）</span></summary>
+            ${bottomGridHtml}
+          </details>`
+        : bottomGridHtml}
     </div>
   </section>`;
 }

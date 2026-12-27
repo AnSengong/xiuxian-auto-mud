@@ -73,7 +73,9 @@ function renderScarceSection(): string {
       const mineLabel = mine.status === 'won' ? '已夺得' : mine.status === 'lost' ? '竞夺失利' : mine.status === 'missed' ? '来迟错过' : mine.status === 'pending' ? '已报名待裁定' : '';
       const modeLabel = it.mode === 'instant' ? '先到先得' : '竞夺裁定';
       const btn = open && !mine.status
-        ? `<button class="btn small ${bool(it.isAtLocation) ? 'good' : ''}" data-act="scarce-bid" data-id="${esc(str(it.resourceId))}" ${bool(it.isAtLocation) ? '' : 'disabled'}>${bool(it.isAtLocation) ? (it.mode === 'instant' ? '先手夺取' : '参与竞夺') : `需至${esc(str(it.locName))}`}</button>`
+        ? (bool(it.isAtLocation)
+          ? `<button class="btn small good" data-act="scarce-bid" data-id="${esc(str(it.resourceId))}">${it.mode === 'instant' ? '先手夺取' : '参与竞夺'}</button>`
+          : `<button class="btn small is-unavail" data-act="unavail-hint" data-reason="当前不在「${esc(str(it.locName))}」，请先前往该地界再参与争锋。" aria-disabled="true" title="需前往${esc(str(it.locName))}方可参与">需至${esc(str(it.locName))}</button>`)
         : '';
       return `<div class="scarce-card ${open ? '' : 'closed'}">
         <div class="kv"><strong>${esc(str(it.title))}</strong><span class="chip ${open ? 'world' : claimed ? 'fact' : 'host'}">${open ? modeLabel : claimed ? '已归属' : '已过期'}</span></div>
@@ -130,7 +132,6 @@ export function renderRightHtml(): string {
 
   const lifePaneHtml = `
     ${renderLifeSection(rec(host.worldEngine))}
-    ${renderScarceSection()}
 
     <div class="section-title">游历路线</div>
     <div class="route-grid">${routeChips}</div>
@@ -148,14 +149,18 @@ export function renderRightHtml(): string {
     <label class="policy-row"><input type="checkbox" data-policy="allowSafeClaim" ${bool(policy.allowSafeClaim) ? 'checked' : ''} /> 允许领取普通待领物</label>
     <div class="small muted">拜师、战斗、结仇、事件链、气血灵力消耗、损寿/延寿机缘与唯一物品永远须本人确认。</div>
 
-    <div class="section-title">日常随机模拟</div>
-    <label class="policy-row"><input type="checkbox" data-cfg-bool="dailyAi" ${cfg.dailyAi !== false ? 'checked' : ''} /> 启用日常起心动念与途中手记</label>
-    <div class="small muted">开启后游历偶会顺道逛相邻地界或与熟人搭话（不严格死走顺序），每数步由快模型织写手记；红线仍强制暂停。</div>
+    ${renderScarceSection()}
 
-    <div class="section-title">托管概况</div>
-    <div class="kv small"><span class="k">状态</span><span>${stateLabel}</span></div>
-    <div class="kv small"><span class="k">策略 / 详略</span><span>${esc(strategyLabel(str(cfg.strategy, 'travel')))} · ${esc(verbosityLabel(str(cfg.verbosity, 'brief')))}</span></div>
-    <div class="kv small"><span class="k">已推进</span><span>${num(host.steps)} 步</span></div>
+    <details class="fold-block right-fold">
+      <summary>日常模拟与托管概况<span class="muted small" style="float:right;font-weight:400">${num(host.steps)} 步</span></summary>
+      <div style="margin-top:6px">
+        <label class="policy-row"><input type="checkbox" data-cfg-bool="dailyAi" ${cfg.dailyAi !== false ? 'checked' : ''} /> 启用日常起心动念与途中手记</label>
+        <div class="small muted" style="margin-bottom:6px">开启后游历偶会顺道逛相邻地界或与熟人搭话（不严格死走顺序），每数步由快模型织写手记；红线仍强制暂停。</div>
+        <div class="kv small"><span class="k">状态</span><span>${stateLabel}</span></div>
+        <div class="kv small"><span class="k">策略 / 详略</span><span>${esc(strategyLabel(str(cfg.strategy, 'travel')))} · ${esc(verbosityLabel(str(cfg.verbosity, 'brief')))}</span></div>
+        <div class="kv small"><span class="k">已推进</span><span>${num(host.steps)} 步</span></div>
+      </div>
+    </details>
   `;
 
   const worldPaneHtml = renderWorldIncidentsSection()

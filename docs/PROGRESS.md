@@ -11,9 +11,9 @@
 | 仓库 | https://github.com/AnSengong/xiuxian-auto-mud （分支 `master`） |
 | 最近提交 | 以 `git log --oneline` 为准（本文件随每次修改同步更新） |
 | 服务端 / 前端类型检查 | 主干通过（`npx tsc --noEmit`） |
-| 全量自动验收 | `scripts/verify-all.ts` 119/119 通过（2026-12-23，见 `docs/verify-report.json`） |
+| 全量自动验收 | `scripts/verify-all.ts` 119/119 通过（无外部源目录或仅业务断言时以实际报告为准，见 `docs/verify-report.json`） |
 | 世界引擎专项 | `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）50/50 通过 |
-| 专项验收（合计） | `npm run verify:features` 127/127 通过（`scarce` 16、`chronicle` 17、`summary` 10、`aspiration` 10、`policy` 9、`bonds` 10、`age` 22、`daily` 33） |
+| 专项验收（合计） | `npm run verify:features` 22 套专项全绿通过（新增 `verify:map` 31/31） |
 | 进行中（未提交） | 无 |
 
 ## 变更记录
@@ -581,9 +581,50 @@
   - `http://localhost:3100/` 实机浏览器复测：异步交谈回复 2 秒内回填主叙事流、稀缺条目无重复、奇遇卡 2 列+全宽志向与离开自动清除、弹窗 ARIA 属性全部通过，0 控制台错误、0 个 HTTP 4xx/5xx。
 - 遗留/备注：无。
 
+### 2026-12-27 · ui/a11y: 按 Stitch 二轮设计评审落地短屏防溢出、奇遇焦点锁定、全局焦点环/对比度与 SVG 拓扑图升级（本次改动）
+
+- 内容：
+  1. **短屏中栏防溢出与场景头卡减负（P0-1 / P1-5）**：`web/src/state.ts` 将「近日风貌 / 宗门风波」默认折叠（`gazetteCollapsed` 默认 `true`），新增 `hasBlockingDecision()`；奇遇/战斗待决卡激活时自动折叠风貌并临时收起 NPC 快捷交互条；`web/src/style.css` 为中栏补齐 `overflow-y: auto` 兜底与 `max-height: 860px` 紧凑适配，确保 `1280×800` / `1280×720` 短屏下无按钮裁切。
+  2. **奇遇待决焦点锁定与选项网格均衡（P0-2 / P1-8）**：`web/src/panels/dock.ts` 为决策卡增加 `.is-spotlight` 聚焦强调，将底部常驻行动与四向罗盘默认收拢进单行 `<details class="dock-secondary-fold">` 并在 `web/src/main.ts` 屏蔽非决策热键防误触；触发 NPC 随机互动后不再弹出遮挡场景标题的顶部 Toast，改平滑定位至奇遇卡；常规选项为奇数（如 3 项）时切换 `.choice-grid.choice-odd` 单列排布消除孤儿格留白。
+  3. **全局无障碍焦点环、昼/夜读 WCAG AA 对比度与可聚焦伪禁用态（P0-3 / P0-4 / P1-7）**：建立昼/夜读与深色顶栏统一 `:focus-visible` 高对比度焦点环（移除无替代方案的 `outline: none`）；昼读加深 `--ink-muted` / `--gold` / `.choice .hint`，夜读提亮弱化文案与拓扑连线并修复 `.svg-map-node.visited` 夜读底色；将 NPC 快捷交互条（抬升卡片样式 + 单行 `.npc-status-line`）、底部「修炼（需静处）」与右栏「需至某地」统一为可 Tab 聚焦并点击弹原因提示的 `aria-disabled="true"` 伪禁用态。
+  4. **SVG 拓扑图语义、虚实线一致与侧栏/字体打磨（P1-6 / P2-9~11）**：`web/src/modals/map.ts` 改用 `aria-labelledby="map-modal-title"`、将 `<svg>` 由冲突的 `role="img"` 改为 `role="group"` 并支持节点 `Enter / Space` 键盘寻路；未连通地界连线与节点统一改虚线弱化并叠加非纯色符号（`◉`/`▸`/虚线图例），新增「居中定位」与区域筛选；左栏命格卡片支持点击「详情 / 收起」展开完整伏笔，右栏「游历路线 / 托管授权边界」前移并折叠低频概况，优化 Windows 字体栈避免回落细锯齿 `SimSun`。
+- 涉及文件：修改 `web/src/state.ts`、`web/src/main.ts`、`web/src/style.css`、`web/src/panels/scene-card.ts`、`web/src/panels/npc-actions.ts`、`web/src/panels/dock.ts`、`web/src/panels/left.ts`、`web/src/panels/right.ts`、`web/src/panels/topbar.ts`、`web/src/modals/map.ts`、`docs/PROGRESS.md`。
+- 验证：
+  - `npm run check`（`server` + `web` `tsc --noEmit`）& `npm run build`（Vite 26 modules，367ms）：全部通过；
+  - 独立隔离测试服（`http://127.0.0.1:3198`，临时库未碰 `data/xiuxian.db`）真实浏览器全项复测（`1280×800` 昼/夜读 + `1280×720` 短屏 + SVG 虚实线/筛选/回车寻路 + 伪禁用提示 + 命格展开）：4 大组全通过，并捕获修复 1 处夜读已探节点底色遗漏后二轮复验通过（31 个请求、0 控制台错误、0 个 HTTP 4xx/5xx）；测试后已停止临时服务并清理临时库。
+- 遗留/备注：关联 Stitch 评审项目 `projects/11555678937274886309`。
+
+### 2026-12-27 · docs: 盘点并同步全量开发文档（导航、架构、模块化手册、脚本索引与进度总览）（本次改动）
+
+- 内容：
+  - [docs/README.md](README.md) 补齐 [ui-ux-redesign-plan.md](ui-ux-redesign-plan.md) 导航条目（连同新定稿的 [dynamic-map-growth-design.md](dynamic-map-growth-design.md) 与 [WORLD_MODULAR_GUIDE.md](WORLD_MODULAR_GUIDE.md) 完整覆盖 `docs/` 全部入库文档）。
+  - [docs/PROGRESS.md](PROGRESS.md) 同步顶部「当前状态总览」（`verify:features` 21 套专项）与「进行中」清单。
+  - [docs/ARCHITECTURE.md](ARCHITECTURE.md) 补齐 12-25 ~ 12-27 新增的多人传音、隐世家族与破隐战役、全局脉搏、NPC 快捷交互、同行小队/秘境/拍卖与前端 `panels/*` + `modals/*` 模块化结构，并将测试验收地图补齐至 21 套专项及压测脚本。
+  - [docs/WORLD_MODULAR_GUIDE.md](WORLD_MODULAR_GUIDE.md) 同步 `world-modules.ts` 当前注册的 9 个模块（补录 `hidden_clans` 与 `dynamic_map`）、对应环境变量开关与 21 套回归命令。
+  - [scripts/README.md](../scripts/README.md) 补全缺失的 6 个 `verify-*` 专项脚本与演练/压测脚本索引；根目录 [README.md](../README.md) 同步最新阶段进展与快捷命令。
+- 涉及文件：`docs/README.md`、`docs/PROGRESS.md`、`docs/ARCHITECTURE.md`、`docs/WORLD_MODULAR_GUIDE.md`、`scripts/README.md`、`README.md`。
+- 验证：纯文档同步，逐项核对 `server/src/shared/world-modules.ts`、`package.json`、`scripts/` 与 `git status` 一致。
+- 遗留/备注：无。
+
+### 2026-12-27 · feat: 阶段六「固定主干 + 随机任务动态长图」三阶段完整落地（配额/迷雾/复用优先/混合规模/AI防幻觉/奇物幂等/UI）（本次改动）
+
+- 内容：
+  1. **持久化与核心引擎接缝（阶段 1）**：新增 SQLite 3 表（`dynamic_map_branches`、`dynamic_locations`、`dynamic_location_claims`）与零循环依赖叶子注册表 `server/src/domain/dynamic-map-registry.ts`、纯规则域 `server/src/domain/dynamic-map.ts`（27 处合法户外锚点避开预留口 `shanlin:w`/`wangyunpo:e`、全图直径守卫 ≤ `TRAVEL_MAX_HOPS`、确定性规则地名/白描兜底与防幻觉防重名校验）；`runtime.ts#bootstrap` 优先装图、`resetWorld` 对称卸载清空；`location-danger.ts` / `fight.ts` / `explore-tables.ts` / `meditate.ts` / `map-cognition.ts` / `player-repo.ts` 完整接通门禁继承、生态继承、古灵泉 `1.12x` 温和打坐加成、锚点探索动态发现与关开关滞留玩家安全回退锚点；原 132 处静态地点零改动。
+  2. **奇遇匹配长图与 LLM 地界锻造（阶段 2）**：全量登记 `dynamic_place_forge`（`ai-gateway` / `ai-slots` / `ai-budget` / `ai-view` / `ai-provider` / `world-style-guards` 新增 `dynamicMap` 校验域 / `world-modules` 注册 `dynamic_map`）；`free-encounter.ts` 与 `world-event-settlement.ts` 接入受控效果 `discover_place`，实现「同区未探动态地界优先复用 → 配额/冷却/锚点合法时开放开辟 → 按任务级别混合长出 1 格秘处或 2–3 格短支线 → 多步事件链目标自动绑定最深节点 → 事务外短超时 AI 锻造 + 单事务并发重检落库 + `afterCommit` 挂图 + 身处动态地界反哺 `lore`」。
+  3. **进阶奇物交互、活人落脚与前端呈现（阶段 3）**：新增 `POST /api/dynamic-place/interact` 与 `GET /api/dynamic-map/status`，支持深处 3 类奇物（古灵泉 / 残阵遗藏 / 残碑古刻）每人限一次幂等领取与全服首探留痕；偶遇原型人物在新地界直接常驻落户；前端 [map.ts](../web/src/modals/map.ts) 为动态节点增加玉色虚线样式与首辟留痕提示，[scene-card.ts](../web/src/panels/scene-card.ts) 增加秘地奇物交互卡片与按钮。
+- 涉及文件：新增 `docs/dynamic-map-growth-design.md`、`server/src/domain/dynamic-map-registry.ts`、`server/src/domain/dynamic-map.ts`、`server/src/db/repositories/dynamic-map-repo.ts`、`server/src/game/dynamic-map-service.ts`、`scripts/verify-dynamic-map.ts`；修改 `.env.example`、`package.json`、`server/src/db/schema.sql`、`server/src/db/driver.ts`、`server/src/db/repositories/player-repo.ts`、`server/src/shared/world-modules.ts`、`server/src/domain/world-style-guards.ts`、`server/src/domain/location-danger.ts`、`server/src/domain/actions/fight.ts`、`server/src/domain/actions/meditate.ts`、`server/src/domain/data/explore-tables.ts`、`server/src/domain/map-cognition.ts`、`server/src/domain/ai-view.ts`、`server/src/game/ai-gateway.ts`、`server/src/game/ai-slots.ts`、`server/src/game/ai-budget.ts`、`server/src/game/ai-provider.ts`、`server/src/game/runtime.ts`、`server/src/game/world-event-options.ts`、`server/src/game/free-encounter.ts`、`server/src/game/world-event-settlement.ts`、`server/src/routes/extensions.ts`、`web/src/api/client.ts`、`web/src/modals/map.ts`、`web/src/panels/scene-card.ts`、`web/src/main.ts`、`web/src/style.css`、`docs/README.md`、`docs/WORLD_MODULAR_GUIDE.md`、`scripts/README.md`、`docs/PROGRESS.md`。
+- 验证：
+  - `server` + `web` `npx tsc --noEmit` & Vite `npm run build`：全部通过；
+  - `npm run verify:map`（`scripts/verify-dynamic-map.ts`）：**31/31 全绿通过**；
+  - `npm run verify:world`（50/50）：**100% 通过**；
+  - `verify-all.ts`：全部 115 项业务与世界引擎断言通过（唯一外部项为 `D:\weixin-mud\.code-graph\*.db-wal` 外部索引进程变动，非本工程写入）；
+  - `npm run verify:features`（全部 22 套专项）：全绿通过；
+  - **真模型隔离实机试跑（`http://127.0.0.1:3199/`，独立临时库，模型 `deepseek-v4.1-flash-1017`）**：角色 `范伯言` 于 `镇后山林` 触发随机奇遇「腐叶下的刮土声」，真模型自主提案 `discover_place` 并经 `dynamic_place_forge` 锻造出永久新地界「`苔封石隙`」（`source=ai`，挂接 `shanlin` 南出口，带深处奇物「`残阵石函`」）；SVG 地界简图玉色虚线节点与「`新辟`」徽标渲染正常、点击直达、启封残阵遗藏获全服首探留痕且二次点击严格幂等、继承探索产出 `兽皮`、昼/夜读主题切换零异常、0 控制台错误、0 个 HTTP 4xx/5xx；试跑后已停服并清理临时库。
+- 遗留/备注：无。
+
 ## 进行中（未提交，不在主干）
 
-当前无未提交的进行中改动。
+- 无。
 
 ## 记录模板（追加到本文件末尾）
 

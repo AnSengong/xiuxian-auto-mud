@@ -38,6 +38,12 @@ import { npcDefOf } from '../domain/npc-registry.ts';
 import { playerStageName } from '../domain/cultivation/player-stage.ts';
 import { activeWorldStyle } from '../domain/world-style-guards.ts';
 import { isAllowedWorldShiftTarget, qualitativeBandOfVar } from '../domain/world-shift.ts';
+import { DYNAMIC_MAP_THEMES, isDynamicMapTheme } from '../domain/dynamic-map.ts';
+import {
+  prepareDynamicPlaceForge,
+  resolveFrontierContext,
+  type PreparedDynamicPlaceForge
+} from './dynamic-map-service.ts';
 import { isWorldModuleAiEnabled } from '../shared/world-modules.ts';
 import { honorificGuidanceOf, npcAgeProfileOf, playerAgeViewOf } from '../domain/age-lifespan.ts';
 import { gainCult } from '../domain/store.ts';
@@ -99,6 +105,17 @@ export interface FreeResolveResult {
     stones?: number; cult?: number; mp?: number; hp?: number; item?: string; pending?: boolean;
     retreat?: boolean; rumor?: boolean; lifespanDelta?: number;
     worldShift?: { key: WorldVarKey; name: string; delta: number; beforeBand: string; afterBand: string };
+    discoveredPlace?: {
+      branchId: string;
+      branchTitle: string;
+      anchorName: string;
+      entryId: string;
+      entryName: string;
+      deepId: string;
+      deepName: string;
+      nodes: number;
+      reused?: boolean;
+    };
   };
   aiUsed?: boolean;
 }
@@ -309,7 +326,13 @@ export function inspectFreeEncounterProposal(raw: unknown, env: InspectEnv):
       if(types.has(e.type)) return reject('duplicate_effect');
       types.add(e.type);
       const targeted=['status_add','relation_delta','trigger_battle','world_shift'].includes(e.type);
-      if(!exactKeys(e,targeted?['type','magnitude','target']:['type','magnitude'])) return reject('effect_keys');
+      const optionalTarget = e.type === 'discover_place';
+      const allowedEffectKeys = targeted
+        ? ['type','magnitude','target']
+        : optionalTarget && Object.hasOwn(e, 'target')
+          ? ['type','magnitude','target']
+          : ['type','magnitude'];
+      if(!exactKeys(e,allowedEffectKeys)) return reject('effect_keys');
       if(!FREE_MAGNITUDES.some(m=>m===e.magnitude)) return reject('magnitude_invalid');
       if(targeted && typeof e.target!=='string') return reject('target_invalid');
       if(e.type==='status_add' && !ALLOWED_EVENT_STATUS_IDS.some(x=>x===e.target)) return reject('status_invalid');
@@ -317,6 +340,8 @@ export function inspectFreeEncounterProposal(raw: unknown, env: InspectEnv):
       if(e.type==='trigger_battle' && !env.limits?.beasts.some(x=>x===e.target)) return reject('battle_target');
       if(e.type==='world_shift' && !(env.limits?.worldShifts.some(x=>x.target===e.target) ?? isAllowedWorldShiftTarget(env.loc, e.target)))
         return reject('world_shift_target');
+      if(e.type==='discover_place' && Object.hasOwn(e, 'target') && !isDynamicMapTheme(e.target))
+        return reject('discover_theme_invalid');
     }
     if(types.has('retreat') && types.size!==1) return reject('retreat_exclusive');
     if(types.has('trigger_battle') && [...types].some(t=>!['mp_cost','hp_damage','trigger_battle'].includes(t))) return reject('battle_unsettled');
@@ -426,7 +451,8 @@ function worldContext(p:Player,source:EventSource,focusNpcId?:string) {
   const focusNpc = focusNpcId ? npcs.find(n => n.id === focusNpcId) : undefined;
   const focusSt = focusNpcId ? w.npc[focusNpcId] : undefined;
   const focusDef = focusNpcId ? npcDefOf(w, focusNpcId) : null;
-  const limits=limitsFor(p,state.chain,!!chain,npcs.length,state.clues.length);
+  const frontier = resolveFrontierContext(p, w);
+  const limits=limitsFor(p,state.chain,!!chain,npcs.length,state.clues.length,frontier);
   const worldDynamicNpcs = Object.entries(w.npcDefs ?? {})
     .map(([id, d]) => ({ id, name: d.identity?.name ?? '' }))
     .filter(x => x.name.length > 0);
@@ -498,6 +524,40 @@ function worldContext(p:Player,source:EventSource,focusNpcId?:string) {
       ? `延续既有事件链，必须沿用旧人姓名「${limits.lockedArchetypeName}」`
       : '新偶遇可自由拟定 2~4 字古风中文姓名（勿用数字或与已知熟人重名），name_candidates 仅作风格参考；可附 persona_hint（≤36字外貌/执念白描）',
     existing_dynamic_names:[...takenDynamicNames].slice(0,24),
+    ...(frontier.mode === 'inside_dynamic' && frontier.currentDynamic ? {
+      dynamic_place_context: {
+        branch_title: frontier.currentDynamic.branchTitle,
+        node_name: frontier.currentDynamic.nodeName,
+        lore: frontier.currentDynamic.lore,
+        discoverer: frontier.currentDynamic.discovererName,
+        origin_title: frontier.currentDynamic.originTitle,
+        ...(frontier.currentDynamic.featureName ? {
+          feature_name: frontier.currentDynamic.featureName,
+          feature_claimed: !!frontier.currentDynamic.featureClaimed
+        } : {}),
+        instruction: '玩家当前身处这片由过往奇遇开辟的新地界，场景与冲突宜紧扣此地风貌与来历展开。'
+      }
+    } : {}),
+    ...(frontier.mode === 'reuse_existing' && frontier.reusableBranch ? {
+      existing_frontier_rumor: {
+        title: frontier.reusableBranch.title,
+        lore: frontier.reusableBranch.lore,
+        near_anchor: frontier.reusableBranch.anchorName,
+        discoverer: frontier.reusableBranch.discovererName,
+        instruction: '本大区已有一处前人开辟但玩家尚未发现的隐秘地界；可在合适选项中借传闻、痕迹或 clue_add 引出此地线索，不必另辟新地。'
+      }
+    } : {}),
+    ...(frontier.mode === 'can_grow' && frontier.growthHint ? {
+      frontier_growth_hint: {
+        zone_name: frontier.growthHint.zoneTitle,
+        near_anchor: frontier.growthHint.anchorName,
+        terrain: frontier.growthHint.anchorTerrain,
+        max_new_nodes: Math.min(3, frontier.growthHint.remainingZoneNodes, frontier.growthHint.remainingGlobalNodes),
+        preferred_themes: frontier.growthHint.preferredThemes,
+        instruction: '本次快照允许在合适探索/查探选项中使用 discover_place（可选 target 取自 allowed_discover_themes）；若与 start_chain 搭配可延伸 2~3 格秘径并让后续事件链落在新地界深处。'
+      },
+      allowed_discover_themes: DYNAMIC_MAP_THEMES
+    } : {}),
     allowed_event_types:EVENT_TYPES,allowed_effects:limits.effects,
     allowed_status_ids:ALLOWED_EVENT_STATUS_IDS,beasts_by_region:limits.beasts,items_by_tag:{materials:limits.items},
     allowed_world_shifts:limits.worldShifts.map(s=>({target:s.target,label:s.label,current_band:qualitativeBandOfVar(w,s.varKey)})),
@@ -543,6 +603,9 @@ function normalizeLiveWorldProposal(raw: unknown): unknown {
           if (!isRecord(e)) return e;
           const targeted = typeof e.type === 'string' && ['status_add', 'relation_delta', 'trigger_battle', 'world_shift'].includes(e.type);
           if (!targeted && (e.target === null || e.target === '')) {
+            const ec = { ...e }; delete ec.target; return ec;
+          }
+          if (e.type === 'discover_place' && typeof e.target === 'string' && !isDynamicMapTheme(e.target)) {
             const ec = { ...e }; delete ec.target; return ec;
           }
           return e;
@@ -867,6 +930,54 @@ const MAG_INDEX: Record<FreeMagnitude, 1 | 2 | 3> = { small: 1, medium: 2, large
 
 /** 玩家拍板：先规则检定与落账（同步事务），再让 LLM 做结果演绎（失败回退事实原文）。 */
 export async function resolveFreeEncounter(playerId: string, choiceId: string, eventId?: string): Promise<FreeResolveResult> {
+  // 若玩家所选选项包含 discover_place，在事务外先做短超时 AI 地界预锻造（零 DB/内存写入，失败退回规则草案）
+  let preparedDynamicPlace: PreparedDynamicPlaceForge | null = null;
+  let reusableFrontierBranchId: string | undefined;
+  try {
+    const db = getDb();
+    const peekRow = db.prepare('SELECT * FROM free_encounters WHERE player_id = ?').get(playerId) as Record<string, unknown> | undefined;
+    const peekParsed = peekRow ? pendingRowOf(peekRow) : null;
+    if (peekParsed && peekParsed.status === 'pending' && peekParsed.event_id === eventId && 'schema_version' in peekParsed.proposal) {
+      const peekPlayer = loadPlayerById(playerId);
+      if (peekPlayer) {
+        const w = world();
+        const frontier = resolveFrontierContext(peekPlayer, w);
+        if (frontier.mode === 'reuse_existing' && frontier.reusableBranch) {
+          reusableFrontierBranchId = frontier.reusableBranch.branchId;
+        }
+        const isAsp = choiceId === 'ASP';
+        const aspChoice = isAsp ? aspirationChoiceFor(peekPlayer, peekParsed.proposal) : null;
+        const peekChoice = isAsp ? aspChoice : peekParsed.proposal.choices.find(c => c.id === choiceId);
+        const discoverEff = peekChoice && 'effects' in peekChoice
+          ? peekChoice.effects.find(e => e.type === 'discover_place')
+          : undefined;
+        if (discoverEff && peekChoice && frontier.mode === 'can_grow') {
+          const seed = `${playerId}:${eventId ?? peekParsed.createdTick}:${choiceId}`;
+          const aspBonus = aspChoice ? aspChoice.checkBonus : 0;
+          const traitBonus = peekChoice.check_req ? traitCheckBonusOf(peekPlayer.id, peekChoice.check_req.attr) : 0;
+          const townGz = peekChoice.check_req ? townGazetteForLocation(peekPlayer.loc) : null;
+          const sectAf = peekChoice.check_req ? sectAffairForLocation(peekPlayer.loc) : null;
+          const bonusMod = aspBonus + traitBonus + (townGz?.mods.exploreCheckMod ?? 0) + (sectAf?.mods.checkMod ?? 0);
+          const preCheck = peekChoice.check_req ? checkAttr(peekPlayer, peekChoice.check_req.attr, peekChoice.check_req.dc, seed, bonusMod) : null;
+          const willPass = !preCheck || preCheck.outcome === 'success' || preCheck.outcome === 'crit_success';
+          if (willPass && eventId) {
+            const hasChain = peekChoice.effects.some(e => e.type === 'start_chain');
+            preparedDynamicPlace = await prepareDynamicPlaceForge({
+              player: peekPlayer,
+              world: w,
+              eventId,
+              originTitle: peekParsed.proposal.title,
+              originNarrative: peekParsed.proposal.narrative,
+              hasChain,
+              magnitude: discoverEff.magnitude,
+              requestedTheme: discoverEff.target
+            });
+          }
+        }
+      }
+    }
+  } catch { /* 预锻造异常静默跳过，事务内走确定性规则兜底 */ }
+
   const afterCommit:Array<()=>void>=[];
   let newlyMaterialized: EncounterMaterializeResult | null = null;
   let newlyGrantedTrait: { traitId: string; themeHint: string } | null = null;
@@ -916,6 +1027,8 @@ export async function resolveFreeEncounter(playerId: string, choiceId: string, e
         const note = notes.length ? notes.join('；') : undefined;
         return settleWorldChoice({
           p,proposal:parsed.proposal,choice,eventId,source:parsed.source,check,note,afterCommit,
+          preparedDynamicPlace,
+          reusableFrontierBranchId,
           onMaterialized: m => { newlyMaterialized = m; },
           onTraitGranted: t => { newlyGrantedTrait = t; },
           onCascadeEvents: evs => { cascadeEvents = evs; }

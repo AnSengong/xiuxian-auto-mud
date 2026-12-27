@@ -52,6 +52,7 @@ import { sectPlaceOf } from './data/sects.ts';
 import { selectedSectId } from './sect-account.ts';
 import { isSectMember } from './sect-membership.ts';
 import {advancedDisclosureAllowed} from './post-golden-disclosure.ts';
+import { dynamicDiscoveriesAt } from './dynamic-map-registry.ts';
 
 const DIRS: readonly ExitDir[] = ['n', 'e', 's', 'w'];
 const DIR_CN: Readonly<Record<ExitDir, string>> = { n: '北', e: '东', s: '南', w: '西' };
@@ -295,6 +296,26 @@ export function revealRoute(p: Player, from: string, dir: ExitDir, cause: MapRev
 }
 
 /**
+ * 阶段六动态长图事务专用写入口：在 `BEGIN IMMEDIATE` 事务落库前写下即将于 `afterCommit`
+ * 挂载的新地点名与入口走法（仅限新长出的 `dyn_*` 节点与已校验的锚点空闲出口，避免事务内提前污染内存 LOCATIONS）。
+ */
+export function revealDynamicFrontierInTx(
+  p: Player,
+  input: { entryId: string; deepId?: string; anchorLoc: string; anchorDir: ExitDir; cause?: MapRevealCause }
+): void {
+  const cause = input.cause ?? 'quest';
+  const m = (p.flags.mapKnowledge ??= {});
+  const places = (m.places ??= {});
+  const routes = (m.routes ??= {});
+  if (places[input.entryId] === undefined) places[input.entryId] = cause;
+  if (input.deepId && input.deepId !== input.entryId && places[input.deepId] === undefined) {
+    places[input.deepId] = cause;
+  }
+  const routeKey = input.anchorLoc + '>' + input.anchorDir;
+  if (routes[routeKey] === undefined) routes[routeKey] = cause;
+}
+
+/**
  * ★ **抵达**（`actions/move` 在落地后调用）：记下**真实走通的这一步与回程那一步**
  * （原路当然认得回去 —— "已知返回路线保持可用"）。
  *
@@ -345,6 +366,13 @@ export function discoverOnExplore(p: Player, loc: string, deep: boolean): Discov
     if (d.via === 'explore' && deep) continue;
     const placeSeen = d.place === undefined || isPlaceKnown(p, d.place);
     const routeSeen = d.dir === undefined || isRouteKnown(p, loc, d.dir);
+    if (placeSeen && routeSeen) continue;
+    return d;
+  }
+  for (const d of dynamicDiscoveriesAt(loc)) {
+    if (!Object.hasOwn(LOCATIONS, d.place)) continue;
+    const placeSeen = isPlaceKnown(p, d.place);
+    const routeSeen = isRouteKnown(p, loc, d.dir);
     if (placeSeen && routeSeen) continue;
     return d;
   }

@@ -29,6 +29,12 @@ import {
   worldShiftTargetLabel
 } from '../domain/world-shift.ts';
 import { LOCATIONS } from '../domain/world-data.ts';
+import {
+  materializeDynamicPlaceInTx,
+  revealReusableFrontierInTx,
+  type MaterializeDynamicPlaceResult,
+  type PreparedDynamicPlaceForge
+} from './dynamic-map-service.ts';
 import type { GameEvent, Player, WorldVarKey } from '../domain/types.ts';
 import type { EventSource } from './llm-world-engine.ts';
 import type { FreeResolveResult, WorldProposal } from './free-encounter.ts';
@@ -41,6 +47,8 @@ type Choice={id:string;label:string;intent_tag:WorldProposal['choices'][number][
 type Input={
   p:Player; proposal:WorldProposal; choice:Choice; eventId:string; source:EventSource;
   check:FreeResolveResult['check']; note?:string; afterCommit:Array<()=>void>;
+  preparedDynamicPlace?: PreparedDynamicPlaceForge | null;
+  reusableFrontierBranchId?: string;
   onMaterialized?:(m:EncounterMaterializeResult)=>void;
   onTraitGranted?:(t:{traitId:string;themeHint:string})=>void;
   onCascadeEvents?:(events:GameEvent[])=>void;
@@ -59,7 +67,7 @@ function readWorldShiftUsedToday(playerId: string, day: number): number {
 }
 
 /** 已在 BEGIN IMMEDIATE 内。角色由本次事务单独加载，世界里的 NPC 与世界变量只在提交成功后更新内存。 */
-export function settleWorldChoice({p,proposal,choice,eventId,source,check,note,afterCommit,onMaterialized,onTraitGranted,onCascadeEvents}:Input) {
+export function settleWorldChoice({p,proposal,choice,eventId,source,check,note,afterCommit,preparedDynamicPlace,reusableFrontierBranchId,onMaterialized,onTraitGranted,onCascadeEvents}:Input) {
   const w=world(), tick=w.tick, db=getDb(), state=progressOf(p.id,tick);
   const prior=source.mode==='chain'?state.chain:null;
   const success=!check || check.outcome==='success' || check.outcome==='crit_success';
@@ -84,6 +92,8 @@ export function settleWorldChoice({p,proposal,choice,eventId,source,check,note,a
   if(success && choice.intent_tag==='help' && !willFight && !choice.effects.some(e=>e.type==='retreat'))
     facts.push('已出手相助'+(people[0]??''));
   let clue=false, rumor=false;
+  let discoveredPlace: Extract<MaterializeDynamicPlaceResult, { created: true }> | null = null;
+  const createdLocNames = new Map<string, string>();
   let shiftedWorld: { varKey: WorldVarKey; dir: 'up' | 'down'; before: number; after: number; actualDelta: number } | null = null;
   const pendingBonds:Array<{npcId:string;eventKind:BondEventKind;delta:number;scoreBefore:number;scoreAfter:number;reason:string;key:string}>=[];
   for(const [index,e] of choice.effects.entries()) {
@@ -242,20 +252,78 @@ export function settleWorldChoice({p,proposal,choice,eventId,source,check,note,a
         }
         break;
       }
+      case 'discover_place': {
+        const hasChain = choice.effects.some(ef => ef.type === 'start_chain');
+        const built = materializeDynamicPlaceInTx({
+          world: w,
+          player: p,
+          eventId,
+          originTitle: proposal.title,
+          hasChain,
+          magnitude: e.magnitude,
+          requestedTheme: e.target,
+          prepared: preparedDynamicPlace,
+          afterCommit
+        });
+        if (built.created) {
+          discoveredPlace = built;
+          for (const node of built.nodes) createdLocNames.set(node.locationId, node.name);
+          const dirCn = ({ n: '北', s: '南', e: '东', w: '西' } as const)[built.anchorDir];
+          applied.discoveredPlace = {
+            branchId: built.branch.branchId,
+            branchTitle: built.branch.title,
+            anchorName: built.anchorName,
+            entryId: built.entryId,
+            entryName: built.entryName,
+            deepId: built.deepId,
+            deepName: built.deepName,
+            nodes: built.nodes.length
+          };
+          const tail = built.nodes.length > 1
+            ? `（由此可深入「${built.deepName}」，共新辟 ${built.nodes.length} 处地界）`
+            : '（已记入你的地界简图）';
+          facts.push(`循线索在${built.anchorName}${dirCn}侧探出新地界「${built.entryName}」${tail}`);
+        } else {
+          clue = true;
+          facts.push('顺着暗痕细辨片刻，未另辟新径，只记下几处边地旧迹');
+        }
+        break;
+      }
       case 'clue_add':clue=true;facts.push('记下此地的线索');break;
       case 'rumor_add':rumor=true;applied.rumor=true;facts.push('在当地放出打听消息的口信');break;
       case 'retreat':applied.retreat=true;facts.push('你选择抽身退开');break;
       case 'start_chain':break;
     }
   }
+  // 复用优先：同区已有未探动态支线时，非退避且成功探索/线索选项可直接揭示该已有新地界入口
+  if (!discoveredPlace && reusableFrontierBranchId && success && !applied.retreat && (clue || ['observe','gather','talk','track','risk','help'].includes(choice.intent_tag))) {
+    const reused = revealReusableFrontierInTx(p, reusableFrontierBranchId);
+    if (reused.revealed && reused.entryName && reused.anchorName) {
+      facts.push(`顺着风声得知${reused.anchorName}外围隐径通往「${reused.entryName}」（已记入地界简图）`);
+      applied.discoveredPlace = {
+        branchId: reusableFrontierBranchId,
+        branchTitle: reused.entryName,
+        anchorName: reused.anchorName,
+        entryId: '',
+        entryName: reused.entryName,
+        deepId: '',
+        deepName: reused.entryName,
+        nodes: 1,
+        reused: true
+      };
+    }
+  }
   if(!success && !partial) facts.push('此行未能如愿');
   const next=success?choice.chain_next:undefined;
   const incidentStart=prior?.incidentStart??(source.mode==='opportunity' && source.kind==='incident'?source.id:undefined);
-  const locations=!incidentStart && archetype==='herb_gatherer' && p.loc==='guandao'?['zhenzhong','yaopu']:[p.loc];
+  const locations=discoveredPlace
+    ? [discoveredPlace.deepId]
+    : (!incidentStart && archetype==='herb_gatherer' && p.loc==='guandao'?['zhenzhong','yaopu']:[p.loc]);
   const lastResult=facts.join('；');
+  const locNameOf = (id: string) => createdLocNames.get(id) ?? LOCATIONS[id]?.name ?? id;
   if(next) {
     if(state.chain && !prior || (prior?.step??0)>=2) throw Error('chain_conflict');
-    facts.push('留下线索「'+next.chain_title+'」：'+next.hint+'（'+locations.map(id=>LOCATIONS[id]!.name).join('或')+'）');
+    facts.push('留下线索「'+next.chain_title+'」：'+next.hint+'（'+locations.map(locNameOf).join('或')+'）');
   } else if(prior) facts.push('「'+prior.title+'」到此为止');
   const ruleText='地点：'+loc+'；奇遇「'+proposal.title+'」；选择「'+choice.label+'」；'+facts.join('；')+'。';
   const factEventId=appendEventsWithIds(w,[{t:'epic',actor:p.id,loc:p.loc,audience:'self',text:ruleText,

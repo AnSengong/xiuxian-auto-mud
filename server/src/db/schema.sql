@@ -1335,5 +1335,58 @@ CREATE TABLE IF NOT EXISTS clan_campaign_contribs (
 );
 CREATE INDEX IF NOT EXISTS idx_clan_contrib_camp_phase ON clan_campaign_contribs(campaign_id, phase, actor_id);
 
+-- ============ 独立项目：阶段六 · 固定主干 + 随机任务动态长图（永久落库） ============
+CREATE TABLE IF NOT EXISTS dynamic_map_branches (
+  branch_id            TEXT PRIMARY KEY,
+  zone                 TEXT NOT NULL,
+  anchor_loc           TEXT NOT NULL UNIQUE,
+  anchor_dir           TEXT NOT NULL CHECK(anchor_dir IN ('n','s','e','w')),
+  tier                 TEXT NOT NULL CHECK(tier IN ('spot','branch','deep_branch')),
+  theme                TEXT NOT NULL CHECK(theme IN ('ruins','herb_hollow','cave','water_cove','shrine','mine_vein')),
+  title                TEXT NOT NULL,
+  lore                 TEXT NOT NULL,
+  discovery_receipt    TEXT NOT NULL,
+  discoverer_player_id TEXT NOT NULL,
+  discoverer_name      TEXT NOT NULL,
+  origin_event_id      TEXT NOT NULL UNIQUE,
+  origin_title         TEXT NOT NULL,
+  source               TEXT NOT NULL DEFAULT 'rule' CHECK(source IN ('rule','ai')),
+  created_day          INTEGER NOT NULL,
+  created_tick         INTEGER NOT NULL,
+  UNIQUE(anchor_loc, anchor_dir)
+);
+CREATE INDEX IF NOT EXISTS idx_dynamic_map_branches_zone ON dynamic_map_branches(zone, created_tick DESC);
+
+CREATE TABLE IF NOT EXISTS dynamic_locations (
+  location_id      TEXT PRIMARY KEY,
+  branch_id        TEXT NOT NULL REFERENCES dynamic_map_branches(branch_id),
+  depth            INTEGER NOT NULL CHECK(depth >= 0 AND depth <= 2),
+  name             TEXT NOT NULL UNIQUE,
+  tag              TEXT NOT NULL CHECK(tag IN ('野','山','界')),
+  desc             TEXT NOT NULL,
+  exits_json       TEXT NOT NULL CHECK(json_valid(exits_json)),
+  zone             TEXT NOT NULL,
+  danger           INTEGER NOT NULL CHECK(danger >= 0 AND danger <= 5),
+  inherit_gate_loc TEXT NOT NULL,
+  ecology_anchor   TEXT NOT NULL,
+  feature_kind     TEXT CHECK(feature_kind IS NULL OR feature_kind IN ('spirit_spring','sealed_cache','ancient_stele')),
+  feature_name     TEXT,
+  feature_desc     TEXT,
+  created_tick     INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_dynamic_locations_branch ON dynamic_locations(branch_id, depth);
+CREATE INDEX IF NOT EXISTS idx_dynamic_locations_zone ON dynamic_locations(zone);
+
+CREATE TABLE IF NOT EXISTS dynamic_location_claims (
+  location_id    TEXT NOT NULL REFERENCES dynamic_locations(location_id),
+  player_id      TEXT NOT NULL,
+  claimed_tick   INTEGER NOT NULL,
+  is_world_first INTEGER NOT NULL DEFAULT 0,
+  reward_summary TEXT NOT NULL,
+  PRIMARY KEY (location_id, player_id)
+);
+CREATE INDEX IF NOT EXISTS idx_dynamic_claims_player ON dynamic_location_claims(player_id, claimed_tick DESC);
+
+
 
 

@@ -12,7 +12,7 @@
  *    与「正常古风文学量词」（如「一枚旧符」「十年前」「半枚玉佩」「三五同门」），防止误杀。
  */
 
-export type WorldClaimScope = 'trait' | 'npcDossier' | 'townGazette' | 'sect' | 'dailyIntent';
+export type WorldClaimScope = 'trait' | 'npcDossier' | 'townGazette' | 'sect' | 'dailyIntent' | 'dynamicMap';
 
 export interface WorldStyleVoice {
   /** 题材称谓，例如「仙侠文字 MUD」 */
@@ -115,7 +115,8 @@ export const XIANXIA_GUFENG_STYLE: WorldStyleProfile = Object.freeze({
       npcDossier: /已赠予|已获赠|送给你|赠你|已收徒|当场斩杀|已经击杀|已经突破|突破成功/,
       townGazette: /已经毁灭|屠镇|灭门|已赠予|获得灵石|突破成功|必胜/,
       sect: /灭门|屠宗|已经毁灭|已赠予|获得灵石|突破成功|必胜|必定成功/,
-      dailyIntent: /获得|得到|拾取|捡到|摸出|收下|斩杀|击杀|杀死|诛杀|陨落|身死|突破成功|破境成功|拜入|结为道侣|赠予|赠送|必定成功/
+      dailyIntent: /获得|得到|拾取|捡到|摸出|收下|斩杀|击杀|杀死|诛杀|陨落|身死|突破成功|破境成功|拜入|结为道侣|赠予|赠送|必定成功/,
+      dynamicMap: /已赠予|送给你|获得灵石|已经斩杀|当场击杀|突破成功|必胜|必定成功|屠镇|灭门/
     }),
     nameRules: Object.freeze({
       traitNameRe: /^[\u4e00-\u9fff]{2,6}$/,

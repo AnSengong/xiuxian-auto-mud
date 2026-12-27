@@ -122,6 +122,7 @@ export interface AppState {
   bondsData: Rec[];
   bondsFilter: BondsFilter;
   mapOpen: boolean;
+  mapTagFilter: string;
   hotkeysOpen: boolean;
   pauseBannerDismissed: boolean;
 
@@ -130,6 +131,8 @@ export interface AppState {
   theme: ThemeMode;
   fontScale: FontScale;
   gazetteCollapsed: boolean;
+  dockSecondaryOpen: boolean;
+  expandedTraits: Set<string>;
 
   /** 视觉反馈（数值浮动增量、里程碑仪式横幅、AI 情境等待） */
   prevStats: StatSnapshot | null;
@@ -195,13 +198,16 @@ export const state: AppState = {
   bondsData: [],
   bondsFilter: 'all',
   mapOpen: false,
+  mapTagFilter: 'all',
   hotkeysOpen: false,
   pauseBannerDismissed: false,
 
   logFilter: 'all',
   theme: loadPref<ThemeMode>('xiuxian_theme', ['paper', 'ink'], 'paper'),
   fontScale: loadPref<FontScale>('xiuxian_font', ['sm', 'md', 'lg'], 'md'),
-  gazetteCollapsed: loadBoolPref('xiuxian_gazette_fold', false),
+  gazetteCollapsed: loadBoolPref('xiuxian_gazette_fold', true),
+  dockSecondaryOpen: false,
+  expandedTraits: new Set(),
 
   prevStats: null,
   statDeltas: [],
@@ -257,4 +263,13 @@ export function pushLog(entry: Omit<LogEntry, 'time'> & { time?: string }): bool
 
 export function isAnyModalOpen(): boolean {
   return state.accountOpen || state.settingsOpen || state.bioOpen || state.summaryOpen || state.bondsOpen || state.mapOpen || state.hotkeysOpen;
+}
+
+/** 当前是否存在必须优先处理的待决奇遇、固定奇遇或战斗卡片。 */
+export function hasBlockingDecision(): boolean {
+  const host = state.status;
+  const snap = rec(host.snapshot);
+  return Object.keys(rec(host.pendingFree)).length > 0
+    || Object.keys(rec(snap.encounter)).length > 0
+    || Object.keys(rec(snap.battle)).length > 0;
 }

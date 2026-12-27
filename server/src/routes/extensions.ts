@@ -15,6 +15,7 @@ import {
   listScarceResources, bidScarceResource, resolveScarceContention
 } from '../game/scarce-resources.ts';
 import { listWorldChatMessages, postWorldChatMessage } from '../game/world-chat-service.ts';
+import { dynamicMapDiagnostics, interactDynamicFeature } from '../game/dynamic-map-service.ts';
 import { aiSettingsView, saveAiSettings } from '../game/ai-settings.ts';
 import {
   AI_PROXY, AI_NO_PROXY, AI_PROXY_SLOTS, AI_FALLBACK_MODEL, AI_SLOT_FAST_MODEL, AI_SLOT_NARRATIVE_MODEL, AI_SLOT_JUDGE_MODEL,
@@ -182,7 +183,24 @@ export function registerExtensions(app: FastifyInstance): void {
     return { ok: true, slots: { note: '判定提案/分类走 judge，叙事走 narrative，其余走 fast', map: {
       free_encounter_proposal: slotOfKind('free_encounter_proposal'),
       free_encounter_result: slotOfKind('free_encounter_result'),
+      dynamic_place_forge: slotOfKind('dynamic_place_forge'),
       event_polish: slotOfKind('event_polish')
     } } };
+  });
+
+  /* ---------------- 阶段六：动态长图诊断与深处奇物交互 ---------------- */
+  app.get('/dynamic-map/status', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return { ok: true, ...dynamicMapDiagnostics() };
+  });
+
+  app.post('/dynamic-place/interact', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const r = interactDynamicFeature(p.id);
+    if (!r.ok) {
+      reply.code(r.error === 'in_battle' ? 409 : 400);
+      return r;
+    }
+    return { ...r, snapshot: snapshotOf(p.id), pendingRewards: listPendingRewards(p.id) };
   });
 }

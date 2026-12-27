@@ -26,7 +26,23 @@ export function renderNpcActionCardHtml(): string {
   const canCreateAndInvite = bool(party.canCreateAndInvite);
   const roleLabel = str(party.roleLabel, '同行');
 
-  return `<div class="scene-life-strip npc-action-card">
+  const aiCan = bool(aiEvent.canTrigger);
+  const aiReason = str(aiEvent.reason) || '暂不可触发随机互动';
+  const sparCan = bool(spar.canSpar);
+  const sparReason = str(spar.reason) || '今日已切磋过招，明日再来';
+  const partyCanInvite = bool(party.canInviteNow);
+  const partyReason = str(party.reason) || `交情与信任尚不足，暂不可邀入同行（${roleLabel}）`;
+
+  // 将多条不可用说明收拢为紧凑单行，避免撑高场景头卡；同时保留可聚焦的伪禁用按钮供键鼠/触屏点击查看原因
+  const statusNotes: string[] = [];
+  if (!inMyParty && !partyCanInvite && !canCreateAndInvite && bool(party.recruitable) && str(party.reason)) {
+    statusNotes.push(`同行：${str(party.reason)}`);
+  }
+  if (!aiCan && str(aiEvent.reason)) {
+    statusNotes.push(`随机互动：${str(aiEvent.reason)}`);
+  }
+
+  return `<div class="scene-life-strip npc-action-card" role="region" aria-label="${esc(str(view.name))}快捷交互">
     <div class="kv" style="width:100%">
       <span>
         <strong>${esc(str(view.name))}</strong>
@@ -36,22 +52,29 @@ export function renderNpcActionCardHtml(): string {
       </span>
       <button class="btn tiny ghost" data-act="npc-close-card" title="收起人物交互">收起</button>
     </div>
-    ${str(view.desc) ? `<div class="small muted">${esc(str(view.desc))}</div>` : ''}
+    ${str(view.desc) ? `<div class="small muted npc-desc-line">${esc(str(view.desc))}</div>` : ''}
     <div class="bag-acts" style="flex-wrap:wrap;margin-top:2px">
-      <button class="btn tiny primary" data-act="npc-ai-event" data-id="${esc(npcId)}" title="${esc(str(aiEvent.reason) || '由大模型围绕此人自动生成一次专属随机互动事件')}" ${state.busy || !bool(aiEvent.canTrigger) ? 'disabled' : ''}>随机互动（AI）</button>
-      <button class="btn tiny ${subTab === 'gift' && !giftCapped ? 'good' : ''}" data-act="npc-subtab" data-tab="gift" title="${giftCapped ? '今日赠礼次数已满，明日再来' : giftItems.length ? '选择行囊物品赠予对方提升交情与信任' : '行囊暂无可赠予物品'}" ${state.busy || giftCapped ? 'disabled' : ''}>${giftCapped ? `今日已赠满（${giftUsed}/${giftLimit}）` : `赠礼（${giftUsed}/${giftLimit}）`}</button>
-      <button class="btn tiny" data-act="npc-spar" data-id="${esc(npcId)}" title="${esc(str(spar.reason) || '每日一次点到为止的切磋，不致死，获修为感悟并增进交情')}" ${state.busy || !bool(spar.canSpar) ? 'disabled' : ''}>${bool(spar.canSpar) ? '切磋过招' : '今日已切磋'}</button>
-      ${bool(shop.hasShop) ? `<button class="btn tiny ${subTab === 'shop' ? 'good' : ''}" data-act="npc-subtab" data-tab="shop" ${state.busy ? 'disabled' : ''}>商铺买卖</button>` : ''}
+      ${aiCan
+        ? `<button class="btn tiny primary" data-act="npc-ai-event" data-id="${esc(npcId)}" title="由大模型围绕此人自动生成一次专属随机互动事件" ${state.busy ? 'disabled' : ''}>随机互动（AI）</button>`
+        : `<button class="btn tiny primary is-unavail" data-act="unavail-hint" data-reason="${esc(aiReason)}" aria-disabled="true" title="${esc(aiReason)}">随机互动（AI）</button>`}
+      ${!giftCapped
+        ? `<button class="btn tiny ${subTab === 'gift' ? 'good' : ''}" data-act="npc-subtab" data-tab="gift" aria-expanded="${subTab === 'gift'}" title="${giftItems.length ? '选择行囊物品赠予对方提升交情与信任' : '行囊暂无可赠予物品'}" ${state.busy ? 'disabled' : ''}>赠礼（${giftUsed}/${giftLimit}）</button>`
+        : `<button class="btn tiny is-unavail" data-act="unavail-hint" data-reason="今日赠礼次数已满（${giftUsed}/${giftLimit}），明日再来。" aria-disabled="true" title="今日赠礼次数已满，明日再来">今日已赠满（${giftUsed}/${giftLimit}）</button>`}
+      ${sparCan
+        ? `<button class="btn tiny" data-act="npc-spar" data-id="${esc(npcId)}" title="每日一次点到为止的切磋，不致死，获修为感悟并增进交情" ${state.busy ? 'disabled' : ''}>切磋过招</button>`
+        : `<button class="btn tiny is-unavail" data-act="unavail-hint" data-reason="${esc(sparReason)}" aria-disabled="true" title="${esc(sparReason)}">今日已切磋</button>`}
+      ${bool(shop.hasShop) ? `<button class="btn tiny ${subTab === 'shop' ? 'good' : ''}" data-act="npc-subtab" data-tab="shop" aria-expanded="${subTab === 'shop'}" ${state.busy ? 'disabled' : ''}>商铺买卖</button>` : ''}
       ${inMyParty
-        ? `<button class="btn tiny ghost" disabled title="对方已加入你的同行小队">已在队中（${esc(roleLabel)}）</button>`
+        ? `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="对方已加入你的同行小队。" aria-disabled="true" title="对方已加入你的同行小队">已在队中（${esc(roleLabel)}）</button>`
         : canCreateAndInvite
           ? `<button class="btn tiny good" data-act="npc-party-create-invite" data-id="${esc(npcId)}" title="交情与信任已达标，一键创建同行小队并邀请对方入队" ${state.busy ? 'disabled' : ''}>建队并邀同行（${esc(roleLabel)}）</button>`
           : bool(party.recruitable)
-            ? `<button class="btn tiny ${bool(party.canInviteNow) ? 'good' : 'ghost'}" data-act="npc-party-invite" data-id="${esc(npcId)}" title="${esc(str(party.reason) || `邀请加入同行小队（${roleLabel}）`)}" ${state.busy || !bool(party.canInviteNow) ? 'disabled' : ''}>邀入小队（${esc(roleLabel)}）</button>`
+            ? (partyCanInvite
+              ? `<button class="btn tiny good" data-act="npc-party-invite" data-id="${esc(npcId)}" title="邀请加入同行小队（${esc(roleLabel)}）" ${state.busy ? 'disabled' : ''}>邀入小队（${esc(roleLabel)}）</button>`
+              : `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="${esc(partyReason)}" aria-disabled="true" title="${esc(partyReason)}">邀入小队（${esc(roleLabel)}）</button>`)
             : ''}
     </div>
-    ${!inMyParty && !bool(party.canInviteNow) && !canCreateAndInvite && bool(party.recruitable) && str(party.reason) ? `<div class="small muted">同行提示：${esc(str(party.reason))}</div>` : ''}
-    ${!bool(aiEvent.canTrigger) && str(aiEvent.reason) ? `<div class="small muted">随机互动：${esc(str(aiEvent.reason))}</div>` : ''}
+    ${statusNotes.length ? `<div class="small muted npc-status-line">${statusNotes.map(n => esc(n)).join(' · ')}</div>` : ''}
 
     ${subTab === 'gift' ? `<div class="npc-subpanel">
       ${!bool(gift.canGift)

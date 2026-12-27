@@ -18,6 +18,7 @@ export type WorldModuleId =
   | 'sect_affairs'
   | 'dynamic_sects'
   | 'hidden_clans'
+  | 'dynamic_map'
   | 'host_daily_ai'
   | 'free_encounter';
 
@@ -87,6 +88,15 @@ export const WORLD_MODULE_REGISTRY: readonly WorldModuleDescriptor[] = Object.fr
     fallbackDesc: '关闭 AI 时保留按 worldSeed 确定的隐世氏族、家主长老、家规秘闻与客卿密托'
   }),
   Object.freeze({
+    id: 'dynamic_map',
+    label: '固定主干外围动态地界生长',
+    phase: '阶段六',
+    envFlag: 'WORLD_MOD_DYNAMIC_MAP_AI',
+    aiKinds: ['dynamic_place_forge'],
+    slot: 'fast',
+    fallbackDesc: '关闭 AI 时保留规则拓扑、锚点门禁/生态继承、深处奇物与确定性古风地名白描兜底'
+  }),
+  Object.freeze({
     id: 'host_daily_ai',
     label: '托管日常起心动念与途中手记',
     phase: '基础扩展',
@@ -127,16 +137,30 @@ function boundedIntEnv(name: string, fallback: number, min: number, max: number)
   return Math.max(min, Math.min(max, n));
 }
 
+/** 检查动态长图总功能开关是否开启（默认开启；设为 `'0'` 时关闭并回退滞留玩家至锚点）。 */
+export function isDynamicMapEnabled(): boolean {
+  if (typeof process === 'undefined') return true;
+  return process.env.WORLD_MOD_DYNAMIC_MAP !== '0';
+}
+
 /** 获取各随机世界模块的可调周期/数量参数（安全上下限钳制，默认值与核心规则常量一致）。 */
 export function worldModuleTunables(): {
   townGazetteCycleDays: number;
   sectAffairCycleDays: number;
   dynamicSectCount: number;
+  dynamicMapMaxBranches: number;
+  dynamicMapMaxNodes: number;
+  dynamicMapMaxPerZoneNodes: number;
+  dynamicMapDailyCapPerPlayer: number;
 } {
   return {
     townGazetteCycleDays: boundedIntEnv('WORLD_TOWN_GAZETTE_CYCLE_DAYS', 3, 1, 14),
     sectAffairCycleDays: boundedIntEnv('WORLD_SECT_AFFAIR_CYCLE_DAYS', 4, 1, 14),
-    dynamicSectCount: boundedIntEnv('WORLD_DYNAMIC_SECT_COUNT', 3, 1, 4)
+    dynamicSectCount: boundedIntEnv('WORLD_DYNAMIC_SECT_COUNT', 3, 1, 4),
+    dynamicMapMaxBranches: boundedIntEnv('WORLD_DYNAMIC_MAP_MAX_BRANCHES', 12, 1, 16),
+    dynamicMapMaxNodes: boundedIntEnv('WORLD_DYNAMIC_MAP_MAX_NODES', 24, 2, 32),
+    dynamicMapMaxPerZoneNodes: boundedIntEnv('WORLD_DYNAMIC_MAP_MAX_PER_ZONE', 4, 1, 6),
+    dynamicMapDailyCapPerPlayer: boundedIntEnv('WORLD_DYNAMIC_MAP_DAILY_CAP_PER_PLAYER', 1, 1, 3)
   };
 }
 

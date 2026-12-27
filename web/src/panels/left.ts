@@ -123,10 +123,13 @@ export function renderLeftHtml(): string {
         const modTags = modsText
           ? modsText.split(/[；;·、,，]/).map(s => s.trim()).filter(Boolean).slice(0, 3)
           : [];
-        return `<div class="trait-card" title="${esc(fullTip)}">
+        const isExpanded = state.expandedTraits.has(tid);
+        const hasExpandable = foreshadow.length > 0 || summary.length > 34;
+        return `<div class="trait-card ${isExpanded ? 'is-expanded' : ''}" title="${esc(fullTip)}">
           <div class="trait-head">
             <span class="trait-name"><span class="chip ${isInnate ? 'fact' : 'good'}">${esc(str(t.kindLabel))}</span> <strong>${esc(str(t.name))}</strong></span>
             <span class="bag-acts">
+              ${hasExpandable ? `<button class="btn tiny ghost" data-act="toggle-trait" data-id="${esc(tid)}" aria-expanded="${isExpanded}" title="${isExpanded ? '收起命格全文' : '展开查看完整批注与伏笔'}">${isExpanded ? '收起' : '详情'}</button>` : ''}
               ${isRule ? `<button class="btn tiny ghost" data-act="trait-forge" data-id="${esc(tid)}" title="以大模型深化此条批注与伏笔（不改数值）" ${state.busy ? 'disabled' : ''}>演命</button>` : ''}
               ${!isInnate ? `<button class="btn tiny ghost" data-act="trait-dismiss" data-id="${esc(tid)}" title="遗忘此后天词条以腾出槽位" ${state.busy ? 'disabled' : ''}>忘</button>` : ''}
             </span>

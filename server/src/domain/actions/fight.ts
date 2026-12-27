@@ -29,6 +29,7 @@ import type { GameEvent, GameState, Player, WorldState } from '../types.ts';
 /* ★ T-095：因事件而出没的异兽（与静态池合并成"此地可打之物"） */
 import { incidentBeastsAt, resolveIncident } from '../incident.ts';
 import { LOCATIONS, BEASTS } from '../world-data.ts';
+import { dynamicEcologyAnchorOf } from '../dynamic-map-registry.ts';
 import { DISABLED_CONTENT_MONSTERS } from '../data/content-monster-access.ts';
 import { enemyRankOf } from '../data/enemy-ranks.ts';
 import { goldenKillLootOf } from '../ch3-golden-core.ts';
@@ -105,10 +106,11 @@ export function huntableHere(state: GameState): boolean {
  * `locs: []` 的条目（试炼石傀）**永远不在池子里** —— 它只能由显式入口指定。
  */
 export function beastsAt(loc: string, world: WorldState): Huntable[] {
+  const ecoLoc = dynamicEcologyAnchorOf(loc) ?? loc;
   /* ★ T-095：静态池（顺序同 `BEASTS`，旧地点逐字节不变）＋ 因事件而出没的异兽（追加在末尾）。
      `world` 必填：漏传会编译失败，而不是让异兽"悄悄不出现"。 */
   /* ★ C2-25a / D-290：游荡的精英**不在**这里（只能狩猎时小概率撞见，见 huntElitesAt / sightedEliteOf）；守点精英常驻 */
-  return [...BEASTS.filter((b) => b.locs.includes(loc) && (b.tier !== 'elite' || b.guard) && (!pgxRegisteredEnemy(b.key)||pgxOutdoorEnabled(b.key,loc))), ...incidentBeastsAt(world, loc)];
+  return [...BEASTS.filter((b) => b.locs.includes(ecoLoc) && (b.tier !== 'elite' || b.guard) && (!pgxRegisteredEnemy(b.key)||pgxOutdoorEnabled(b.key,ecoLoc))), ...incidentBeastsAt(world, loc)];
 }
 
 /** ★ C2-25a：狩猎随机池 = 此地野物去掉守点精英（守点的只能认准了打） */
@@ -118,7 +120,8 @@ export function huntPoolAt(loc: string, world: WorldState): Huntable[] {
 
 /** ★ C2-25a：此地游荡的精英（狩猎小概率撞见） */
 export function huntElitesAt(loc: string): Huntable[] {
-  return BEASTS.filter((b) => b.locs.includes(loc) && b.tier === 'elite' && !b.guard && (!pgxRegisteredEnemy(b.key)||pgxOutdoorEnabled(b.key,loc)));
+  const ecoLoc = dynamicEcologyAnchorOf(loc) ?? loc;
+  return BEASTS.filter((b) => b.locs.includes(ecoLoc) && b.tier === 'elite' && !b.guard && (!pgxRegisteredEnemy(b.key)||pgxOutdoorEnabled(b.key,ecoLoc)));
 }
 
 /** ★ C2-25a：玩家撞见、还在此地的那只精英（离开此地即散） */

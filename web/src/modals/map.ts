@@ -7,6 +7,10 @@ interface MapNodeRec {
   here: boolean;
   near: boolean;
   visited: boolean;
+  dynamic: boolean;
+  branchTitle: string;
+  discoverer: string;
+  originTitle: string;
   hops: number;
   links: Array<{ dir: string; to: string }>;
   raw: Record<string, unknown>;
@@ -89,20 +93,25 @@ function renderTopologySvg(nodes: MapNodeRec[], inJourney: boolean): string {
   const px = (x: number) => (x - minX) * STEP_X + PAD_X;
   const py = (y: number) => (y - minY) * STEP_Y + PAD_Y;
 
-  // 去重绘制无向通路边
+  // 去重绘制无向通路边：区分“此刻相邻”“已探连通”与“已知但未连通（虚线弱化）”，消除图形与卡片状态矛盾
+  const isNodeReachable = (node: MapNodeRec | undefined): boolean =>
+    !!node && (node.here || node.near || node.visited || node.hops > 0);
   const edgeKeys = new Set<string>();
   const edgesSvg: string[] = [];
   for (const n of nodes) {
     const p1 = coords.get(n.id);
     if (!p1) continue;
     for (const lk of n.links) {
+      const target = byId.get(lk.to);
       const p2 = coords.get(lk.to);
-      if (!p2) continue;
+      if (!p2 || !target) continue;
       const key = n.id < lk.to ? `${n.id}|${lk.to}` : `${lk.to}|${n.id}`;
       if (edgeKeys.has(key)) continue;
       edgeKeys.add(key);
-      const isHereEdge = n.here || byId.get(lk.to)?.here;
-      edgesSvg.push(`<line x1="${px(p1[0])}" y1="${py(p1[1])}" x2="${px(p2[0])}" y2="${py(p2[1])}" class="svg-map-edge${isHereEdge ? ' near' : ''}" />`);
+      const bothReachable = isNodeReachable(n) && isNodeReachable(target);
+      const isHereEdge = bothReachable && (n.here || target.here);
+      const edgeCls = !bothReachable ? ' unreached' : isHereEdge ? ' near' : '';
+      edgesSvg.push(`<line x1="${px(p1[0])}" y1="${py(p1[1])}" x2="${px(p2[0])}" y2="${py(p2[1])}" class="svg-map-edge${edgeCls}" />`);
     }
   }
 
@@ -112,26 +121,42 @@ function renderTopologySvg(nodes: MapNodeRec[], inJourney: boolean): string {
     const cy = py(p[1]);
     const canGo = !n.here && !inJourney && (n.near || n.hops > 0);
     const shortName = n.name.length > 5 ? n.name.slice(0, 5) : n.name;
-    const cls = n.here ? 'here' : n.near ? 'near' : n.visited ? 'visited' : 'known';
-    const actAttrs = canGo ? `data-act="travel-to" data-loc="${esc(n.id)}" role="button" tabindex="0"` : '';
-    const tip = n.here ? `${n.name}（此刻在此）` : canGo ? `点击赶往 ${n.name}（${n.near ? '相邻 1 步' : `距 ${n.hops} 步`}）` : `${n.name}（需先沿途走通）`;
+    const cls = `${n.here ? 'here' : n.near ? 'near' : n.visited ? 'visited' : 'known'}${n.dynamic ? ' dynamic' : ''}`;
+    const dynMeta = n.dynamic
+      ? ` · 新辟地界${n.discoverer ? `（首辟：${n.discoverer}）` : ''}${n.originTitle ? ` · 缘由：${n.originTitle}` : ''}`
+      : '';
+    const ariaLabel = (n.here
+      ? `${n.name}，此刻所在位置`
+      : canGo
+        ? `${n.name}，${n.near ? '相邻 1 步，回车或点击步往此地' : `距 ${n.hops} 步，回车或点击一键赶路`}`
+        : `${n.name}，已知地界但尚未连通，需先沿途走通`) + dynMeta;
+    const actAttrs = canGo
+      ? `data-act="travel-to" data-loc="${esc(n.id)}" role="button" tabindex="0" aria-label="${esc(ariaLabel)}"`
+      : `aria-label="${esc(ariaLabel)}"`;
+    const tip = (n.here ? `${n.name}（此刻在此）` : canGo ? `点击或按回车赶往 ${n.name}（${n.near ? '相邻 1 步' : `距 ${n.hops} 步`}）` : `${n.name}（未连通 · 需先沿途走通）`) + dynMeta;
+    const badgeMark = n.here ? '◉ ' : n.near ? '▸ ' : '';
     return `<g class="svg-map-node ${cls}${canGo ? ' clickable' : ''}" transform="translate(${cx},${cy})" ${actAttrs}>
       <title>${esc(tip)}</title>
       ${n.here ? '<rect x="-42" y="-17" width="84" height="34" rx="9" class="svg-map-pulse" />' : ''}
       <rect x="-38" y="-14" width="76" height="28" rx="7" class="svg-map-box" />
-      <text y="4" text-anchor="middle" class="svg-map-label">${esc(shortName)}</text>
+      <text y="4" text-anchor="middle" class="svg-map-label">${badgeMark}${esc(shortName)}</text>
     </g>`;
   }).join('');
 
   return `<div class="svg-map-wrap">
     <div class="svg-map-legend small muted">
-      <span><i class="lg-dot here"></i>此刻在此</span>
-      <span><i class="lg-dot near"></i>相邻直达</span>
-      <span><i class="lg-dot visited"></i>已探可赶路（点节点直达）</span>
-      <span style="margin-left:auto">上北 · 下南 · 左西 · 右东</span>
+      <span><i class="lg-dot here" aria-hidden="true"></i>◉ 此刻在此</span>
+      <span><i class="lg-dot near" aria-hidden="true"></i>▸ 相邻直达</span>
+      <span><i class="lg-dot visited" aria-hidden="true"></i>已探可赶路</span>
+      <span><i class="lg-dot known" aria-hidden="true"></i>虚线·未连通</span>
+      <span><i class="lg-dot dynamic" aria-hidden="true"></i>新辟地界</span>
+      <span class="svg-map-tools">
+        <span>上北·下南·左西·右东</span>
+        <button class="btn tiny ghost" data-act="map-center" title="将拓扑图视野居中到当前所在位置">居中定位</button>
+      </span>
     </div>
     <div class="svg-map-scroll">
-      <svg class="svg-map" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="已探地界拓扑图">
+      <svg class="svg-map" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="已探地界拓扑图，可用 Tab 键切换可赶路地界并按回车动身">
         ${edgesSvg.join('')}
         ${nodesSvg}
       </svg>
@@ -155,6 +180,10 @@ export function renderMapModalHtml(): string {
     here: bool(m.here),
     near: bool(m.near),
     visited: bool(m.visited),
+    dynamic: bool(m.dynamic),
+    branchTitle: str(m.branchTitle),
+    discoverer: str(m.discoverer),
+    originTitle: str(m.originTitle),
     hops: num(m.route),
     links: arr(m.links).map(rec).map(l => ({ dir: str(l.dir), to: str(l.to) })).filter(l => l.dir && l.to),
     raw: m
@@ -173,14 +202,19 @@ export function renderMapModalHtml(): string {
     return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
   });
 
+  const activeTag = state.mapTagFilter !== 'all' && orderedTags.includes(state.mapTagFilter)
+    ? state.mapTagFilter
+    : 'all';
+  const visibleTags = activeTag === 'all' ? orderedTags : [activeTag];
+
   return `<div class="modal-mask" data-mask="map">
-    <div class="modal bio-modal" role="dialog" aria-modal="true" aria-label="已探地界简图">
+    <div class="modal bio-modal" role="dialog" aria-modal="true" aria-labelledby="map-modal-title">
       <div class="modal-head">
-        <h2>已探地界简图 · 拓扑寻路</h2>
+        <h2 id="map-modal-title">已探地界简图 · 拓扑寻路</h2>
         <button class="modal-x" data-act="close-map" aria-label="关闭">×</button>
       </div>
       <div class="bio-fact" style="margin-top:0;margin-bottom:8px">
-        当前位置：<strong>${esc(str(here.name, '未知之地'))}</strong> · 已踏足 <strong>${visitedCount}</strong> 处地界（仅展示已走过或已知晓地界，点击图中节点或下方按钮即可一键赶路）。
+        当前位置：<strong>${esc(str(here.name, '未知之地'))}</strong> · 已踏足 <strong>${visitedCount}</strong> 处地界（仅展示已走过或已知晓地界，实线为已通之路，虚线为尚待沿途走通）。
       </div>
       ${inJourney ? `<div class="party-card" style="margin-bottom:8px">
         <div class="kv small">
@@ -192,8 +226,12 @@ export function renderMapModalHtml(): string {
         </div>
       </div>` : ''}
       ${renderTopologySvg(nodes, inJourney)}
-      <div class="bio-list" style="padding:8px 10px;max-height:36vh">
-        ${orderedTags.length ? orderedTags.map(tag => {
+      ${orderedTags.length > 1 ? `<div class="map-tag-filters" role="group" aria-label="按地界类别筛选">
+        <button class="log-filter-btn ${activeTag === 'all' ? 'active' : ''}" data-act="map-tag" data-tag="all">全部（${nodes.length}）</button>
+        ${orderedTags.map(tag => `<button class="log-filter-btn ${activeTag === tag ? 'active' : ''}" data-act="map-tag" data-tag="${esc(tag)}">${esc(tag)}（${groups.get(tag)!.length}）</button>`).join('')}
+      </div>` : ''}
+      <div class="bio-list map-card-list" style="padding:8px 10px">
+        ${visibleTags.length ? visibleTags.map(tag => {
           const items = groups.get(tag)!;
           return `<div class="section-title" style="margin-top:6px">${esc(tag)} · ${items.length} 处</div>
             <div class="map-grid">
@@ -202,9 +240,9 @@ export function renderMapModalHtml(): string {
                 const carriage = rec(m.carriage);
                 const sword = rec(m.sword);
                 const canGo = !n.here && !inJourney && (n.near || n.hops > 0);
-                return `<div class="map-node ${n.here ? 'here' : n.visited ? 'visited' : ''}">
+                return `<div class="map-node ${n.here ? 'here' : n.visited ? 'visited' : ''}${n.dynamic ? ' dynamic' : ''}">
                   <div class="kv small">
-                    <strong>${esc(n.name)}</strong>
+                    <strong>${esc(n.name)}${n.dynamic ? ' <span class="chip good">新辟</span>' : ''}</strong>
                     ${n.here
                       ? '<span class="chip good">此刻在此</span>'
                       : n.near

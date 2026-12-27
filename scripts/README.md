@@ -22,6 +22,12 @@
 | `verify-npc-bonds.ts` | `npm run verify:bonds` | 故人深化与宿敌成长：单步限幅、幂等、挚友/宿敌隔离、NPC 真实位置同步、奇遇事务原子回滚与重载一致 | 末尾 `BONDS_REPORT PASSED 10/10` | 使用独立临时库与本地 mock，零网络 |
 | `verify-age-lifespan.ts` | `npm run verify:age` | 骨龄与寿元体系：混合流逝（世界日 + 闭关/破境）、境界增寿、延寿丹上限、奇遇损寿红线、NPC 年岁与称呼、传记纪年、AI 上下文与持久化 | 末尾 `ALL PASS: 22/22` | 使用独立临时库与本地 mock，零网络 |
 | `verify-host-daily-ai.ts` | `npm run verify:daily` | 托管日常自主念头与途中手记：安全候选池、夜不扰眠、规则加权随机、fast 槽位、防幻觉校验与 `dailyAi` 开关 | 末尾 `HOST_DAILY_AI_PASS 33/33` | 使用独立临时库与本地 mock，零网络 |
+| `verify-npc-living-world.ts` | `npm run verify:living` | 活世界 NPC 三合一升级：默认活世界开关、随机生活引擎、奇遇人物落户为世界活人、夜半敲门与重载持久 | 末尾 `ALL PASSED` | 使用独立临时库与本地 mock，零网络 |
+| `verify-dynamic-npc.ts` | `npm run verify:npc` | 阶段一 · 动态 NPC 扩展：开放古风命名、`persona_hint`、`npc_persona_seed` 冻结人设与对话/来信/羁绊/再遇反哺 | 末尾「全部 16 项阶段一动态 NPC 扩展验收通过」 | 使用独立临时库与本地 mock，零网络 |
+| `verify-player-traits.ts` | `npm run verify:traits` | 阶段二 · 人物命格与成长词条：1 先天 + 4 后天上限、数值钳制、风格闸门与检定/托管/奇遇反哺 | 末尾「全部 20 项阶段二人物命格与成长词条验收通过」 | 使用独立临时库与本地 mock，零网络 |
+| `verify-town-gazette.ts` | `npm run verify:town` | 阶段三 · 小镇随机风貌与时局：3 日周期全服共享、世界变量加权、防幻觉与奇遇/对话/托管/结算反哺 | 末尾「全部 12 项阶段三小镇随机风貌与时局验收通过」 | 使用独立临时库与本地 mock，零网络 |
+| `verify-dynamic-sects.ts` | `npm run verify:sects` | 阶段四 · 宗门随机化：4 日周期核心宗门风波、江湖随机中小宗门/洞府冻结档案与拜山论道立场闭环 | 末尾「全部 15 项阶段四宗门随机化验收通过」 | 使用独立临时库与本地 mock，零网络 |
+| `verify-manual-world-shift.ts` | `npm run verify:world-shift` | 手动行动触发主奇遇机缘槽（异步不阻塞）与奇遇反推宏观世界演化（`world_shift` + `persistBatch` 级联） | 末尾 `VERIFY_MANUAL_WORLD_SHIFT PASS 25/25` | 使用独立临时库与本地 mock，零网络 |
 | `verify-cross-consistency.ts` | `npm run verify:consistency` | 跨模块关联与信息一致性：动态 NPC 年岁唯一真相、未命名原型防串改、场景卡 activity 认人脱敏、夜间入睡门禁、全系统人名防撞、奇遇/羁绊同步 NPC 对话记忆、全局大事件脉搏与稀缺资源周期补给 | 末尾 `VERIFY_CROSS_CONSISTENCY PASS 34/34` | 使用独立临时库与本地 mock，零网络 |
 | `verify-multiplayer-social.ts` | `npm run verify:multiplayer` | 多人联机基础：游客绑定邮箱保档、错密码 401、多角色同地互见、改道号、跨地点全服/同门/隐世家族客卿传音频道权限、2 秒限频与不可见字符清洗 | 末尾 `ALL 20/20 multiplayer-social checks PASSED.` | 使用独立临时库，零网络 |
 | `verify-world-incident-ui.ts` | `npm run verify:incidents` | 全服/宗门世界事件界面化与节奏缩放：`LGE_WORLD_INCIDENT=1`、`WORLD_INCIDENT_WINDOW_SCALE` 缩放窗口、`snapshot.worldIncidentUi` 控件投影、`world-pulse` 与 `return-summary.globalAlerts` 联动 | 末尾 `ALL 10/10 world-incident-ui checks PASSED.` | 使用独立临时库，零网络 |
@@ -29,8 +35,13 @@
 | `verify-cross-faction-campaign.ts` | `npm run verify:campaigns` | 破隐出世跨势力战役：危机阈值触发、隐世家族全服破隐出世、四阶段多人 + 规则 NPC（≤50%）协同推进、单人上限与幂等重放、`world.vars`/`w.situation`/家族声望结算联动与幂等领功赏 | 末尾 `ALL 22/22 cross-faction-campaign checks PASSED.` | 使用独立临时库，零网络 |
 | `verify-party-secret-realm.ts` | `npm run verify:party` | 同行小队与秘境探索：10 位静态可邀 NPC + 奇遇落户动态故人职能映射、友好度/信任门禁（陌生与交恶拒邀、达标入队）、3 人编队进入药谷同行试炼回合协同战斗与单人秘境入口视图 | 末尾 `ALL 23/23 party-secret-realm checks PASSED.` | 使用独立临时库，零网络 |
 | `verify-npc-interaction.ts` | `npm run verify:npc-interact` | NPC 快捷交互与 AI 随机人物互动事件：赠礼（投其所好加成/排除关键令符/每日 2 次防刷/同步关系与记忆）、点到为止切磋（不致死/修为感悟/每日 1 次）、商铺货单、大模型 `interaction_focus` 专属随机互动事件与跑偏无缝降级规则兜底 | 末尾 `ALL 16/16 npc-interaction checks PASSED.` | 使用独立临时库与本地 mock，零网络 |
-| （汇总命令） | `npm run verify:features` | 串行执行全部 21 个功能专项脚本 | 全部通过 | 适合提交前快速回归全部新玩法、多人联机、组队秘境、NPC 互动与一致性模块 |
+| `verify-dynamic-map.ts` | `npm run verify:map` | 阶段六 · 固定主干外围动态长图：全服/单区/每日配额、合法锚点与 132 静态基线零漂移、单步 1 格与事件链 3 格混合生长、同区复用优先、迷雾隔离与锚点探索发现、生态/门禁继承、AI 锻造防幻觉与规则兜底、深处奇物幂等领取、活人落脚、冷重启恢复、关开关安全回退与 `resetWorld` 清理 | 末尾 `ALL PASSED (31/31)` | 使用独立临时库与本地 mock，零网络 |
+| （汇总命令） | `npm run verify:features` | 串行执行全部 22 个功能专项脚本 | 全部通过 | 适合提交前快速回归全部新玩法、多人联机、组队秘境、NPC 互动、动态长图与一致性模块 |
+| `demo-random-world.ts` | `npm run demo:world` / `demo:world:live` | 四阶段渐进随机世界端到端六幕演练 | 输出六幕演练全流程通过 | 默认零 Token 拟真模拟；加 `--live` 接 `.env` 真实模型，独立临时库 |
+| `soak-hallucination-memory.ts` | `npm run soak:hm` | 长程真模型「防幻觉 + 记忆连贯性」探针压测 | 输出 `data/soak-hm-*.json`，漏网幻觉为 0 | 支持 `--duration-min`，读取 `.env` 真模型，使用独立临时库 |
 | `soak-all-12h.ts` | `npm run soak:12h` | 12 小时全系统综合长程压测：串联全部 14 个核心与扩展模块（多人账号/传音/奇遇/NPC交互与AI随机事件/同行小队与秘境/隐世家族/破隐战役/世界事件/稀缺资源/词条镇志小宗门/周期冷重启/内存与幻觉审计） | 持续输出 `data/soak-all-12h-*.log` 与每 5 分钟刷新的 `*-report.json`，结束时 `errorCount === 0` | 独立临时库不碰正式库；默认按 `.env` 决定真模型（带 45s 节流上限）或规则模式，支持 `--mock-ai` / `--duration-min` |
+| `sim-living-world-1h.ts` / `sim-full-journey-2h.ts` | `npm run sim:living-1h` / `sim:journey-2h` | 1 小时活世界运行模拟 / 2 小时完整修仙旅程 HTTP 压测 | 定时输出运行统计与零 5xx 报告 | 面向本地运行中服务的端到端体验压测 |
+| `sim-real-player.ts` / `sim-multiplayer-live.ts` / `sim-ui-1h.ts` / `sim-ui-3h.ts` | （直接 `node` 运行） | 真人脚本巡检、双账号真实 HTTP 联测与无头 Chrome CDP（1h / 3h）全界面交互与布局不变量压测 | 输出 `PASS` 摘要及零控制台/5xx 报错报告 | 按需用于上线前真机/真实浏览器回归，默认不纳入 CI |
 | `live-smoke.ts` | `npm run smoke` | 真模型冒烟：三槽位调用、提案/润色、超时故障回退、物理调用上限与脱敏检查 | 默认零网络通过；加 `--run` 才发真实请求并写 `docs/live-smoke-report.json`（已 git 忽略） | `--run` 要求本机 `.env` 中 `AI_ENABLED=1` 且 `AI_API_KEY` 非空；报告不含 Key/Bearer |
 
 ## 直接运行（示例）
