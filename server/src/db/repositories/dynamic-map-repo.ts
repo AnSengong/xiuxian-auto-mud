@@ -37,6 +37,10 @@ function rowToBranch(r: Record<string, unknown>): DynamicMapBranchRecord {
     originEventId: toStr(r['origin_event_id']),
     originTitle: toStr(r['origin_title']),
     source: toStr(r['source'], 'rule') === 'ai' ? 'ai' : 'rule',
+    artPoem: toStr(r['art_poem'], ''),
+    artPalette: toStr(r['art_palette'], 'mist_jade'),
+    artFile: typeof r['art_file'] === 'string' && r['art_file'] ? (r['art_file'] as string) : null,
+    artSource: toStr(r['art_source'], 'svg') === 'ai_image' ? 'ai_image' : 'svg',
     createdDay: toInt(r['created_day'], 1),
     createdTick: toInt(r['created_tick'], 0)
   };
@@ -158,13 +162,15 @@ export function insertDynamicBranchInTx(
     INSERT INTO dynamic_map_branches (
       branch_id, zone, anchor_loc, anchor_dir, tier, theme, title, lore,
       discovery_receipt, discoverer_player_id, discoverer_name,
-      origin_event_id, origin_title, source, created_day, created_tick
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      origin_event_id, origin_title, source, art_poem, art_palette, art_file, art_source,
+      created_day, created_tick
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     branch.branchId, branch.zone, branch.anchorLoc, branch.anchorDir, branch.tier,
     branch.theme, branch.title, branch.lore, branch.discoveryReceipt,
     branch.discovererPlayerId, branch.discovererName, branch.originEventId,
-    branch.originTitle, branch.source, branch.createdDay, branch.createdTick
+    branch.originTitle, branch.source, branch.artPoem, branch.artPalette, branch.artFile, branch.artSource,
+    branch.createdDay, branch.createdTick
   );
 
   const stmt = db.prepare(`
@@ -249,6 +255,17 @@ export function recordDynamicFeatureClaimInTx(input: {
     input.rewardSummary
   );
   return res.changes > 0;
+}
+
+export function updateDynamicBranchArt(
+  branchId: string,
+  artFile: string | null,
+  artSource: 'svg' | 'ai_image'
+): boolean {
+  const res = getDb()
+    .prepare('UPDATE dynamic_map_branches SET art_file = ?, art_source = ? WHERE branch_id = ?')
+    .run(artFile, artSource, branchId);
+  return Number(res.changes) > 0;
 }
 
 /** 仅在 resetWorld 时清理全部动态地图数据（与 pair_memory / self_facts 同步重置）。 */

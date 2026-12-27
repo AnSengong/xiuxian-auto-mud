@@ -143,6 +143,12 @@ export function isDynamicMapEnabled(): boolean {
   return process.env.WORLD_MOD_DYNAMIC_MAP !== '0';
 }
 
+/** 检查动态地界 AI 水墨生图开关是否开启（默认关闭；配好生图模型后设为 `'1'` 启用，未开时自动使用内置水墨 SVG 卷轴）。 */
+export function isDynamicMapImageAiEnabled(): boolean {
+  if (typeof process === 'undefined') return false;
+  return process.env.WORLD_MOD_DYNAMIC_MAP_IMAGE_AI === '1';
+}
+
 /** 获取各随机世界模块的可调周期/数量参数（安全上下限钳制，默认值与核心规则常量一致）。 */
 export function worldModuleTunables(): {
   townGazetteCycleDays: number;

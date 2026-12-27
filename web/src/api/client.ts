@@ -118,6 +118,10 @@ export const api = {
     request<Record<string, unknown>>('POST', `/host/npc/${encodeURIComponent(npcId)}/spar`, {}),
   npcAiEvent: (npcId: string) =>
     request<Record<string, unknown>>('POST', `/host/npc/${encodeURIComponent(npcId)}/event`, {}, true, 25000),
+  npcFrontierQuest: (npcId: string) =>
+    request<Record<string, unknown>>('POST', `/host/npc/${encodeURIComponent(npcId)}/frontier-quest`, {}, true, 25000),
+  dynamicMapGenerateArt: (branchId: string) =>
+    request<Record<string, unknown>>('POST', `/dynamic-map/art/${encodeURIComponent(branchId)}/generate`, {}, true, 30000),
   freeDiscard: (event_id?: string) => request<Record<string, unknown>>('POST', '/host/free-encounter/discard', { event_id }),
   pendingClaim: (id: number) => request<Record<string, unknown>>('POST', '/pending-rewards/claim', { id }),
   pendingDiscard: (id: number) => request<Record<string, unknown>>('POST', '/pending-rewards/discard', { id }),

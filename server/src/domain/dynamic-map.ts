@@ -14,6 +14,7 @@ import { LOCATIONS } from './world-data.ts';
 import { TRAVEL_MAX_HOPS } from './travel.ts';
 import { hashSeed, pickSeeded } from './store.ts';
 import { isCleanWorldFlavorText, stripTextWrappers } from './world-style-guards.ts';
+import { isDynamicInkPalette, pickRuleInkArtMeta, type DynamicInkPalette } from './dynamic-map-art.ts';
 import {
   clearDynamicRegistryData,
   putDynamicBranchRegistry,
@@ -201,6 +202,8 @@ export interface DynamicForgeDraft {
   nodes: DynamicForgeNodeDraft[];
   featureName: string;
   featureDesc: string;
+  artPoem: string;
+  artPalette: DynamicInkPalette;
 }
 
 const ZONE_PREFIXES: Readonly<Record<MapZone, readonly string[]>> = Object.freeze({
@@ -364,6 +367,7 @@ export function buildRuleDynamicBranchDraft(input: {
   const dirCn = ({ n: '北', s: '南', e: '东', w: '西' } as const)[input.anchorDir];
   const zoneTitle = ZONE_NAMES[input.zone] ?? '边地';
   const feat = FEATURE_RULE_DEFAULTS[input.featureKind];
+  const ink = pickRuleInkArtMeta(input.seed, input.theme);
 
   return {
     branchTitle: deepName,
@@ -371,7 +375,9 @@ export function buildRuleDynamicBranchDraft(input: {
     discoveryReceipt: `你在${input.anchorName}${dirCn}侧拨开荒草碎石，辨出一条前人踏过的隐径，直通【{place}】。`,
     nodes,
     featureName: feat.name,
-    featureDesc: feat.desc
+    featureDesc: feat.desc,
+    artPoem: ink.poem,
+    artPalette: ink.palette
   };
 }
 
@@ -384,11 +390,15 @@ function exactKeys(obj: Record<string, unknown>, allowed: readonly string[]): bo
 export function inspectDynamicForgePayload(
   raw: unknown,
   expectedNodeCount: 1 | 2 | 3,
-  usedNames: ReadonlySet<string>
+  usedNames: ReadonlySet<string>,
+  fallbackArt?: { poem: string; palette: DynamicInkPalette }
 ): { ok: true; draft: DynamicForgeDraft } | { ok: false; reason: string } {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, reason: 'not_object' };
   const o = raw as Record<string, unknown>;
-  if (!exactKeys(o, ['branch_title', 'lore', 'discovery_receipt', 'nodes', 'feature_name', 'feature_desc'])) {
+  const reqKeys = ['branch_title', 'lore', 'discovery_receipt', 'nodes', 'feature_name', 'feature_desc'];
+  const optKeys = ['poem_line', 'palette'];
+  const keys = Object.keys(o);
+  if (!reqKeys.every(k => keys.includes(k)) || keys.some(k => !reqKeys.includes(k) && !optKeys.includes(k))) {
     return { ok: false, reason: 'bad_keys' };
   }
   const branchTitle = typeof o.branch_title === 'string' ? stripTextWrappers(o.branch_title) : '';
@@ -446,9 +456,17 @@ export function inspectDynamicForgePayload(
     nodes.push({ name, desc });
   }
 
+  const rawPoem = typeof o.poem_line === 'string' ? stripTextWrappers(o.poem_line) : '';
+  const artPoem = rawPoem.length >= 6 && rawPoem.length <= 24 && isCleanWorldFlavorText(rawPoem, { claimScope: 'dynamicMap' })
+    ? rawPoem
+    : (fallbackArt?.poem ?? '云深不知处，苔痕锁旧年');
+  const artPalette: DynamicInkPalette = isDynamicInkPalette(o.palette)
+    ? o.palette
+    : (fallbackArt?.palette ?? 'mist_jade');
+
   return {
     ok: true,
-    draft: { branchTitle, lore, discoveryReceipt, nodes, featureName, featureDesc }
+    draft: { branchTitle, lore, discoveryReceipt, nodes, featureName, featureDesc, artPoem, artPalette }
   };
 }
 
@@ -486,6 +504,10 @@ export function buildDynamicBranchRecords(input: {
     originEventId: input.originEventId,
     originTitle: input.originTitle,
     source: input.source,
+    artPoem: input.draft.artPoem,
+    artPalette: input.draft.artPalette,
+    artFile: null,
+    artSource: 'svg',
     createdDay: input.createdDay,
     createdTick: input.createdTick
   };

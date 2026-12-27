@@ -73,6 +73,7 @@ import {
 import type { ExitDir, Player, WorldState } from '../domain/types.ts';
 import { AI_TIMEOUT_MS } from '../shared/config.ts';
 import { isDynamicMapEnabled, isWorldModuleAiEnabled, worldModuleTunables } from '../shared/world-modules.ts';
+import { isDynamicImageGenConfigured, maybeScheduleDynamicBranchInkArt } from './dynamic-map-art-service.ts';
 import { aiBudget, isAiEnabled, requestAi, takeStructured } from './ai-gateway.ts';
 import { structuredOfResult } from './cognition-runner.ts';
 import { domainLog } from './domain-log.ts';
@@ -115,7 +116,7 @@ export function unloadDynamicMapFromRuntime(clearDb = false): void {
   }
 }
 
-/** 查找距离玩家当前位置 0..2 跳内的同大区合法空闲锚点（确定性排序，零随机）。 */
+/** 查找距离玩家当前位置 0..3 跳内的同大区合法空闲锚点（确定性排序，零随机，覆盖城镇核心至边地）。 */
 function findCandidateAnchorsNear(
   p: Player,
   zone: MapZone,
@@ -126,7 +127,7 @@ function findCandidateAnchorsNear(
   while (queue.length > 0) {
     const cur = queue.shift()!;
     const d = dist.get(cur)!;
-    if (d >= 2) continue;
+    if (d >= 3) continue;
     const exits = LOCATIONS[cur]?.exits;
     if (!exits) continue;
     for (const dir of ['n', 'e', 's', 'w'] as const) {
@@ -387,7 +388,10 @@ export async function prepareDynamicPlaceForge(input: {
     });
     let rejectReason = res.ok ? 'validator_reject' : (res.error ?? 'ai_failed');
     const validated = takeStructured({ ...res, json: structuredOfResult(res) }, raw => {
-      const checked = inspectDynamicForgePayload(raw, nodeCount, usedNames);
+      const checked = inspectDynamicForgePayload(raw, nodeCount, usedNames, {
+        poem: ruleDraft.artPoem,
+        palette: ruleDraft.artPalette
+      });
       if (checked.ok) return checked.draft;
       rejectReason = checked.reason;
       return null;
@@ -584,6 +588,7 @@ export function materializeDynamicPlaceInTx(input: {
 
   input.afterCommit.push(() => {
     mountDynamicBranchInMemory(branch, nodes);
+    maybeScheduleDynamicBranchInkArt(branch.branchId);
     domainLog('DYNAMIC_MAP_GROWN', {
       branchId: branch.branchId,
       zone: branch.zone,
@@ -627,7 +632,11 @@ export function revealReusableFrontierInTx(p: Player, branchId: string): { revea
 
 export function dynamicMapNodeMetaForSnapshot(locId: string): {
   dynamic?: true;
+  branchId?: string;
   branchTitle?: string;
+  lore?: string;
+  artUrl?: string;
+  artSource?: 'svg' | 'ai_image';
   discoverer?: string;
   originTitle?: string;
 } {
@@ -636,9 +645,45 @@ export function dynamicMapNodeMetaForSnapshot(locId: string): {
   if (!b) return { dynamic: true };
   return {
     dynamic: true,
+    branchId: b.branchId,
     branchTitle: b.title,
+    lore: b.lore,
+    artUrl: `/api/dynamic-map/art/${b.branchId}`,
+    artSource: b.artSource,
     discoverer: b.discovererName,
     originTitle: b.originTitle
+  };
+}
+
+export interface DynamicPlaceSnapshotView {
+  readonly branchId: string;
+  readonly branchTitle: string;
+  readonly lore: string;
+  readonly discovererName: string;
+  readonly originTitle: string;
+  readonly artUrl: string;
+  readonly artPoem: string;
+  readonly artPalette: string;
+  readonly artSource: 'svg' | 'ai_image';
+  readonly canGenerateAiArt: boolean;
+}
+
+export function dynamicPlaceViewForPlayer(locId: string): DynamicPlaceSnapshotView | undefined {
+  const meta = dynamicLocationMetaOf(locId);
+  if (!meta) return undefined;
+  const b = dynamicBranchOf(meta.branchId);
+  if (!b) return undefined;
+  return {
+    branchId: b.branchId,
+    branchTitle: b.title,
+    lore: b.lore,
+    discovererName: b.discovererName,
+    originTitle: b.originTitle,
+    artUrl: `/api/dynamic-map/art/${b.branchId}`,
+    artPoem: b.artPoem,
+    artPalette: b.artPalette,
+    artSource: b.artSource,
+    canGenerateAiArt: b.artSource !== 'ai_image' && isDynamicImageGenConfigured()
   };
 }
 

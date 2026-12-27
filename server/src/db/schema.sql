@@ -1351,6 +1351,10 @@ CREATE TABLE IF NOT EXISTS dynamic_map_branches (
   origin_event_id      TEXT NOT NULL UNIQUE,
   origin_title         TEXT NOT NULL,
   source               TEXT NOT NULL DEFAULT 'rule' CHECK(source IN ('rule','ai')),
+  art_poem             TEXT NOT NULL DEFAULT '',
+  art_palette          TEXT NOT NULL DEFAULT 'mist_jade',
+  art_file             TEXT,
+  art_source           TEXT NOT NULL DEFAULT 'svg' CHECK(art_source IN ('svg','ai_image')),
   created_day          INTEGER NOT NULL,
   created_tick         INTEGER NOT NULL,
   UNIQUE(anchor_loc, anchor_dir)

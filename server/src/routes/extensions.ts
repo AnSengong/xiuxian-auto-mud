@@ -16,6 +16,11 @@ import {
 } from '../game/scarce-resources.ts';
 import { listWorldChatMessages, postWorldChatMessage } from '../game/world-chat-service.ts';
 import { dynamicMapDiagnostics, interactDynamicFeature } from '../game/dynamic-map-service.ts';
+import {
+  generateDynamicBranchInkArt,
+  isDynamicImageGenConfigured,
+  resolveDynamicBranchArtResponse
+} from '../game/dynamic-map-art-service.ts';
 import { aiSettingsView, saveAiSettings } from '../game/ai-settings.ts';
 import {
   AI_PROXY, AI_NO_PROXY, AI_PROXY_SLOTS, AI_FALLBACK_MODEL, AI_SLOT_FAST_MODEL, AI_SLOT_NARRATIVE_MODEL, AI_SLOT_JUDGE_MODEL,
@@ -188,10 +193,41 @@ export function registerExtensions(app: FastifyInstance): void {
     } } };
   });
 
-  /* ---------------- 阶段六：动态长图诊断与深处奇物交互 ---------------- */
+  /* ---------------- 阶段六：动态长图诊断、水墨底图与深处奇物交互 ---------------- */
   app.get('/dynamic-map/status', async (req, reply) => {
     const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
-    return { ok: true, ...dynamicMapDiagnostics() };
+    return { ok: true, ...dynamicMapDiagnostics(), imageAiConfigured: isDynamicImageGenConfigured() };
+  });
+
+  /* 浏览器 <img> 直连读取水墨意境卷轴（SVG 或已缓存 AI 位图），严格按 branchId 正则与已挂载表放行 */
+  app.get('/dynamic-map/art/:branchId', async (req, reply) => {
+    const branchId = String((req.params as { branchId?: unknown }).branchId ?? '').trim();
+    const themeQ = String(((req.query ?? {}) as { theme?: unknown }).theme ?? '').trim();
+    const themeMode: 'paper' | 'ink' = themeQ === 'ink' ? 'ink' : 'paper';
+    const art = resolveDynamicBranchArtResponse(branchId, themeMode);
+    if (!art.ok || !art.bytes || !art.contentType) {
+      reply.code(art.error === 'bad_branch_id' ? 400 : 404);
+      return { ok: false, error: art.error ?? 'art_not_found' };
+    }
+    reply.header('Cache-Control', art.source === 'ai_image' ? 'public, max-age=300' : 'no-cache');
+    reply.type(art.contentType);
+    return art.bytes;
+  });
+
+  app.post('/dynamic-map/art/:branchId/generate', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const branchId = String((req.params as { branchId?: unknown }).branchId ?? '').trim();
+    const r = await generateDynamicBranchInkArt(branchId);
+    if (!r.ok) {
+      const code = r.error === 'branch_not_found' ? 404
+        : r.error === 'already_generating' ? 409
+          : (r.error === 'bad_branch_id' || r.error === 'image_ai_not_configured') ? 400
+            : 502;
+      reply.code(code);
+      return { ...r, message: r.error === 'image_ai_not_configured' ? '当前未启用 AI 水墨文生图服务，继续使用定制水墨卷轴。' : '未能生成水墨底图，已保留内置水墨卷轴。' };
+    }
+    const message = r.upgraded ? '已为此新辟地界挥毫绘成 AI 水墨意境图。' : '此地已存有 AI 水墨意境图。';
+    return { ...r, message, snapshot: snapshotOf(p.id) };
   });
 
   app.post('/dynamic-place/interact', async (req, reply) => {

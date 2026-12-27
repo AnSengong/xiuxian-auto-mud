@@ -106,9 +106,11 @@ import { prepareSocialMovementIntent,socialMovementOutcome,prepareMentorLifeInte
 import {
   dynamicFeatureViewForPlayer,
   dynamicMapNodeMetaForSnapshot,
+  dynamicPlaceViewForPlayer,
   loadDynamicMapIntoRuntime,
   unloadDynamicMapFromRuntime,
-  type DynamicFeatureSnapshotView
+  type DynamicFeatureSnapshotView,
+  type DynamicPlaceSnapshotView
 } from './dynamic-map-service.ts';
 import { socialExchangeSources } from './social-exchange-sources.ts';
 import { recordSocialExchangeWitnesses } from './social-exchange-witnesses.ts';
@@ -2475,7 +2477,7 @@ export interface Snapshot {
   taskConfirmations: Array<import('../shared/task-confirmation.ts').TaskConfirmationView>;
   player: Record<string, unknown>;
   world: { day: number; hour: number; tick: number; clock: string };
-  here: { loc: string; name: string; tag: string; desc: string; exits: Record<string, string>; danger: DangerView; dynamicFeature?: DynamicFeatureSnapshotView };
+  here: { loc: string; name: string; tag: string; desc: string; exits: Record<string, string>; danger: DangerView; dynamicPlace?: DynamicPlaceSnapshotView; dynamicFeature?: DynamicFeatureSnapshotView };
   /**
    * 此地的人。`impression` 是**「他对我的印象」**（T-028）：
    * 展示视图由服务端拼好（铁律 6），且只给档位与最近几条由来、**不给分数**。
@@ -2517,7 +2519,7 @@ export interface Snapshot {
    * `route`（★ T-163）：去过的、**不相邻**的地点，沿去过的路要走几段（1 段的就是「可去之处」，不给）。
    * 前端据此显示「赶路前往（N 段）」；没有 `route` ⇒ 不能一口气赶过去。
    */
-  map: Array<{ id: string; name: string; tag: string; here: boolean; near: boolean; visited: boolean; dynamic?: true; branchTitle?: string; discoverer?: string; originTitle?: string; links?: Array<{ dir: string; to: string }>; route?: number; carriage?: { ok: boolean; reason?: string; cost: number; seconds: number; stamina: number } }>;
+  map: Array<{ id: string; name: string; tag: string; here: boolean; near: boolean; visited: boolean; dynamic?: true; branchId?: string; branchTitle?: string; lore?: string; artUrl?: string; artSource?: 'svg' | 'ai_image'; discoverer?: string; originTitle?: string; links?: Array<{ dir: string; to: string }>; route?: number; carriage?: { ok: boolean; reason?: string; cost: number; seconds: number; stamina: number } }>;
   /**
    * 此地**可战之物**（T-018：野 / 山才有）。
    *
@@ -2938,6 +2940,7 @@ function buildSnapshotProjection(p: Player,worldIncidents:ReturnType<typeof worl
       loc: p.loc, name: loc.name, tag: loc.tag,
       desc: [loc.desc, chapter2CastCapacityNote(WORLD, p), ...lifeTracesFor(WORLD,p.loc,p)].filter(Boolean).join(' '),
       exits, danger: dangerViewOf(p, p.loc),
+      ...(dynamicPlaceViewForPlayer(p.loc) ? { dynamicPlace: dynamicPlaceViewForPlayer(p.loc) } : {}),
       ...(dynamicFeatureViewForPlayer(p, p.loc) ? { dynamicFeature: dynamicFeatureViewForPlayer(p, p.loc) } : {})
     },
     npcs,

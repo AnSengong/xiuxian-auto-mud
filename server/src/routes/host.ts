@@ -47,6 +47,9 @@ import {
   inspectNpcInteraction,
   requestNpcInteractionEvent
 } from '../game/npc-interaction-service.ts';
+import { requestNpcFrontierQuest } from '../game/npc-frontier-quest-service.ts';
+import { loadPlayerById } from '../db/repositories/player-repo.ts';
+import { buildSnapshot } from '../game/runtime.ts';
 import { worldModulesSnapshot } from '../shared/world-modules.ts';
 
 function requirePlayer(req: FastifyRequest, reply: FastifyReply) {
@@ -299,5 +302,14 @@ export function registerHost(app: FastifyInstance): void {
     const res = await requestNpcInteractionEvent(p.id, npcId);
     if (!res.ok) reply.code(400);
     return res;
+  });
+  app.post('/host/npc/:npcId/frontier-quest', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const npcId = String((req.params as { npcId?: unknown }).npcId ?? '').trim();
+    if (!npcId) { reply.code(400); return { ok: false, error: 'bad_npc_id' }; }
+    const res = await requestNpcFrontierQuest(p.id, npcId);
+    if (!res.ok) reply.code(400);
+    const fresh = loadPlayerById(p.id);
+    return { ...res, ...(fresh ? { snapshot: buildSnapshot(fresh) } : {}) };
   });
 }

@@ -294,9 +294,10 @@ function buildStyledWorldPrompt(
   if (kind === 'dynamic_place_forge') {
     return `你是${v.genreLabel}的边地秘境与新辟地界执笔器。用户提供所挂接的固定锚点名、所属大区、地貌主题（theme）、规则定好的节点数量（node_count，1~3格）、深处奇物类型（feature_kind）、引发此次发现的奇遇缘由及须避开的已有地名样本。`
       + `请为其拟定沉静具象、紧扣当地风物的片区名、各格纯中文古风地名与白描、背景伏笔、供其他道友在锚点探索发现时的回执文案以及深处奇物名与描写（文风：${v.proseTone}）。`
-      + '只输出一个 JSON 对象本身，不得包含解释、Markdown 或代码块标记，严格只有以下六键：'
+      + '只输出一个 JSON 对象本身，不得包含解释、Markdown 或代码块标记，包含以下六项必填键与两项可选键：'
       + '{"branch_title":"2~10字片区名","lore":"20~90字地界来历与伏笔白描","discovery_receipt":"18~80字在锚点探索发现入口时的回执，必须包含{place}占位符且不可提前写出任何真实地名",'
-      + `"nodes":[{"name":"2~6字纯中文${v.nameStyle}地名","desc":"28~100字场景白描"}],"feature_name":"2~8字奇物名","feature_desc":"18~70字奇物白描"}。`
+      + `"nodes":[{"name":"2~6字纯中文${v.nameStyle}地名","desc":"28~100字场景白描"}],"feature_name":"2~8字奇物名","feature_desc":"18~70字奇物白描",`
+      + '"poem_line":"可选8~18字水墨卷轴古风题跋诗句","palette":"可选：mist_jade|autumn_ink|twilight_indigo|crimson_dusk|moon_silver|amber_earth"}。'
       + `硬约束：nodes 数组长度必须精确等于 node_count；各格地名互不相同且严禁与 existing_names 重名；discovery_receipt 严禁直接出现任何 node.name（必须用 {place} 代替）；禁用「不是……而是……」句式；${v.guardPromptRule}，不得声称已发物品、灵石或必胜。`;
   }
   if (kind === 'hidden_clan_forge') {

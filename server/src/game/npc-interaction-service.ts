@@ -29,6 +29,7 @@ import { getPendingFreeEncounter, npcInteractEventCooldownLeft, requestNpcIntera
 import { otherBreakpoint } from './llm-world-engine.ts';
 import { partyErrorText } from './party-view.ts';
 import { grantInTransaction } from './reward-service.ts';
+import { npcFrontierQuestAvailability, type NpcFrontierQuestView } from './npc-frontier-quest-service.ts';
 import { world } from './runtime.ts';
 
 const DAILY_GIFT_LIMIT_PER_NPC = 2;
@@ -117,6 +118,7 @@ export interface NpcInteractionView {
     needTrust: number;
     reason?: string;
   };
+  frontierQuest: NpcFrontierQuestView;
 }
 
 /** 查询当前地点指定 NPC 的完整快捷交互面板视图（纯读，严格校验在场、存活与清醒）。 */
@@ -221,6 +223,8 @@ export function inspectNpcInteraction(playerId: string, npcId: string):
     }
   }
 
+  const frontierQuest = npcFrontierQuestAvailability(w, p, npcId);
+
   return {
     ok: true,
     view: {
@@ -269,7 +273,8 @@ export function inspectNpcInteraction(playerId: string, npcId: string):
         needScore: 4,
         needTrust: 2,
         ...(partyReason ? { reason: partyReason } : {})
-      }
+      },
+      frontierQuest
     }
   };
 }

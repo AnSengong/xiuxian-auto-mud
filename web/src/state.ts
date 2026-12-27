@@ -131,6 +131,8 @@ export interface AppState {
   theme: ThemeMode;
   fontScale: FontScale;
   gazetteCollapsed: boolean;
+  dynArtCollapsed: boolean;
+  dynArtVersion: number;
   dockSecondaryOpen: boolean;
   expandedTraits: Set<string>;
 
@@ -206,6 +208,8 @@ export const state: AppState = {
   theme: loadPref<ThemeMode>('xiuxian_theme', ['paper', 'ink'], 'paper'),
   fontScale: loadPref<FontScale>('xiuxian_font', ['sm', 'md', 'lg'], 'md'),
   gazetteCollapsed: loadBoolPref('xiuxian_gazette_fold', true),
+  dynArtCollapsed: loadBoolPref('xiuxian_dyn_art_fold', false),
+  dynArtVersion: 1,
   dockSecondaryOpen: false,
   expandedTraits: new Set(),
 

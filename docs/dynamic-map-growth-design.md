@@ -398,3 +398,35 @@ CREATE TABLE IF NOT EXISTS dynamic_location_claims (
 #### 阶段 3 · 进阶奇物交互、活人落脚与前端验收
 - **范围**：3 类深处奇物交互路由与幂等领奖（古灵泉/残阵遗藏/残碑古刻）、首探留痕、验证偶遇活人在动态地点落户并跨重启保留、前端 SVG 新辟地界样式与场景卡奇物按钮、`scripts/verify-dynamic-map.ts` 完整专测接入 `verify:features`。
 - **验收**：前后端 `npx tsc --noEmit` + Vite `npm run build` + `verify-dynamic-map.ts` + `verify-all.ts` + `verify:features` 全部通过，同步更新 `docs/PROGRESS.md` 与 `docs/WORLD_MODULAR_GUIDE.md`。
+
+---
+
+## 10. 二期扩展（已落地）：NPC 探秘委托联动长图 + 双轨水墨底图
+
+### 10.1 NPC 支线探秘委托联动动态长图
+
+1. **交互入口与路由**：
+   - 玩家点击在场、清醒的任意 NPC 打开快捷交互卡，新增「探秘委托」（新辟模式）或「秘地传闻委托」（复用优先模式）按钮，调用 `POST /api/host/npc/:npcId/frontier-quest`（由 `server/src/game/npc-frontier-quest-service.ts` 承载，`GET /api/host/npc/:npcId/actions` 下发 `frontierQuest` 可用性视图）。
+   - 锚点搜索半径扩展至同大区 `0..3` 跳，使城镇内人物（如 `悦来酒肆` 的 `王掌柜`）可自然触达周边野外合法固定锚点（如 `镇后山林`、`山间破庙`）。
+2. **复用优先与原生委托闭环**：
+   - 若同大区已存在本玩家未探过的动态支线，直接复用引流而不重复长图；否则按既有配额与每日上限经 `dynamic_place_forge` 长出 `1~2` 格永久新地界并挂载进 `LOCATIONS`；
+   - 随后在第二笔原子事务中写入并接取一条原生 `field_inquiry` 正式委托（专用配方 `DYNAMIC_FRONTIER_QUEST_RECIPE = 'dynamic_frontier_inquiry'`，在 `quest-proposal.ts` 与 `npc-chat-offer.ts` 中与宗门差事同等豁免机会时效校验），无缝衔接 `explore.ts#search`（深处细搜推进 `stage 0 → 1`）、回原 NPC 交谈（`stage 1 → 2`）与 `settleCompletedQuests()` 自动发放灵石/丹药奖励；
+   - 完整保留既有守卫：夜间入睡 NPC、未了结同一 NPC 委托、近期失约、战斗中、身处动态地界内、委托簿达 `MAX_QUEST_LOG`（8 条）均优雅拦截。
+
+### 10.2 动态地界双轨水墨意境底图
+
+1. **表结构增量迁移**（`dynamic_map_branches` 新增 4 列，由 `driver.ts` `REQUIRED_COLUMNS` 幂等迁移）：
+   - `art_poem`（题画诗句，由 `dynamic_place_forge` 可选生成并经防幻觉校验，缺失/违规自动回退主题诗池）；
+   - `art_palette`（水墨色系：`mist_jade` / `autumn_ink` / `twilight_indigo` / `crimson_dusk` / `moon_silver` / `amber_earth`）；
+   - `art_file`（可选 AI 生成并落盘的本地图片文件名）；
+   - `art_source`（`'svg' | 'ai_image'`）。
+2. **轨道一 · 零成本内置定制水墨 SVG 卷轴（默认开启）**：
+   - `server/src/domain/dynamic-map-art.ts` 基于 `branchId` + `theme` + `artPalette` + `artPoem` + 竖排朱砂印与首辟落款，确定性渲染 720×196 中国风宽幅水墨山水 SVG，自动响应 `?theme=paper`（宣纸昼读）与 `?theme=ink`（墨玉夜读）。
+3. **轨道二 · 可选真实 AI 文生图缓存**：
+   - 通过 `.env` 配置 `WORLD_MOD_DYNAMIC_MAP_IMAGE_AI=1` 及 `AI_IMAGE_PROVIDER`（支持 OpenAI 兼容 `/images/generations` 与 Gemini 原生图像输出）、`AI_IMAGE_ENDPOINT`、`AI_IMAGE_MODEL`、`AI_IMAGE_API_KEY`；
+   - `server/src/game/dynamic-map-art-service.ts` 严格执行 PNG/JPEG/WEBP 魔数与 4MB 上限校验、防路径穿越正则校验及 `.tmp` 原子 rename 落盘至 `data/dynamic-map-art/<branchId>.<ext>`（支持 `DYNAMIC_MAP_ART_DIR` 测试隔离），新支线提交后后台静默触发，亦可由场景卡「挥毫绘景」按需升格；生图失败自动无感保留 SVG 卷轴。
+4. **接口与前端呈现**：
+   - `GET /api/dynamic-map/art/:branchId?theme=paper|ink`（供 `<img>` 直连，按正则与已挂载支线白名单放行）；
+   - `POST /api/dynamic-map/art/:branchId/generate`（需登录态，幂等升格为 AI 水墨图）；
+   - `scene-card.ts` 展示可折叠的「水墨意境卷」横幅（支持「收卷 / 展卷」记忆持久化与切换昼/夜读即时重绘）；同步修复 `left.ts` 左栏「委托与历练」改读权威 `snap.questView` 渲染进行中委托卡片。
+5. **专项验收**：新增 `scripts/verify-dynamic-map-p2.ts`（`npm run verify:map-p2`，**36/36 通过**），已挂入 `npm run verify:features`。

@@ -173,6 +173,34 @@ export function renderSceneCardHtml(): string {
     `<button class="scene-chip scarce" data-act="scarce-bid" data-id="${esc(str(it.resourceId))}">机缘 · ${esc(str(it.title))}</button>`
   ).join('');
 
+  const dynPlace = rec(here.dynamicPlace);
+  const hasDynPlace = str(dynPlace.branchId).length > 0;
+  const dynArtFolded = state.dynArtCollapsed || blockingDecision;
+  const dynPlaceHtml = hasDynPlace
+    ? (() => {
+        const bId = str(dynPlace.branchId);
+        const artSrc = `${str(dynPlace.artUrl)}?theme=${state.theme}&v=${state.dynArtVersion}`;
+        const isAiArt = str(dynPlace.artSource) === 'ai_image';
+        const canGenArt = bool(dynPlace.canGenerateAiArt);
+        return `<div class="dyn-ink-banner ${dynArtFolded ? 'is-folded' : ''}">
+          <div class="dyn-ink-bar">
+            <span>
+              <span class="chip good">${isAiArt ? 'AI 水墨画卷' : '水墨意境卷'}</span>
+              <strong>${esc(str(dynPlace.branchTitle, locName))}</strong>
+              <span class="small muted">首辟：${esc(str(dynPlace.discovererName, '无名道友'))}${str(dynPlace.originTitle) ? ` · 缘由：${esc(str(dynPlace.originTitle))}` : ''}</span>
+            </span>
+            <span class="bag-acts">
+              ${canGenArt && !blockingDecision ? `<button class="btn tiny ghost" data-act="dyn-art-generate" data-id="${esc(bId)}" title="调用生图模型为此新辟地界绘制 AI 水墨底图" ${state.busy ? 'disabled' : ''}>挥毫绘景</button>` : ''}
+              ${!blockingDecision ? `<button class="btn tiny ghost" data-act="toggle-dyn-art" aria-expanded="${!dynArtFolded}" title="${dynArtFolded ? '展开水墨意境卷轴' : '收起水墨画卷'}">${dynArtFolded ? '展卷' : '收卷'}</button>` : ''}
+            </span>
+          </div>
+          ${!dynArtFolded ? `<div class="dyn-ink-frame">
+            <img class="dyn-ink-img" src="${esc(artSrc)}" alt="${esc(str(dynPlace.branchTitle, locName))}水墨意境图" loading="lazy" />
+          </div>` : ''}
+        </div>`;
+      })()
+    : '';
+
   const dynFeat = rec(here.dynamicFeature);
   const hasDynFeat = str(dynFeat.name).length > 0;
   const dynFeatClaimed = bool(dynFeat.claimed);
@@ -205,6 +233,7 @@ export function renderSceneCardHtml(): string {
         ${focus ? `<span class="scene-focus" title="${esc(focus)}">指引 · ${esc(focus)}</span>` : ''}
       </div>
       ${desc ? `<p class="scene-desc">${esc(desc)}</p>` : ''}
+      ${dynPlaceHtml}
       ${gazetteHtml}
       ${sectAffairHtml}
       ${!blockingDecision ? localSectHtml : ''}

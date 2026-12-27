@@ -4,6 +4,7 @@ import { interactionForQuest, parseInteraction, templateOf, parseTaskChoice, set
 import { configuredSectPeer } from './data/sects.ts';
 import { isPeerQuest, parsePeerCommissionLock, peerQuestInvalidReason, PEER_INQUIRY_RECIPE } from './sect-peer-lock.ts';
 import { isSectErrandRecipe } from './data/sect-errands.ts';
+import { isDynamicFrontierQuestRecipe } from './dynamic-map-registry.ts';
 import { issuerWillEntrust, hasUnfinishedQuestFrom } from './quest-entrust.ts';
 /**
  * QuestProposal —— **「AI / 上游只能提案」的那张契约、它的唯一校验器，与它的唯一落地入口**
@@ -1078,13 +1079,13 @@ export function asPlayerQuest(v: unknown): PlayerQuest | null {
         || !['travelling', 'arrived', 'lost'].includes(String(e.status))) return null;
       combination.escort = { npcId: e.npcId, status: e.status as 'travelling' | 'arrived' | 'lost' };
     }
-    /* ★ AIQ-13：宗门差事（独立配方、无核对当值锁）不走同门锁解析；若它却带了 peer 字段仍按锁严格校验 */
-    if(c.recipeId===PEER_INQUIRY_RECIPE || c.peer!==undefined || (configuredSectPeer(issuerNpcId) && !isSectErrandRecipe(c.recipeId))) {
+    /* ★ AIQ-13：宗门差事与动态探秘委托（独立配方、无核对当值锁）不走同门锁解析；若它却带了 peer 字段仍按锁严格校验 */
+    if(c.recipeId===PEER_INQUIRY_RECIPE || c.peer!==undefined || (configuredSectPeer(issuerNpcId) && !isSectErrandRecipe(c.recipeId) && !isDynamicFrontierQuestRecipe(c.recipeId))) {
       const peer=parsePeerCommissionLock(c.peer);if(!peer)return null;combination.peer=peer;
     }
   }
 
-  if(configuredSectPeer(issuerNpcId) && !combination?.peer && !isSectErrandRecipe(combination?.recipeId))return null;
+  if(configuredSectPeer(issuerNpcId) && !combination?.peer && !isSectErrandRecipe(combination?.recipeId) && !isDynamicFrontierQuestRecipe(combination?.recipeId))return null;
   const rawTerminal=v['terminalReason'];
   let terminalReason:PlayerQuest['terminalReason'];
   if(rawTerminal!==undefined){
@@ -1960,9 +1961,9 @@ export function acceptQuest(
       return {ok:false,accepted:false,rejected:['quest_unachievable'],quest};
     }
   }
-  /* ★ AIQ-13：宗门差事不挂世界「机会」（它来自当面交谈 + 概率掷点），接取时豁免机会校验；发布者在场照旧要求 */
+  /* ★ AIQ-13：宗门差事与动态探秘委托不挂世界「机会」，接取时豁免机会校验；发布者在场照旧要求 */
   if (quest.combination && !isPeerQuest(quest) && (!npcDefOf(world, quest.issuerNpcId) || world.npc[quest.issuerNpcId]?.loc !== player.loc ||
-      (!quest.pledge && !isSectErrandRecipe(quest.combination.recipeId) && !opportunitiesOf(world).some(o => o.key === quest.combination!.opportunityKey && o.expiresAt > world.tick)))) {
+      (!quest.pledge && !isSectErrandRecipe(quest.combination.recipeId) && !isDynamicFrontierQuestRecipe(quest.combination.recipeId) && !opportunitiesOf(world).some(o => o.key === quest.combination!.opportunityKey && o.expiresAt > world.tick)))) {
     return { ok: false, accepted: false, rejected: ['quest_unachievable'], quest };
   }
 

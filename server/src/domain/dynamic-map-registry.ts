@@ -22,6 +22,13 @@ export type DynamicFeatureKind =
   | 'sealed_cache'
   | 'ancient_stele';
 
+/** 阶段六·二期：NPC 探秘委托专用配方标识（不挂世界机会池，与宗门差事同等豁免机会时效校验）。 */
+export const DYNAMIC_FRONTIER_QUEST_RECIPE = 'dynamic_frontier_inquiry';
+
+export function isDynamicFrontierQuestRecipe(recipeId: string | undefined): boolean {
+  return recipeId === DYNAMIC_FRONTIER_QUEST_RECIPE;
+}
+
 export interface DynamicMapBranchRecord {
   readonly branchId: string;
   readonly zone: MapZone;
@@ -37,6 +44,10 @@ export interface DynamicMapBranchRecord {
   readonly originEventId: string;
   readonly originTitle: string;
   readonly source: 'rule' | 'ai';
+  readonly artPoem: string;
+  readonly artPalette: string;
+  readonly artFile: string | null;
+  readonly artSource: 'svg' | 'ai_image';
   readonly createdDay: number;
   readonly createdTick: number;
 }
@@ -119,6 +130,20 @@ export function dynamicLocationMetaOf(loc: string): DynamicLocationRecord | unde
 
 export function dynamicBranchOf(branchId: string): DynamicMapBranchRecord | undefined {
   return branchesById.get(branchId);
+}
+
+/** 仅在 AI 水墨图生成落盘后原地刷新内存支线的画卷元数据。 */
+export function updateDynamicBranchArtInRegistry(
+  branchId: string,
+  artFile: string | null,
+  artSource: 'svg' | 'ai_image'
+): DynamicMapBranchRecord | undefined {
+  const cur = branchesById.get(branchId);
+  if (!cur) return undefined;
+  const next: DynamicMapBranchRecord = { ...cur, artFile, artSource };
+  branchesById.set(branchId, next);
+  branchesByAnchor.set(cur.anchorLoc, next);
+  return next;
 }
 
 export function dynamicBranchByAnchor(anchorLoc: string): DynamicMapBranchRecord | undefined {

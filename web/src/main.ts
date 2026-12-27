@@ -638,11 +638,40 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     try { localStorage.setItem('xiuxian_gazette_fold', state.gazetteCollapsed ? '1' : '0'); } catch { /* ignore */ }
     patchSlot('slot-scene', renderSceneCardHtml());
   },
+  'toggle-dyn-art': () => {
+    state.dynArtCollapsed = !state.dynArtCollapsed;
+    try { localStorage.setItem('xiuxian_dyn_art_fold', state.dynArtCollapsed ? '1' : '0'); } catch { /* ignore */ }
+    patchSlot('slot-scene', renderSceneCardHtml());
+  },
+  'dyn-art-generate': (el) => {
+    const branchId = el.dataset.branch ?? '';
+    if (!branchId) return;
+    void withBusy(async () => {
+      const r = await api.dynamicMapGenerateArt(branchId);
+      const d = rec(r.data);
+      if (r.ok && d.ok) {
+        state.dynArtVersion = (state.dynArtVersion || 1) + 1;
+        state.dynArtCollapsed = false;
+        try { localStorage.setItem('xiuxian_dyn_art_fold', '0'); } catch { /* ignore */ }
+        const msg = str(d.message, '此地水墨绘卷已更新。');
+        pushLog({
+          key: `dyn-art:${branchId}:${Date.now()}`,
+          kind: 'ai',
+          tag: '丹青绘景',
+          text: msg
+        });
+        showToast(msg);
+      } else {
+        showToast(str(d.message) || str(d.error) || r.error || '未能生成水墨画卷', true);
+      }
+    }, '挥毫绘景中…');
+  },
   'toggle-theme': () => {
     state.theme = state.theme === 'ink' ? 'paper' : 'ink';
     try { localStorage.setItem('xiuxian_theme', state.theme); } catch { /* ignore */ }
     applyThemeAndFont();
     patchSlot('slot-topbar', renderTopbarHtml());
+    patchSlot('slot-scene', renderSceneCardHtml());
     if (state.settingsOpen) renderModals();
   },
   'set-theme': (el) => {
@@ -651,6 +680,7 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     try { localStorage.setItem('xiuxian_theme', state.theme); } catch { /* ignore */ }
     applyThemeAndFont();
     patchSlot('slot-topbar', renderTopbarHtml());
+    patchSlot('slot-scene', renderSceneCardHtml());
     renderModals();
   },
   'set-font': (el) => {
@@ -1409,6 +1439,32 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
         showToast(str(d.message) || str(d.error) || r.error || '暂未能触发随机互动', true);
       }
     }, '大模型推演人物互动中…');
+  },
+  'npc-frontier-quest': (el) => {
+    const npcId = el.dataset.id ?? '';
+    if (!npcId) return;
+    void withBusy(async () => {
+      const r = await api.npcFrontierQuest(npcId);
+      const d = rec(r.data);
+      if (r.ok && d.ok) {
+        const branchTitle = str(d.branchTitle, '新辟秘地');
+        const reused = bool(d.reused);
+        const msg = str(d.message, `已接下「${branchTitle}」探秘委托。`);
+        pushLog({
+          key: `npc-frontier:${npcId}:${Date.now()}`,
+          kind: str(d.source) === 'ai' ? 'ai' : 'encounter',
+          tag: reused ? '秘地传闻委托' : '探秘委托 · 辟径',
+          text: msg
+        });
+        showCeremony(
+          reused ? `秘地委托 · ${branchTitle}` : `辟径承托 · ${branchTitle}`,
+          reused ? '线索已记入舆图，前往细搜并回禀交付' : '新辟地界已入大地图，前往细搜并回禀交付'
+        );
+        showToast(msg);
+      } else {
+        showToast(str(d.message) || str(d.error) || r.error || '暂未能承接探秘委托', true);
+      }
+    }, '大模型推演秘地委托中…');
   },
   'npc-shop-buy': (el) => {
     const id = el.dataset.id ?? '';

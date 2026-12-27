@@ -13,7 +13,7 @@
 | 服务端 / 前端类型检查 | 主干通过（`npx tsc --noEmit`） |
 | 全量自动验收 | `scripts/verify-all.ts` 119/119 通过（无外部源目录或仅业务断言时以实际报告为准，见 `docs/verify-report.json`） |
 | 世界引擎专项 | `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）50/50 通过 |
-| 专项验收（合计） | `npm run verify:features` 22 套专项全绿通过（新增 `verify:map` 31/31） |
+| 专项验收（合计） | `npm run verify:features` 23 套专项全绿通过（新增 `verify:map-p2` 36/36） |
 | 进行中（未提交） | 无 |
 
 ## 变更记录
@@ -620,6 +620,23 @@
   - `verify-all.ts`：全部 115 项业务与世界引擎断言通过（唯一外部项为 `D:\weixin-mud\.code-graph\*.db-wal` 外部索引进程变动，非本工程写入）；
   - `npm run verify:features`（全部 22 套专项）：全绿通过；
   - **真模型隔离实机试跑（`http://127.0.0.1:3199/`，独立临时库，模型 `deepseek-v4.1-flash-1017`）**：角色 `范伯言` 于 `镇后山林` 触发随机奇遇「腐叶下的刮土声」，真模型自主提案 `discover_place` 并经 `dynamic_place_forge` 锻造出永久新地界「`苔封石隙`」（`source=ai`，挂接 `shanlin` 南出口，带深处奇物「`残阵石函`」）；SVG 地界简图玉色虚线节点与「`新辟`」徽标渲染正常、点击直达、启封残阵遗藏获全服首探留痕且二次点击严格幂等、继承探索产出 `兽皮`、昼/夜读主题切换零异常、0 控制台错误、0 个 HTTP 4xx/5xx；试跑后已停服并清理临时库。
+- 遗留/备注：无。
+
+### 2026-12-27 · feat: 阶段六·二期「NPC 探秘委托联动长图 + 动态地界双轨水墨意境底图」与左栏委托视图修复（本次改动）
+
+- 内容：
+  1. **NPC 支线探秘委托联动动态长图**：新增 `server/src/game/npc-frontier-quest-service.ts` 与 `POST /api/host/npc/:npcId/frontier-quest`，扩展同区锚点发现半径至 `0..3` 跳，使城镇人物（如 `悦来酒肆` 的 `王掌柜`）也能发出「探秘委托 / 秘地传闻委托」；严格遵守同区未探支线复用优先、配额/冷却守卫与夜间入睡/重复/满栏拦截；登记专用配方 `DYNAMIC_FRONTIER_QUEST_RECIPE`（`dynamic_frontier_inquiry`）豁免机会时效校验，无缝接入原生 `field_inquiry` 细搜推进（`stage 0 → 1`）与回禀自动结算（`settleCompletedQuests` 发放灵石/丹药）。
+  2. **动态地界双轨水墨意境底图**：`dynamic_map_branches` 幂等迁移新增 `art_poem` / `art_palette` / `art_file` / `art_source` 4 列；轨道一 `server/src/domain/dynamic-map-art.ts` 零外部成本按 `branchId` / `theme` / `palette` / LLM 题画诗与朱砂印章渲染 720×196 宽幅水墨山水 SVG（动态响应 `paper` 宣纸昼读与 `ink` 墨玉夜读）；轨道二 `server/src/game/dynamic-map-art-service.ts` 支持 `WORLD_MOD_DYNAMIC_MAP_IMAGE_AI=1` 接入 OpenAI 兼容或 Gemini 文生图协议，经魔数/4MB 校验原子落盘缓存，失败静默保留 SVG 卷轴；新增 `GET /api/dynamic-map/art/:branchId` 与 `POST /api/dynamic-map/art/:branchId/generate`。
+  3. **前端呈现与实机巡检修复**：场景卡新增可折叠「水墨意境卷」横幅（「收卷 / 展卷」持久化、昼/夜读主题切换即时刷新、可选「挥毫绘景」按钮）；人物快捷卡新增「探秘委托 / 秘地传闻委托」按钮；实机试跑顺带定位并修复 `web/src/panels/left.ts` 左栏「委托与历练」误读旧对象字段 `player.quests` 导致进行中委托不显示的既有缺陷，改为渲染权威 `snap.questView` 卡片（标题、进度徽标、当前步骤指引、托付人与奖励）。
+- 涉及文件：新增 `server/src/domain/dynamic-map-art.ts`、`server/src/game/dynamic-map-art-service.ts`、`server/src/game/npc-frontier-quest-service.ts`、`scripts/verify-dynamic-map-p2.ts`；修改 `.env.example`、`package.json`、`server/src/db/schema.sql`、`server/src/db/driver.ts`、`server/src/db/repositories/dynamic-map-repo.ts`、`server/src/shared/world-modules.ts`、`server/src/domain/dynamic-map-registry.ts`、`server/src/domain/dynamic-map.ts`、`server/src/domain/quest-proposal.ts`、`server/src/domain/npc-chat-offer.ts`、`server/src/game/ai-provider.ts`、`server/src/game/dynamic-map-service.ts`、`server/src/game/npc-interaction-service.ts`、`server/src/game/runtime.ts`、`server/src/routes/host.ts`、`server/src/routes/extensions.ts`、`web/src/state.ts`、`web/src/api/client.ts`、`web/src/panels/npc-actions.ts`、`web/src/panels/scene-card.ts`、`web/src/panels/left.ts`、`web/src/main.ts`、`web/src/style.css`、`docs/dynamic-map-growth-design.md`、`docs/WORLD_MODULAR_GUIDE.md`、`scripts/README.md`、`docs/PROGRESS.md`。
+- 验证：
+  - `server` + `web` `tsc --noEmit` & Vite `npm run build`：全部 0 错误通过；
+  - `npm run verify:map`：**31/31 通过**；
+  - `npm run verify:map-p2`：**36/36 通过**；
+  - `npm run verify:world`（50/50）与全部 23 套 `npm run verify:features`：一次性全绿通过；
+  - **真模型隔离实机浏览器试跑（`http://127.0.0.1:3199/`，独立临时库）**：
+    - 玩家 A（`陈锦瑟`）在 `悦来酒肆` 点击 `王掌柜` → 「探秘委托」，真模型锻造出 2 格新地界「`北坡石窦`」（`苔隙窄门` → `落石回廊`，含 `残碑古刻` 奇物，题诗「`苔封断刻无人识，风过空廊有石声。`」，`amber_earth` 色系）；踏入 `落石回廊` 后「水墨意境卷」在宣纸昼读与墨玉夜读双主题下均清晰渲染（720×196）、「收卷 / 展卷」正常；执行 `细搜` 推进委托并参悟残碑获首探留痕，返回 `悦来酒肆` 交谈自动结算获得 `灵石 +10，疗伤丹×1`；
+    - 新访客玩家 B（`莫霜刃`）在 `悦来酒肆` 看到「秘地传闻委托」（复用优先），接取后复用「`北坡石窦`」未重复长图，左栏「委托与历练」完整显示 `秘地探查 · 落石回廊`（`0/2`、步骤指引与酬谢）；全过程 0 控制台报错、0 个 HTTP 4xx/5xx；试跑后已停服并清理临时库。
 - 遗留/备注：无。
 
 ## 进行中（未提交，不在主干）

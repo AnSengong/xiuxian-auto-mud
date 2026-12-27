@@ -796,6 +796,22 @@ button { cursor: pointer; }
 .svg-map-node.known .svg-map-box { fill: #f4eee1; stroke: #92846e; stroke-dasharray: 4 3; }
 .svg-map-node.dynamic .svg-map-box { fill: #e6f4ef; stroke: #2c7a66; stroke-dasharray: 5 2; }
 .map-node.dynamic { border-color: #4f9482; }
+.dyn-ink-banner {
+  margin-top: 6px; padding: 6px 8px; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--surface-alt);
+}
+.dyn-ink-bar {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.dyn-ink-frame {
+  margin-top: 6px; border-radius: 5px; overflow: hidden;
+  border: 1px solid rgba(90, 78, 58, .22); line-height: 0;
+}
+.dyn-ink-img {
+  display: block; width: 100%; max-height: 158px; object-fit: cover;
+}
+:root[data-theme="ink"] .dyn-ink-banner { background: #1e1c18; border-color: #3e3a32; }
+:root[data-theme="ink"] .dyn-ink-frame { border-color: rgba(140, 175, 162, .25); }
 .svg-map-node.clickable { cursor: pointer; }
 .svg-map-node.clickable:hover .svg-map-box { stroke: var(--accent); stroke-width: 2.3; }
 .svg-map-node.clickable:focus { outline: none; box-shadow: none; }
@@ -833,6 +849,38 @@ button { cursor: pointer; }
   .main-col { overflow-y: auto; overflow-x: hidden; }
   .narrative { min-height: 0; }
 }
+.quest-active-card {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel-2) 65%, transparent);
+}
+.quest-active-card:first-child { margin-top: 0; }
+.quest-active-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.quest-active-title {
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.quest-active-step {
+  margin-top: 3px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.quest-active-meta {
+  margin-top: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 11px;
+}
+
 @media (min-width: 941px) and (max-height: 860px) {
   .scene-card { padding-top: 8px; padding-bottom: 8px; }
   .narrative-panel { min-height: 132px; }

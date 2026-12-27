@@ -1,6 +1,7 @@
 import type { Player, PlayerQuest, WorldState } from './types.ts';
 import { SECTS } from './data/sects.ts';
 import { isSectErrandRecipe } from './data/sect-errands.ts';
+import { isDynamicFrontierQuestRecipe } from './dynamic-map-registry.ts';
 import { npcDefOf } from './npc-registry.ts';
 import { isAsleep } from './npc-schedule.ts';
 import { isSectMember, sectClosedRefusal } from './sect-membership.ts';
@@ -18,8 +19,8 @@ export interface ChatOffer { line: string; questIds: string[] }
 function canMention(w: WorldState, p: Player, q: PlayerQuest): boolean {
   if (q.pledge || questStateOf(w, p, q) !== 'offered' || !isQuestAchievable(w, q)) return false;
   if (isPeerQuest(q)) return peerAcceptanceInvalidReason(w, p, q) === null;
-  // acceptQuest exempts configured sect errands from the ordinary opportunity requirement.
-  if (q.combination && !isSectErrandRecipe(q.combination.recipeId)
+  // acceptQuest exempts configured sect errands and dynamic frontier quests from the ordinary opportunity requirement.
+  if (q.combination && !isSectErrandRecipe(q.combination.recipeId) && !isDynamicFrontierQuestRecipe(q.combination.recipeId)
     && !opportunitiesOf(w).some(o => o.key === q.combination!.opportunityKey && o.expiresAt > w.tick)) return false;
   if (q.interaction) {
     const template = templateOf(q.interaction);

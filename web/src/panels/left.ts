@@ -57,7 +57,11 @@ export function renderLeftHtml(): string {
   const btView = rec(player.breakthroughView);
   const pendingRewards = arr(host.pendingRewards).map(rec);
   const offers = arr(rec(host.offers).questOffers).map(rec);
-  const quests = arr(player.quests).map(rec);
+  const questViews = arr(snap.questView).map(rec);
+  const activeQuests = questViews.filter(q => {
+    const st = str(q.state);
+    return st === 'active' || st === 'completed';
+  });
 
   const mpLabel = mpLabelOf(player);
   const bagCap = num(player.bagCap, 0);
@@ -96,7 +100,7 @@ export function renderLeftHtml(): string {
       </div>`).join('')
     : '';
 
-  const tasksHtml = (offers.length || quests.length)
+  const tasksHtml = (offers.length || activeQuests.length)
     ? offers.map(o => `<div class="item-row">
         <span class="small">待接委托：${esc(str(o.premise).slice(0, 28))}</span>
         <span class="bag-acts">
@@ -104,7 +108,32 @@ export function renderLeftHtml(): string {
           <button class="btn tiny ghost" data-act="quest-decline" data-id="${esc(str(o.id))}" ${state.busy ? 'disabled' : ''}>婉拒</button>
         </span>
       </div>`).join('')
-      + (quests.length ? `<div class="muted small">历练进行中：${quests.length} 项</div>` : '')
+      + activeQuests.map(q => {
+        const premise = str(q.premise);
+        const colonIdx = premise.indexOf('：');
+        const title = colonIdx > 0 && colonIdx <= 24 ? premise.slice(0, colonIdx) : premise.slice(0, 26);
+        const issuer = str(q.issuerName);
+        const prog = rec(q.progress);
+        const doneN = num(prog.done, 0);
+        const totalN = num(prog.total, 0);
+        const objs = arr(q.objectives).map(rec);
+        const nextObj = objs.find(o => o.done !== true) ?? objs[objs.length - 1];
+        const stepText = nextObj ? str(nextObj.text) : '';
+        const rewardText = str(q.rewardText);
+        const deadlineText = str(q.deadlineText);
+        const tip = [premise, rewardText ? `酬谢：${rewardText}` : '', deadlineText].filter(Boolean).join('\n');
+        return `<div class="quest-active-card" title="${esc(tip)}">
+          <div class="quest-active-head">
+            <strong class="quest-active-title">${esc(title)}</strong>
+            ${totalN > 0 ? `<span class="chip ${doneN >= totalN ? 'good' : 'fact'}">${doneN}/${totalN}</span>` : ''}
+          </div>
+          ${stepText ? `<div class="quest-active-step small">▸ ${esc(stepText)}</div>` : ''}
+          <div class="quest-active-meta small muted">
+            ${issuer ? `<span>托付：${esc(issuer)}</span>` : ''}
+            ${rewardText ? `<span>${esc(rewardText)}</span>` : ''}
+          </div>
+        </div>`;
+      }).join('')
     : '<div class="muted">暂无待办委托</div>';
 
   const statusHtml = statuses.length

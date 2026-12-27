@@ -13,6 +13,10 @@ export function renderNpcActionCardHtml(): string {
   const aiEvent = rec(view.aiEvent);
   const shop = rec(view.shop);
   const party = rec(view.party);
+  const frontierQuest = rec(view.frontierQuest);
+  const fqCan = bool(frontierQuest.canRequest);
+  const fqMode = str(frontierQuest.mode);
+  const fqTip = str(frontierQuest.hint) || str(frontierQuest.reason) || '向此人打听边地秘地委托';
 
   const giftItems = arr(gift.items).map(rec);
   const goods = arr(shop.goods).map(rec);
@@ -57,6 +61,9 @@ export function renderNpcActionCardHtml(): string {
       ${aiCan
         ? `<button class="btn tiny primary" data-act="npc-ai-event" data-id="${esc(npcId)}" title="由大模型围绕此人自动生成一次专属随机互动事件" ${state.busy ? 'disabled' : ''}>随机互动（AI）</button>`
         : `<button class="btn tiny primary is-unavail" data-act="unavail-hint" data-reason="${esc(aiReason)}" aria-disabled="true" title="${esc(aiReason)}">随机互动（AI）</button>`}
+      ${fqCan
+        ? `<button class="btn tiny good" data-act="npc-frontier-quest" data-id="${esc(npcId)}" title="${esc(fqTip)}" ${state.busy ? 'disabled' : ''}>${fqMode === 'reuse' ? '秘地传闻委托' : '探秘委托'}</button>`
+        : `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="${esc(str(frontierQuest.reason, '暂不可接取探秘委托'))}" aria-disabled="true" title="${esc(str(frontierQuest.reason, '暂不可接取探秘委托'))}">探秘委托</button>`}
       ${!giftCapped
         ? `<button class="btn tiny ${subTab === 'gift' ? 'good' : ''}" data-act="npc-subtab" data-tab="gift" aria-expanded="${subTab === 'gift'}" title="${giftItems.length ? '选择行囊物品赠予对方提升交情与信任' : '行囊暂无可赠予物品'}" ${state.busy ? 'disabled' : ''}>赠礼（${giftUsed}/${giftLimit}）</button>`
         : `<button class="btn tiny is-unavail" data-act="unavail-hint" data-reason="今日赠礼次数已满（${giftUsed}/${giftLimit}），明日再来。" aria-disabled="true" title="今日赠礼次数已满，明日再来">今日已赠满（${giftUsed}/${giftLimit}）</button>`}
