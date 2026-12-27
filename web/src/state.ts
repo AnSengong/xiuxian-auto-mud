@@ -104,6 +104,7 @@ export interface AppState {
   renderedLogKeys: Set<string>;
   hasUnreadLogs: boolean;
   historyHydratedFor: string;
+  lastEventId: number;
 
   /** 弹窗状态 */
   accountOpen: boolean;
@@ -177,6 +178,7 @@ export const state: AppState = {
   renderedLogKeys: new Set(),
   hasUnreadLogs: false,
   historyHydratedFor: '',
+  lastEventId: 0,
 
   accountOpen: false,
   accountTab: 'bind',
@@ -238,6 +240,7 @@ export function resetLogs(): void {
   state.renderedLogKeys.clear();
   state.hasUnreadLogs = false;
   state.historyHydratedFor = '';
+  state.lastEventId = 0;
 }
 
 export function pushLog(entry: Omit<LogEntry, 'time'> & { time?: string }): boolean {

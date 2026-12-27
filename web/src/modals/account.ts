@@ -12,7 +12,7 @@ export function renderAccountModalHtml(): string {
   const tab = state.accountTab;
 
   return `<div class="modal-mask" data-mask="account">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-label="仙籍账号">
       <div class="modal-head"><h2>仙籍账号 · 多人联机</h2><button class="modal-x" data-act="close-account" aria-label="关闭">×</button></div>
       <div class="bio-fact" style="margin-top:0;margin-bottom:10px">
         当前道号：<strong>${esc(name)}</strong> · 账号状态：${isBound

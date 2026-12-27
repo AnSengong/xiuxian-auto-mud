@@ -34,7 +34,7 @@ function buildEntryElement(entry: LogEntry): HTMLElement {
     return el;
   }
 
-  el.className = `log-entry ${entry.kind}${entry.kind === 'encounter' || entry.kind === 'ai' ? ' narrated' : ''}`;
+  el.className = `log-entry ${entry.kind}${entry.kind === 'encounter' || entry.kind === 'ai' ? ' narrated' : ''}${entry.tag.startsWith('往日') ? ' is-past' : ''}`;
   const badgesHtml = entry.badges && entry.badges.length
     ? `<div class="log-badges">${entry.badges.map(b => `<span class="chip fact">${esc(b)}</span>`).join('')}</div>`
     : '';
@@ -80,6 +80,7 @@ export function syncNarrativeDom(nav: HTMLElement, jumpBtn: HTMLElement | null):
   // 管理 AI 等待情境占位卡（始终置底）
   const existingWait = nav.querySelector('.ai-wait-card') as HTMLElement | null;
   if (existingWait && !waitFlavor) existingWait.remove();
+  const activeWait = existingWait && existingWait.parentNode === nav ? existingWait : null;
 
   if (visibleLogs.length === 0 && !waitFlavor) {
     if (!nav.querySelector('.empty')) {
@@ -105,15 +106,21 @@ export function syncNarrativeDom(nav: HTMLElement, jumpBtn: HTMLElement | null):
   }
 
   if (appended) {
-    if (existingWait) nav.insertBefore(frag, existingWait);
+    if (activeWait) nav.insertBefore(frag, activeWait);
     else nav.appendChild(frag);
   }
 
+  // 方案 A 层次：将最新一条完整事件提升为「当下实时 / 最新一幕」高亮宣纸卡，其余退回静谧「往日行历」
+  const allEntries = Array.from(nav.querySelectorAll('.log-entry')) as HTMLElement[];
+  for (const el of allEntries) el.classList.remove('is-latest');
+  const latestEntry = allEntries[allEntries.length - 1];
+  if (latestEntry) latestEntry.classList.add('is-latest');
+
   if (waitFlavor) {
-    if (existingWait) {
-      const txtEl = existingWait.querySelector('.ai-wait-text');
+    if (activeWait) {
+      const txtEl = activeWait.querySelector('.ai-wait-text');
       if (txtEl && txtEl.textContent !== waitFlavor) txtEl.textContent = waitFlavor;
-      nav.appendChild(existingWait);
+      nav.appendChild(activeWait);
     } else {
       const card = document.createElement('div');
       card.className = 'ai-wait-card';

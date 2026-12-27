@@ -35,7 +35,7 @@ export function renderBondsModalHtml(): string {
   ];
 
   return `<div class="modal-mask" data-mask="bonds">
-    <div class="modal bio-modal">
+    <div class="modal bio-modal" role="dialog" aria-modal="true" aria-label="故人与宿敌">
       <div class="modal-head"><h2>故人与宿敌 · 人际图谱</h2><button class="modal-x" data-act="close-bonds" aria-label="关闭">×</button></div>
       <div class="chips" style="margin-bottom:8px">
         ${tabs.map(([k, lbl, c]) => `<button class="btn small ${filter === k ? 'primary' : ''}" data-act="bonds-filter" data-filter="${k}">${lbl}（${c}）</button>`).join('')}

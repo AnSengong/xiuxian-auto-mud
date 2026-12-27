@@ -16,7 +16,7 @@ export function renderBioModalHtml(): string {
   const tracedSealed = state.bioFact ? bool(state.bioFact.sealed) : false;
 
   return `<div class="modal-mask" data-mask="bio">
-    <div class="modal bio-modal">
+    <div class="modal bio-modal" role="dialog" aria-modal="true" aria-label="修仙纪人生传记">
       <div class="modal-head"><h2>修仙纪 · 人生传记</h2><button class="modal-x" data-act="close-bio" aria-label="关闭">×</button></div>
       <div class="chips" style="margin-bottom:8px">${tabs.map(([k, label]) =>
         `<button class="btn small ${state.bioFilter.kind === k ? 'primary' : ''}" data-act="bio-kind" data-kind="${k}">${label}（${num(counts[k])}）</button>`).join('')}</div>

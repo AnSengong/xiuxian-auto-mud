@@ -44,6 +44,7 @@ import { auditNote } from '../game/audit-log.ts';
 import { LLM_WORLD_ENGINE_ENABLED, RED_EDGE_CUSTOMER_PRICE_ENABLED } from '../shared/config.ts';
 import { tickEventGauge } from '../game/llm-world-engine.ts';
 import { maybeTriggerManualWorldEvent } from '../game/host-runner.ts';
+import { releaseInvalidProposal } from '../game/free-encounter.ts';
 import { progressOf } from '../db/repositories/llm-world-state-repo.ts';
 import { LLM_WORLD_EVENT_GAUGE_THRESHOLD } from '../shared/config.ts';
 
@@ -220,11 +221,13 @@ export function registerGame(app: FastifyInstance): void {
       return { player: fresh, world: world(), now: Date.now() };
     };
     if(action.type==='talk')action.talkTurnId='talk:'+randomUUID();
+    let actionFromLoc = p.loc;
     const outcome = await runWithNpcChatAdjudication({ player: p, world: world(), now: Date.now() }, action,
       current => runWithNpcIntent(current, action,
       current => {
         p = current.player;
         const fromLoc = current.player.loc;
+        actionFromLoc = fromLoc;
         settlementBefore = structuredClone(p);
         if (action.type === 'tournament') tournamentBefore = buildSnapshot(p).tournament;
         return runAction(
@@ -233,6 +236,9 @@ export function registerGame(app: FastifyInstance): void {
           LLM_WORLD_ENGINE_ENABLED ? actor => tickEventGauge(actor, action.type, actor.loc !== fromLoc) : undefined
         );
       }, undefined, refreshIntentState,requestBudget), refreshIntentState,{budget:requestBudget});
+    if (outcome.ok && p.loc !== actionFromLoc) {
+      releaseInvalidProposal(p);
+    }
     const worldEventTriggered = outcome.ok ? maybeTriggerManualWorldEvent(p.id, action.type) : false;
     const engineProgress = LLM_WORLD_ENGINE_ENABLED ? progressOf(p.id, world().tick) : null;
     if (!outcome.ok && outcome.error) {

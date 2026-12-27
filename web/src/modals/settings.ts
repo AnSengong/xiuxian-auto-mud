@@ -109,7 +109,7 @@ export function renderSettingsModalHtml(): string {
   }
 
   return `<div class="modal-mask" data-mask="settings">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-label="设置与引擎监控">
       <div class="modal-head"><h2>设置与引擎监控</h2><button class="modal-x" data-act="close-settings" aria-label="关闭">×</button></div>
       <div class="chips" style="margin-bottom:10px">
         <button class="btn small ${tab === 'model' ? 'primary' : ''}" data-act="settings-tab" data-tab="model">托管与模型</button>

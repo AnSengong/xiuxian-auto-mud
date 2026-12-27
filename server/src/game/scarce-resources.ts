@@ -541,7 +541,7 @@ export function listOpenScarceAtLocation(loc: string): Array<{ resourceId: strin
   }
 }
 
-/** 列表查询：自动处理到期项与空表默认示例投放，返回严格裁剪后的公开视图。 */
+/** 列表查询：自动处理到期项与空表默认示例投放，对多周期重复标题的已归属历史条目去重后返回严格裁剪视图。 */
 export function listScarceResources(playerId: string, options?: { seedDefaults?: boolean }): ScarceResourcePublicView[] {
   if (options?.seedDefaults) ensureDefaultScarceResources();
   resolveDueScarceResources(world().tick);
@@ -550,6 +550,18 @@ export function listScarceResources(playerId: string, options?: { seedDefaults?:
   if (!p) return [];
   const rows = getDb().prepare(`SELECT * FROM scarce_resources
     ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'claimed' THEN 1 ELSE 2 END,
-             created_tick DESC, resource_id ASC LIMIT 12`).all() as unknown as ResourceRow[];
-  return rows.map(r => viewOfRow(r, p));
+             created_tick DESC, resource_id ASC LIMIT 24`).all() as unknown as ResourceRow[];
+  const views: ScarceResourcePublicView[] = [];
+  const seenHistorical = new Set<string>();
+  for (const r of rows) {
+    const view = viewOfRow(r, p);
+    if (r.status !== 'open' && !view.myClaim) {
+      const dedupKey = `${r.title}|${r.status}|${r.winner_name ?? ''}`;
+      if (seenHistorical.has(dedupKey)) continue;
+      seenHistorical.add(dedupKey);
+    }
+    views.push(view);
+    if (views.length >= 12) break;
+  }
+  return views;
 }

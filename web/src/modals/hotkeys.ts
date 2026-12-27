@@ -15,7 +15,7 @@ export function renderHotkeysModalHtml(): string {
     ['Esc', '关闭当前打开的任意弹窗']
   ];
   return `<div class="modal-mask" data-mask="hotkeys">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-label="键盘快捷键">
       <div class="modal-head">
         <h2>键盘快捷键（MUD 效率流）</h2>
         <button class="modal-x" data-act="close-hotkeys" aria-label="关闭">×</button>

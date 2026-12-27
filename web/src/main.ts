@@ -59,12 +59,12 @@ function renderCeremony(): void {
 function renderLogFilterBar(): void {
   const filters: Array<[LogFilter, string]> = [
     ['all', '全部'],
-    ['encounter', '奇遇与抉择'],
-    ['dialogue', '人物交谈'],
-    ['combat', '战斗与收获']
+    ['encounter', '奇遇'],
+    ['dialogue', '交谈'],
+    ['combat', '收获']
   ];
   const html = filters.map(([k, lbl]) =>
-    `<button class="btn tiny ${state.logFilter === k ? 'primary' : 'ghost'}" data-act="log-filter" data-filter="${k}">${lbl}</button>`
+    `<button class="log-filter-btn ${state.logFilter === k ? 'active' : ''}" data-act="log-filter" data-filter="${k}">${lbl}</button>`
   ).join('');
   patchSlot('slot-log-filters', html);
 }
@@ -120,18 +120,23 @@ function mountShell(): void {
       <div id="slot-left" class="slot-col"></div>
       <main class="main-col">
         <div id="slot-scene"></div>
-        <section class="panel narrative-panel">
-          <div class="section-title narrative-head">
-            <span>游历纪实</span>
-            <span id="slot-log-filters" class="log-filters"></span>
+        <section class="narrative-panel">
+          <div class="narrative-head-wrap">
+            <div class="narrative-head">
+              <div class="narrative-head-title">
+                <h2>游历纪实</h2>
+                <span class="narrative-sub">以卷轴序次记述行迹</span>
+              </div>
+              <span id="slot-log-filters" class="log-filters"></span>
+            </div>
           </div>
           <div class="narrative" id="narrative"></div>
           <button id="jump-bottom" class="jump-bottom" type="button" hidden>有新游历动态 ↓</button>
         </section>
+        <div id="slot-dock"></div>
       </main>
       <div id="slot-right" class="slot-col"></div>
     </div>
-    <div id="slot-dock"></div>
     <div id="slot-modal"></div>
     <div id="slot-ceremony"></div>
     <div id="slot-toast"></div>
@@ -293,13 +298,18 @@ function appendHostLogs(): void {
 
 function appendOutcomeEvents(data: Rec): void {
   const evs = arr(data.events).map(rec);
+  const eventIds = arr(data.eventIds);
   const snap = rec(state.status.snapshot);
   const pid = str(rec(snap.player).id, 'p');
-  for (const e of evs) {
+  let waitingNpcReply = false;
+  for (let i = 0; i < evs.length; i++) {
+    const e = evs[i]!;
     const text = humanizeIsoTimestamps(str(e.text, ''));
     if (!text) continue;
+    if (text.includes('沉吟了一下') || text.includes('似乎在斟酌')) waitingNpcReply = true;
     const t = str(e.t, 'sys');
-    const id = num(e.id, 0);
+    const id = num(e.id, 0) || num(eventIds[i], 0);
+    if (id > state.lastEventId) state.lastEventId = id;
     const key = id > 0 ? `${pid}:ev:${id}` : `${pid}:act:${state.logs.length}:${text.slice(0, 24)}`;
     if (QUIET_RE.test(text)) {
       pushLog({ key, kind: 'ambient', tag: '行历', text, compact: true });
@@ -311,6 +321,13 @@ function appendOutcomeEvents(data: Rec): void {
       pushLog({ key, kind: 'ambient', tag: '行脚', text, compact: true });
     } else {
       pushLog({ key, kind: 'fact', tag: '行历', text, compact: t === 'sys' && text.length < 44 });
+    }
+  }
+  if (waitingNpcReply || typeof data.talkTurnId === 'string') {
+    for (const delay of [1500, 3500]) {
+      window.setTimeout(() => {
+        if (!document.hidden && !state.busy) void refresh(false);
+      }, delay);
     }
   }
   if (data.worldEventTriggered === true) {
@@ -330,9 +347,10 @@ async function hydrateHistory(playerId: string): Promise<void> {
   // 服务端按时间正序或倒序，按 id 升序排列取最近 35 条恢复上下文
   const sorted = [...raw].sort((a, b) => num(a.id) - num(b.id)).slice(-35);
   for (const e of sorted) {
+    const id = num(e.id);
+    if (id > state.lastEventId) state.lastEventId = id;
     const text = humanizeIsoTimestamps(str(e.text, ''));
     if (!text) continue;
-    const id = num(e.id);
     const t = str(e.t, 'sys');
     const key = id > 0 ? `${playerId}:ev:${id}` : `${playerId}:hist:${text.slice(0, 28)}`;
     const tag = t === 'say' ? '人物交谈' : t === 'epic' ? '往日奇遇' : t === 'move' ? '行脚' : '往日行历';
@@ -345,6 +363,38 @@ async function hydrateHistory(playerId: string): Promise<void> {
       compact: t === 'move' || QUIET_RE.test(text)
     });
   }
+  const serverLast = num(r.data.last, 0);
+  if (serverLast > state.lastEventId) state.lastEventId = serverLast;
+}
+
+/** 增量拉取服务端新提交的权威事件（含人物交谈异步 AI 回复、当地世局变动、NPC 现场互动），实时回填主叙事流。 */
+async function syncNewEvents(playerId: string): Promise<void> {
+  if (!playerId) return;
+  const r = await api.eventsSince(state.lastEventId);
+  if (!r.ok || !r.data) return;
+  const raw = arr(r.data.events).map(rec);
+  const sorted = [...raw].sort((a, b) => num(a.id) - num(b.id));
+  for (const e of sorted) {
+    const id = num(e.id, 0);
+    if (id > state.lastEventId) state.lastEventId = id;
+    const text = humanizeIsoTimestamps(str(e.text, ''));
+    if (!text) continue;
+    const t = str(e.t, 'sys');
+    const key = id > 0 ? `${playerId}:ev:${id}` : `${playerId}:sync:${text.slice(0, 28)}`;
+    if (QUIET_RE.test(text)) {
+      pushLog({ key, kind: 'ambient', tag: '行历', text, compact: true });
+    } else if (t === 'say' || t === 'chat') {
+      pushLog({ key, kind: 'dialogue', tag: t === 'say' ? '人物交谈' : '附近话语', text });
+    } else if (t === 'epic') {
+      pushLog({ key, kind: 'encounter', tag: '奇遇记事', text });
+    } else if (t === 'move') {
+      pushLog({ key, kind: 'ambient', tag: '行脚', text, compact: true });
+    } else {
+      pushLog({ key, kind: 'fact', tag: '世事动静', text, compact: t === 'sys' && text.length < 44 });
+    }
+  }
+  const serverLast = num(r.data.last, 0);
+  if (serverLast > state.lastEventId) state.lastEventId = serverLast;
 }
 
 async function ensureLogin(): Promise<boolean> {
@@ -435,6 +485,8 @@ async function refresh(includeAi = false): Promise<void> {
     const pid = str(rec(snapObj.player).id);
     if (pid && state.historyHydratedFor !== pid) {
       await hydrateHistory(pid);
+    } else if (pid) {
+      await syncNewEvents(pid);
     }
     appendHostLogs();
     const cfg = rec(state.status.config);
@@ -756,6 +808,10 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     patchSlot('slot-right', renderRightHtml(), false);
     const sb = document.querySelector('#slot-right .sidebar');
     if (sb) sb.scrollTop = 0;
+    if (tab === 'chat') {
+      const wcl = document.getElementById('world-chat-list');
+      if (wcl) wcl.scrollTop = wcl.scrollHeight;
+    }
   },
   'auction-subtab': (el) => {
     const tab = (el.dataset.tab ?? 'fixed') as AuctionSubTab;
@@ -862,7 +918,11 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
   'world-chat-tab': (el) => {
     const ch = el.dataset.ch ?? 'world';
     state.chatChannel = ch;
-    void fetchWorldChat().then(() => patchSlot('slot-right', renderRightHtml(), true));
+    void fetchWorldChat().then(() => {
+      patchSlot('slot-right', renderRightHtml(), true);
+      const wcl = document.getElementById('world-chat-list');
+      if (wcl) wcl.scrollTop = wcl.scrollHeight;
+    });
   },
   'world-incident-act': (el) => {
     const cardIdx = Number(el.dataset.card);
@@ -1689,6 +1749,8 @@ document.addEventListener('submit', (ev) => {
       }
       await fetchWorldChat();
       patchSlot('slot-right', renderRightHtml(), true);
+      const wcl = document.getElementById('world-chat-list');
+      if (wcl) wcl.scrollTop = wcl.scrollHeight;
     })();
     return;
   }

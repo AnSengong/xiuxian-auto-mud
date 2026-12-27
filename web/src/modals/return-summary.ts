@@ -20,7 +20,7 @@ export function renderSummaryModalHtml(): string {
     : `距上次查阅已过 ${num(summaryData.elapsedTicks)} 刻（第 ${num(summaryData.lastSeenDay)} 日 → 第 ${num(summaryData.worldDay)} 日）。`;
 
   return `<div class="modal-mask" data-mask="summary">
-    <div class="modal bio-modal">
+    <div class="modal bio-modal" role="dialog" aria-modal="true" aria-label="久别归来世事摘要">
       <div class="modal-head"><h2>久别归来 · 世事摘要</h2><button class="modal-x" data-act="close-summary" aria-label="关闭">×</button></div>
       <div class="summary-metrics">
         <div class="sum-metric"><b>${paused ? '0' : num(summaryData.elapsedTicks)}</b><span>流逝刻数</span></div>

@@ -174,7 +174,7 @@ export function renderMapModalHtml(): string {
   });
 
   return `<div class="modal-mask" data-mask="map">
-    <div class="modal bio-modal">
+    <div class="modal bio-modal" role="dialog" aria-modal="true" aria-label="已探地界简图">
       <div class="modal-head">
         <h2>已探地界简图 · 拓扑寻路</h2>
         <button class="modal-x" data-act="close-map" aria-label="关闭">×</button>

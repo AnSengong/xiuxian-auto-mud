@@ -15,9 +15,12 @@ export function renderTopbarHtml(): string {
   const waitingLabel = state.busy ? state.busyText : str(host.waitingText);
 
   const rawClock = str(world.clock, num(world.hour) + '时');
+  const fullClockTitle = rawClock.startsWith('第')
+    ? `${rawClock}（第 ${num(world.tick)} 刻）`
+    : `第 ${num(world.day)} 日 · ${rawClock}（第 ${num(world.tick)} 刻）`;
   const clockLabel = rawClock.startsWith('第')
-    ? `${rawClock}（刻 ${num(world.tick)}）`
-    : `第 ${num(world.day)} 日 · ${rawClock}（刻 ${num(world.tick)}）`;
+    ? rawClock
+    : `第 ${num(world.day)} 日 · ${rawClock}`;
 
   const badge = num(state.summaryData.badgeCount);
   const strategy = str(cfg.strategy, 'travel');
@@ -28,18 +31,27 @@ export function renderTopbarHtml(): string {
     ? locNameOf(route[num(host.routeIndex) % route.length] ?? '')
     : '';
   const runningBadge = running
-    ? (strategy === 'cultivate' ? '闭关中' : strategy === 'explore' ? '原地探索中' : nextStop ? `游历→${nextStop}` : '游历中')
+    ? (strategy === 'cultivate' ? '闭关中' : strategy === 'explore' ? '探索中' : nextStop ? `游历→${nextStop}` : '托管中')
     : '';
 
   return `<header class="topbar">
-    <div class="brand">仙途自衍<small>托管修仙录</small></div>
-    <button class="loc-chip loc-btn" data-act="open-map" title="打开已探地界简图与快捷赶路">${esc(hereName)}${noFly ? ' · 禁飞' : ''}${mapCount > 1 ? ` · 图(${mapCount})` : ''}</button>
-    <span class="clock">${esc(clockLabel)}</span>
-    ${runningBadge ? `<span class="run-chip">${esc(runningBadge)}</span>` : ''}
-    ${waitingLabel ? `<span class="wait-chip">${esc(waitingLabel)}</span>` : ''}
-    <div class="spacer"></div>
+    <div class="top-left">
+      <div class="brand">
+        <span class="brand-seal" aria-hidden="true">衍</span>
+        <span class="brand-title">仙途自衍</span>
+      </div>
+      <span class="top-sep" aria-hidden="true"></span>
+      <div class="top-loc-group">
+        <button class="loc-chip loc-btn" data-act="open-map" title="打开已探地界简图与快捷赶路（M）">${esc(hereName)}${noFly ? ' · 禁飞' : ''}${mapCount > 1 ? ` · 图(${mapCount})` : ''}</button>
+        <span class="top-dot" aria-hidden="true">·</span>
+        <span class="clock" title="${esc(fullClockTitle)}">${esc(clockLabel)}</span>
+      </div>
+      ${runningBadge ? `<span class="run-chip"><i class="run-dot" aria-hidden="true"></i>${esc(runningBadge)}</span>` : ''}
+      ${waitingLabel ? `<span class="wait-chip">${esc(waitingLabel)}</span>` : ''}
+    </div>
     <div class="top-controls">
-      <label class="top-select-wrap">游历方式
+      <label class="top-select-wrap">
+        <span class="top-select-lbl">游历</span>
         <select data-cfg="strategy" aria-label="游历方式">
           <option value="travel" ${strategy === 'travel' ? 'selected' : ''}>沿路线游历</option>
           <option value="explore" ${strategy === 'explore' ? 'selected' : ''}>原地探索</option>
@@ -47,14 +59,17 @@ export function renderTopbarHtml(): string {
         </select>
       </label>
       ${running
-        ? `<button class="btn danger" data-act="host-pause" ${state.busy ? 'disabled' : ''}>暂停托管</button>`
-        : `<button class="btn primary" data-act="host-start" ${state.busy ? 'disabled' : ''}>开始托管</button>`}
+        ? `<button class="btn danger top-cta" data-act="host-pause" ${state.busy ? 'disabled' : ''}>暂停托管</button>`
+        : `<button class="btn primary top-cta" data-act="host-start" ${state.busy ? 'disabled' : ''}>开始托管</button>`}
       <button class="btn" data-act="host-step" ${state.busy ? 'disabled' : ''}>单步</button>
       <button class="btn" data-act="open-summary">久别摘要${badge > 0 ? `<span class="nav-badge">${badge}</span>` : ''}</button>
-      <button class="btn" data-act="open-account" title="${meEmail ? `已绑定：${esc(meEmail)}` : '游客身份，可绑定邮箱或切换账号'}">${meEmail ? '账号' : '绑定邮箱'}</button>
-      <button class="btn" data-act="toggle-theme" title="切换宣纸昼读 / 墨玉夜读护眼模式">${state.theme === 'ink' ? '昼读' : '夜读'}</button>
-      <button class="btn" data-act="open-hotkeys" title="查看键盘快捷键（?）">?</button>
-      <button class="btn" data-act="open-settings">设置</button>
+      <span class="top-sep" aria-hidden="true"></span>
+      <div class="top-utils">
+        <button class="btn top-util-btn" data-act="open-account" title="${meEmail ? `已绑定：${esc(meEmail)}` : '游客身份，可绑定邮箱或切换账号'}">${meEmail ? '账号' : '绑定邮箱'}</button>
+        <button class="btn top-util-btn" data-act="toggle-theme" title="切换宣纸昼读 / 墨玉夜读护眼模式">${state.theme === 'ink' ? '昼读' : '夜读'}</button>
+        <button class="btn top-util-btn top-util-icon" data-act="open-hotkeys" title="查看键盘快捷键（?）">?</button>
+        <button class="btn top-util-btn" data-act="open-settings" title="设置与大模型配置">设置</button>
+      </div>
     </div>
   </header>`;
 }

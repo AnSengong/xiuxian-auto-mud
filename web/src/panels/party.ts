@@ -1,11 +1,12 @@
 import { state, rec, arr, str, num, bool, esc, pct } from '../state.ts';
 
-function renderPartyBtn(ctl: Record<string, unknown>, pathKey: string, extraCls = ''): string {
+function renderPartyBtn(ctl: Record<string, unknown>, pathKey: string, extraCls = '', labelOverride?: string): string {
   const enabled = bool(ctl.enabled);
-  const label = str(ctl.label, '执行');
+  const fullLabel = str(ctl.label, '执行');
+  const label = labelOverride ?? fullLabel;
   const reason = str(ctl.reason);
   const confirmMsg = str(ctl.confirm);
-  return `<button class="btn tiny ${extraCls}" data-act="party-act" data-path="${esc(pathKey)}" ${confirmMsg ? `data-confirm="${esc(confirmMsg)}"` : ''} title="${esc(reason || label)}" ${state.busy || !enabled ? 'disabled' : ''}>${esc(label)}</button>`;
+  return `<button class="btn tiny ${extraCls}" data-act="party-act" data-path="${esc(pathKey)}" ${confirmMsg ? `data-confirm="${esc(confirmMsg)}"` : ''} title="${esc(reason || fullLabel)}" ${state.busy || !enabled ? 'disabled' : ''}>${esc(label)}</button>`;
 }
 
 /** 正在进行中的同行试炼回合战（放在场景头卡正下方，方便直接操作出招）。 */
@@ -111,7 +112,7 @@ export function renderPartySection(): string {
         return `<div class="party-cand-row">
           <div class="kv small">
             <span><strong>${esc(str(cand.name))}</strong>${str(cand.role) ? ` <span class="chip">${esc(str(cand.role))}</span>` : ''}${band ? ` <span class="muted">· ${esc(band)}</span>` : ''}</span>
-            ${renderPartyBtn(ctl, `cand:${idx}`, bool(ctl.enabled) ? 'good' : '')}
+            ${renderPartyBtn(ctl, `cand:${idx}`, bool(ctl.enabled) ? 'good' : '', '邀请')}
           </div>
           ${reason ? `<div class="small muted">${esc(reason)}</div>` : ''}
         </div>`;

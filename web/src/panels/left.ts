@@ -10,9 +10,21 @@ function deltaHtml(key: 'hp' | 'mp' | 'cult' | 'stones' | 'atk'): string {
   return `<span class="stat-delta ${cls}">${sign}${hit.delta}</span>`;
 }
 
-function renderBar(label: string, cur: number, max: number, cls = '', deltaKey?: 'hp' | 'mp' | 'cult'): string {
-  return `<div class="kv"><span class="k">${label}</span><span>${cur} / ${max}${deltaKey ? deltaHtml(deltaKey) : ''}</span></div>
-    <div class="bar ${cls}"><i style="width:${pct(cur, max)}%"></i></div>`;
+function renderVitalCard(
+  label: string,
+  cur: number,
+  max: number,
+  barCls: string,
+  valCls: string,
+  deltaKey?: 'hp' | 'mp' | 'cult'
+): string {
+  return `<div class="vital-card">
+    <div class="vital-head">
+      <span class="vital-k">${label}</span>
+      <span class="vital-v ${valCls}">${cur}/${max}${deltaKey ? deltaHtml(deltaKey) : ''}</span>
+    </div>
+    <div class="bar ${barCls}"><i style="width:${pct(cur, max)}%"></i></div>
+  </div>`;
 }
 
 export function renderLeftHtml(): string {
@@ -106,23 +118,28 @@ export function renderLeftHtml(): string {
         const tid = str(t.traitId);
         const foreshadow = str(t.foreshadow);
         const modsText = str(t.modsSummary);
-        return `<div class="item-row" style="align-items:flex-start;flex-direction:column;gap:2px" title="${esc(modsText)}">
-          <div style="display:flex;justify-content:space-between;width:100%;align-items:center;gap:4px">
-            <span><span class="chip ${isInnate ? 'fact' : 'good'}">${esc(str(t.kindLabel))}</span> <strong>${esc(str(t.name))}</strong></span>
+        const summary = str(t.summary);
+        const fullTip = [summary, foreshadow ? `伏笔：${foreshadow}` : '', modsText].filter(Boolean).join('\n');
+        const modTags = modsText
+          ? modsText.split(/[；;·、,，]/).map(s => s.trim()).filter(Boolean).slice(0, 3)
+          : [];
+        return `<div class="trait-card" title="${esc(fullTip)}">
+          <div class="trait-head">
+            <span class="trait-name"><span class="chip ${isInnate ? 'fact' : 'good'}">${esc(str(t.kindLabel))}</span> <strong>${esc(str(t.name))}</strong></span>
             <span class="bag-acts">
               ${isRule ? `<button class="btn tiny ghost" data-act="trait-forge" data-id="${esc(tid)}" title="以大模型深化此条批注与伏笔（不改数值）" ${state.busy ? 'disabled' : ''}>演命</button>` : ''}
               ${!isInnate ? `<button class="btn tiny ghost" data-act="trait-dismiss" data-id="${esc(tid)}" title="遗忘此后天词条以腾出槽位" ${state.busy ? 'disabled' : ''}>忘</button>` : ''}
             </span>
           </div>
-          <div class="small muted">${esc(str(t.summary))}</div>
-          ${foreshadow ? `<div class="small muted">伏笔：${esc(foreshadow)}</div>` : ''}
-          ${modsText ? `<div class="small muted">${esc(modsText)}</div>` : ''}
+          ${summary ? `<div class="trait-summary">${esc(summary)}</div>` : ''}
+          ${modTags.length ? `<div class="chips trait-mods">${modTags.map(m => `<span class="chip">${esc(m)}</span>`).join('')}</div>` : ''}
+          ${foreshadow ? `<div class="trait-foreshadow">伏笔：${esc(foreshadow)}</div>` : ''}
         </div>`;
       }).join('')
     : '<div class="muted small">命格初成中…</div>';
 
   const fateLine = Object.keys(fate).length
-    ? `<div class="grid2">
+    ? `<div class="grid4 fate-grid4">
         <div class="stat-box"><b>悟性</b>${num(fate.insight, 0)}</div>
         <div class="stat-box"><b>道心</b>${num(fate.resolve, 0)}</div>
         <div class="stat-box"><b>神识</b>${num(fate.sense, 0)}</div>
@@ -170,39 +187,66 @@ export function renderLeftHtml(): string {
     t0Html = `<div class="t0-banner"><span><strong>要务</strong> · 同行小队已齐（${partyMembers}人）</span><button class="btn tiny good" data-act="t0-party-tab">看试炼</button></div>`;
   }
 
-  return `<aside class="panel sidebar">
+  return `<aside class="sidebar sidebar-left">
     <div class="role-head">
-      <div>
-        <div class="role-name">${esc(str(player.name, '无名'))}</div>
+      <div class="role-meta">
+        <div class="role-title-row">
+          <span class="role-name">${esc(str(player.name, '无名'))}</span>
+          <span class="chip good role-realm">${esc(str(player.realmName, '凡人'))}</span>
+        </div>
         <div class="muted small">${esc(str(player.rootName))} · ${esc(str(player.bodyName))} · ${esc(str(player.originName))}</div>
         ${ageLabel ? `<div class="muted small">${genderText ? esc(genderText) + ' · ' : ''}骨龄 ${esc(ageLabel)}${lifeStageLabel ? `（${esc(lifeStageLabel)}）` : ''}</div>` : ''}
       </div>
-      <span class="chip fact">${esc(str(player.realmName, '凡人'))}</span>
     </div>
     ${t0Html}
 
-    ${renderBar('气血', hpCur, hpMax, '', 'hp')}
-    ${renderBar(mpLabel, num(player.mp), num(player.mpMax), 'mp', 'mp')}
-    ${renderBar('修为', cultCur, cultNeed, 'exp', 'cult')}
+    <div class="vitals-grid">
+      ${renderVitalCard('气血', hpCur, hpMax, 'hp', 'v-good', 'hp')}
+      ${renderVitalCard(mpLabel, num(player.mp), num(player.mpMax), 'mp', 'v-mp', 'mp')}
+      ${renderVitalCard('修为', cultCur, cultNeed, 'exp', 'v-accent', 'cult')}
+      <div class="vital-card vital-stones">
+        <div class="vital-head">
+          <span class="vital-k">灵石</span>
+          <strong class="stones-val">${num(player.stones)}${deltaHtml('stones')}</strong>
+        </div>
+        <div class="vital-sub">精力 ${num(stamina.cur)}/${num(stamina.max)}</div>
+      </div>
+    </div>
+
+    ${lifespanMax > 0 ? `<div class="life-inline" title="闭关、破境、岁月流逝会增长骨龄；破境或服延寿丹可增寿">
+      <div class="kv small"><span class="k">寿元</span><span class="${age.nearLimit === true ? 'warn' : ''}">${ageYears}/${lifespanMax}岁 · <span class="muted">${esc(lifeHint)}</span></span></div>
+      <div class="bar ${lifeBarCls}"><i style="width:${pct(ageYears, lifespanMax)}%"></i></div>
+    </div>` : ''}
+
     ${cultFull ? `<div class="cult-full-tip">
       ${artsList.length
-        ? `<span>修为已满，可尝试破境${str(btView.nextName) ? `（冲刺${esc(str(btView.nextName))}）` : ''}</span>
+        ? `<span>修为圆满${str(btView.nextName) ? `（冲刺${esc(str(btView.nextName))}）` : ''}</span>
            <button class="btn tiny primary" data-act="breakthrough" ${state.busy ? 'disabled' : ''}>破境</button>`
-        : `<span>修为已满：需先习得引气功法方可破境（可游历镇周机缘或拜入宗门求授）</span>`}
+        : `<span>修为已满：需先习得引气功法方可破境</span>`}
     </div>` : ''}
-    <div class="kv"><span class="k">精力</span><span>${num(stamina.cur)} / ${num(stamina.max)}</span></div>
-    <div class="bar w"><i style="width:${pct(num(stamina.cur), num(stamina.max))}%"></i></div>
-    ${lifespanMax > 0 ? `<div class="kv" title="闭关、破境、岁月流逝会增长骨龄；破境或服延寿丹可增寿"><span class="k">寿元</span><span class="${age.nearLimit === true ? 'warn' : ''}">${ageYears} / ${lifespanMax} 岁 <span class="small muted">（${esc(lifeHint)}）</span></span></div>
-    <div class="bar ${lifeBarCls}"><i style="width:${pct(ageYears, lifespanMax)}%"></i></div>` : ''}
-    <div class="kv"><span class="k">灵石</span><strong class="stones-val">${num(player.stones)}${deltaHtml('stones')}</strong></div>
 
-    <div class="grid4">
+    <div class="grid4 combat-grid4">
       <div class="stat-box"><b>攻伐</b>${num(player.atkTotal, num(derived.atk))}${deltaHtml('atk')}</div>
       <div class="stat-box"><b>防御</b>${num(player.defTotal, num(derived.defense))}</div>
       <div class="stat-box"><b>法力</b>${num(derived.magic)}</div>
       <div class="stat-box"><b>法抗</b>${num(derived.res)}</div>
     </div>
     ${slots.length ? `<div class="chips" style="margin-top:6px">${slots.map(s => `<span class="chip good" title="当前穿戴于${esc(str(s.slotName))}">${esc(str(s.slotName))}：${esc(str(s.item))}</span>`).join('')}</div>` : ''}
+
+    <div class="section-title">命格与词条<span class="muted small" style="float:right;font-weight:400">后天 ${acquiredCount}/${maxAcquired}</span></div>
+    <div class="trait-list">${traitsHtml}</div>
+
+    <div class="fate-card">
+      <div class="fate-card-head">
+        <span>命格四维</span>
+        <span class="muted small">先天底色</span>
+      </div>
+      ${fateLine}
+      <details class="fold-block fate-fold" data-fold="left-details" ${state.leftDetailsOpen ? 'open' : ''}>
+        <summary>性情偏向</summary>
+        <div style="margin-top:6px">${weightRows}</div>
+      </details>
+    </div>
 
     <div class="section-title">行囊${bagCap > 0 ? `<span class="muted small" style="float:right;font-weight:400">${items.length} / ${bagCap}</span>` : ''}</div>
     ${itemsHtml}
@@ -214,16 +258,5 @@ export function renderLeftHtml(): string {
 
     <div class="section-title">周身气机</div>
     <div class="chips">${statusHtml}</div>
-
-    <div class="section-title">命格与历练词条<span class="muted small" style="float:right;font-weight:400">后天 ${acquiredCount} / ${maxAcquired}</span></div>
-    ${traitsHtml}
-
-    <details class="fold-block" data-fold="left-details" ${state.leftDetailsOpen ? 'open' : ''}>
-      <summary>命格四维与性情偏向</summary>
-      <div style="margin-top:6px">
-        ${fateLine}
-        <div style="margin-top:8px">${weightRows}</div>
-      </div>
-    </details>
   </aside>`;
 }

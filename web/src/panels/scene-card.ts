@@ -174,29 +174,31 @@ export function renderSceneCardHtml(): string {
 
   const hasPresence = !!(npcChips || doorChips || peerChips || foeChips || scarceChips);
 
-  return `<section class="panel scene-card">
-    <div class="scene-head">
-      <div class="scene-title">
-        <strong>${esc(locName)}</strong>
-        ${str(here.tag) ? `<span class="chip">${esc(str(here.tag))}</span>` : ''}
+  return `<section class="scene-card">
+    <div class="scene-inner">
+      <div class="scene-head">
+        <div class="scene-title">
+          <strong>${esc(locName)}</strong>
+          ${str(here.tag) ? `<span class="chip">${esc(str(here.tag))}</span>` : ''}
+        </div>
+        ${focus ? `<span class="scene-focus" title="${esc(focus)}">指引 · ${esc(focus)}</span>` : ''}
       </div>
-      ${focus ? `<span class="scene-focus" title="${esc(focus)}">指引 · ${esc(focus)}</span>` : ''}
+      ${desc ? `<p class="scene-desc">${esc(desc)}</p>` : ''}
+      ${gazetteHtml}
+      ${sectAffairHtml}
+      ${localSectHtml}
+      ${localClanHtml}
+      ${renderSecretRealmHtml()}
+      ${renderActivePartyBattleHtml()}
+      ${hasPresence ? `<div class="scene-presence">
+        ${npcChips ? `<div class="presence-group"><span class="muted small">在场人物：</span>${npcChips}</div>` : ''}
+        ${doorChips ? `<div class="presence-group"><span class="muted small">歇息：</span>${doorChips}</div>` : ''}
+        ${peerChips ? `<div class="presence-group"><span class="muted small">同道：</span>${peerChips}</div>` : ''}
+        ${foeChips ? `<div class="presence-group"><span class="muted small">异动：</span>${foeChips}</div>` : ''}
+        ${scarceChips ? `<div class="presence-group"><span class="muted small">争锋：</span>${scarceChips}</div>` : ''}
+      </div>` : ''}
+      ${renderNpcActionCardHtml()}
+      ${liveLines.length ? `<div class="scene-life-strip">${liveLines.join('')}</div>` : ''}
     </div>
-    ${desc ? `<p class="scene-desc">${esc(desc)}</p>` : ''}
-    ${gazetteHtml}
-    ${sectAffairHtml}
-    ${localSectHtml}
-    ${localClanHtml}
-    ${renderSecretRealmHtml()}
-    ${renderActivePartyBattleHtml()}
-    ${hasPresence ? `<div class="scene-presence">
-      ${npcChips ? `<div class="presence-group"><span class="muted small">在场：</span>${npcChips}</div>` : ''}
-      ${doorChips ? `<div class="presence-group"><span class="muted small">歇息：</span>${doorChips}</div>` : ''}
-      ${peerChips ? `<div class="presence-group"><span class="muted small">同道：</span>${peerChips}</div>` : ''}
-      ${foeChips ? `<div class="presence-group"><span class="muted small">异动：</span>${foeChips}</div>` : ''}
-      ${scarceChips ? `<div class="presence-group"><span class="muted small">争锋：</span>${scarceChips}</div>` : ''}
-    </div>` : ''}
-    ${renderNpcActionCardHtml()}
-    ${liveLines.length ? `<div class="scene-life-strip">${liveLines.join('')}</div>` : ''}
   </section>`;
 }

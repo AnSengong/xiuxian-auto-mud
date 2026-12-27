@@ -161,13 +161,13 @@ export function renderRightHtml(): string {
   const worldPaneHtml = renderWorldIncidentsSection()
     || '<div class="empty">当前天下太平，暂无活跃全服世界事件或已识破的隐世家族。<br/>可前往镇后山林 / 望云坡 / 黑水泽外沿以神识察微探寻隐世门庭。</div>';
 
-  return `<aside class="panel sidebar">
-    <nav class="right-tabs" aria-label="右栏功能切换">
-      <button class="right-tab ${activeTab === 'life' ? 'active' : ''}" data-act="right-tab" data-tab="life">江湖</button>
-      <button class="right-tab ${activeTab === 'world' ? 'active' : ''}" data-act="right-tab" data-tab="world">大势${wiCount > 0 ? `<span class="tab-badge">${wiCount}</span>` : ''}</button>
-      <button class="right-tab ${activeTab === 'party' ? 'active' : ''}" data-act="right-tab" data-tab="party">同行${partyBadge > 0 ? `<span class="tab-badge">${partyBadge}</span>` : ''}</button>
-      <button class="right-tab ${activeTab === 'auction' ? 'active' : ''}" data-act="right-tab" data-tab="auction">坊市${aucBadge > 0 ? `<span class="tab-badge">${aucBadge}</span>` : ''}</button>
-      <button class="right-tab ${activeTab === 'chat' ? 'active' : ''}" data-act="right-tab" data-tab="chat">传音${chatBadge > 0 ? `<span class="tab-badge">${chatBadge}</span>` : ''}</button>
+  return `<aside class="sidebar sidebar-right">
+    <nav class="right-tabs" aria-label="右栏功能切换" role="tablist">
+      <button class="right-tab ${activeTab === 'life' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'life'}" data-act="right-tab" data-tab="life">江湖</button>
+      <button class="right-tab ${activeTab === 'world' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'world'}" data-act="right-tab" data-tab="world">大势${wiCount > 0 ? `<span class="tab-badge">${wiCount}</span>` : ''}</button>
+      <button class="right-tab ${activeTab === 'party' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'party'}" data-act="right-tab" data-tab="party">同行${partyBadge > 0 ? `<span class="tab-badge">${partyBadge}</span>` : ''}</button>
+      <button class="right-tab ${activeTab === 'auction' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'auction'}" data-act="right-tab" data-tab="auction">坊市${aucBadge > 0 ? `<span class="tab-badge">${aucBadge}</span>` : ''}</button>
+      <button class="right-tab ${activeTab === 'chat' ? 'active' : ''}" role="tab" aria-selected="${activeTab === 'chat'}" data-act="right-tab" data-tab="chat">传音${chatBadge > 0 ? `<span class="tab-badge">${chatBadge}</span>` : ''}</button>
     </nav>
     <div class="right-tab-body">
       ${activeTab === 'life' ? lifePaneHtml : ''}

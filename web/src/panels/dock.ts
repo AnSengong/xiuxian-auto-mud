@@ -182,22 +182,30 @@ export function renderDockHtml(): string {
       : `<span class="cp-btn off" aria-hidden="true">${lbl}</span>`;
   };
   const compassHtml = `<div class="mini-compass" aria-label="四向罗盘">
+    <span class="cp-pad" aria-hidden="true"></span>
     ${compassBtn('n', '北')}
-    <div class="cp-mid">${compassBtn('w', '西')}<button class="cp-center" data-act="open-map" title="打开已探地界拓扑简图（M）">图</button>${compassBtn('e', '东')}</div>
+    <span class="cp-pad" aria-hidden="true"></span>
+    ${compassBtn('w', '西')}
+    <button class="cp-center" data-act="open-map" title="打开已探地界拓扑简图（M）">图</button>
+    ${compassBtn('e', '东')}
+    <span class="cp-pad" aria-hidden="true"></span>
     ${compassBtn('s', '南')}
+    <span class="cp-pad" aria-hidden="true"></span>
   </div>`;
 
   return `<section class="dock">
-    ${blockingCards.join('')}
-    ${journeyStrip}
-    ${pauseStrip}
-    ${chatRow}
-    <div class="dock-bottom-grid">
-      <div class="dock-bottom-rows">
-        <div class="quick-row"><span class="muted small">行事：</span>${quickHtml || '<span class="muted small">暂无可用动作</span>'}</div>
-        <div class="exit-row"><span class="muted small">去处：</span>${exitHtml || '<span class="muted small">此地无出口</span>'}<button class="btn small ghost" data-act="open-map" title="查看已探地界拓扑图与快捷赶路（M）">地界简图</button></div>
+    <div class="dock-inner">
+      ${blockingCards.join('')}
+      ${journeyStrip}
+      ${pauseStrip}
+      <div class="dock-bottom-grid">
+        <div class="dock-bottom-rows">
+          <div class="quick-row">${quickHtml || '<span class="muted small">暂无可用动作</span>'}</div>
+          ${chatRow}
+          <div class="exit-row"><span class="muted small">邻近：</span>${exitHtml || '<span class="muted small">此地无出口</span>'}<button class="btn tiny ghost" data-act="open-map" title="查看已探地界拓扑图与快捷赶路（M）">地界简图</button></div>
+        </div>
+        ${compassHtml}
       </div>
-      ${compassHtml}
     </div>
   </section>`;
 }

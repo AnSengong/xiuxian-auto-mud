@@ -568,6 +568,19 @@
   - `npm run verify:features`（全部 21 套专项）& `npm run verify:world`（50/50）：**100% 通过**。
 - 遗留/备注：本地 `http://127.0.0.1:3105/` 测试服保持运行中，刷新页面即可加载最新 `web/dist` 体验全部升级。
 
+### 2026-12-27 · fix: 修复实机测试暴露的异步交谈同步、稀缺重复、过期奇遇残留与弹窗无障碍及排版细节（本次提交）
+
+- 内容：
+  1. **主叙事流异步交谈实时同步**：`web/src/api/client.ts` 新增 `eventsSince(since)`，`web/src/state.ts` 新增 `lastEventId` 游标，`web/src/main.ts` 在 `appendOutcomeEvents` 对齐 `data.eventIds` 并在交谈后补一次快刷新、`refresh()` 中增量调用 `syncNewEvents` 拉取 `GET /events?since=<id>`，使人物交谈的异步 AI 回复实时回填到主叙事流「人物交谈」气泡。
+  2. **稀缺机缘历史去重**：`server/src/game/scarce-resources.ts#listScarceResources` 保留全部 `open` 与本人参与记录，对多周期同标题同归属的历史已归属条目按 `(title, status, winner_name)` 去重仅留最新一条。
+  3. **手动跨地点移动自动释放过期奇遇**：`server/src/routes/game.ts` 在 `POST /action` 成功移至新地点后自动调用 `releaseInvalidProposal(p)`，离开原地即静默清理旧卡并记为“已散”，不再残留「收起已散机缘」死卡。
+  4. **奇遇卡排版与无障碍细节**：`web/src/style.css` 将 `.dock-card.encounter-card` 高度放宽至 `56vh`、`.choice-grid` 升级为 2 列网格且 `.asp-choice` 横跨整行、`.t0-banner` 增加 `gap: 10px` 与防挤压换行；全部 7 个弹窗（`web/src/modals/*.ts`）补齐 `role="dialog"`、`aria-modal="true"` 与 `aria-label`。
+- 涉及文件：修改 `server/src/game/scarce-resources.ts`、`server/src/routes/game.ts`、`web/src/api/client.ts`、`web/src/state.ts`、`web/src/main.ts`、`web/src/style.css`、`web/src/modals/*.ts`、`web/src/panels/*.ts`、`docs/PROGRESS.md`；新增压测脚本 `scripts/sim-multiplayer-live.ts`、`scripts/sim-ui-3h.ts`。
+- 验证：
+  - `npm run check`、`npm run build`（Vite 335ms）、`npm run verify:scarce`、`npm run verify:world-shift`（25/25）、`npm run verify:world`（50/50）：全部通过；
+  - `http://localhost:3100/` 实机浏览器复测：异步交谈回复 2 秒内回填主叙事流、稀缺条目无重复、奇遇卡 2 列+全宽志向与离开自动清除、弹窗 ARIA 属性全部通过，0 控制台错误、0 个 HTTP 4xx/5xx。
+- 遗留/备注：无。
+
 ## 进行中（未提交，不在主干）
 
 当前无未提交的进行中改动。

@@ -59,6 +59,8 @@ export const api = {
   world: () => request<Record<string, unknown>>('GET', '/world'),
   action: (action: Record<string, unknown>) => request<Record<string, unknown>>('POST', '/action', action),
   eventsSelf: () => request<Record<string, unknown>>('GET', '/events?scope=self'),
+  eventsSince: (since: number) =>
+    request<Record<string, unknown>>('GET', `/events?since=${Math.max(0, Math.trunc(since))}&limit=40`),
   worldChatList: (channel = 'world', since = 0) =>
     request<Record<string, unknown>>('GET', `/world-chat?channel=${encodeURIComponent(channel)}&since=${since}`),
   worldChatSend: (channel: string, text: string) =>
