@@ -13,6 +13,8 @@ export interface LogEntry {
   title?: string;
   text: string;
   time: string;
+  /** 内部时间戳（仅实时日志写入，用于 3.5 秒窗口同文案去重） */
+  ts?: number;
   /** 融合奇遇卡：附带可展开的原始规则事实与关键数值徽章 */
   ruleFact?: string;
   badges?: string[];
@@ -124,6 +126,9 @@ export interface AppState {
   mapOpen: boolean;
   mapTagFilter: string;
   hotkeysOpen: boolean;
+  breakthroughOpen: boolean;
+  btBreakPill: string;
+  btProtectPill: string;
   pauseBannerDismissed: boolean;
 
   /** 阅读体验与日志分频 */
@@ -202,6 +207,9 @@ export const state: AppState = {
   mapOpen: false,
   mapTagFilter: 'all',
   hotkeysOpen: false,
+  breakthroughOpen: false,
+  btBreakPill: '',
+  btProtectPill: '',
   pauseBannerDismissed: false,
 
   logFilter: 'all',
@@ -253,11 +261,49 @@ export function resetLogs(): void {
   state.lastEventId = 0;
 }
 
+function normLogText(s: string): string {
+  return s.replace(/\s+/g, ' ').trim();
+}
+
 export function pushLog(entry: Omit<LogEntry, 'time'> & { time?: string }): boolean {
   const key = entry.key || `${entry.kind}:${state.logs.length}:${entry.text.slice(0, 28)}`;
   if (state.seenLogKeys.has(key)) return false;
+
+  // 实时日志 3.5 秒窗口去重：避免 /events 轮询（世事动静）与动作直返（行历/游历）把同一句话双写两遍
+  const isHistorical = typeof entry.time === 'string' && (entry.time.startsWith('刻 ') || entry.time === '往日');
+  const now = Date.now();
+  const normText = normLogText(entry.text);
+  if (!isHistorical && normText.length > 0 && !entry.ruleFact && !(entry.badges && entry.badges.length)) {
+    const recent = state.logs.slice(-6).filter(l => typeof l.ts === 'number' && (now - l.ts) <= 3500);
+    for (const prev of recent) {
+      const prevNorm = normLogText(prev.text);
+      if (prevNorm === normText) {
+        state.seenLogKeys.add(key);
+        return false;
+      }
+      if (normText.length >= 8 && prevNorm.includes(normText)) {
+        state.seenLogKeys.add(key);
+        return false;
+      }
+    }
+    // 若新条目恰好是前 2 条实时短日志的拼接复述（例如“四下打量 + 没有发现可带走的东西”），抑制冗余合写
+    if (recent.length >= 2 && normText.length >= 14) {
+      const matched = recent.filter(prev => {
+        const p = normLogText(prev.text);
+        return p.length >= 6 && normText.includes(p);
+      });
+      if (matched.length >= 2) {
+        const covered = matched.reduce((acc, m) => acc + normLogText(m.text).length, 0);
+        if (covered >= normText.length * 0.78) {
+          state.seenLogKeys.add(key);
+          return false;
+        }
+      }
+    }
+  }
+
   state.seenLogKeys.add(key);
-  state.logs.push({ ...entry, key, time: entry.time ?? nowTime() });
+  state.logs.push({ ...entry, key, time: entry.time ?? nowTime(), ...(isHistorical ? {} : { ts: now }) });
   if (state.logs.length > 300) {
     const removed = state.logs.splice(0, state.logs.length - 300);
     for (const r of removed) state.renderedLogKeys.delete(r.key);
@@ -266,7 +312,7 @@ export function pushLog(entry: Omit<LogEntry, 'time'> & { time?: string }): bool
 }
 
 export function isAnyModalOpen(): boolean {
-  return state.accountOpen || state.settingsOpen || state.bioOpen || state.summaryOpen || state.bondsOpen || state.mapOpen || state.hotkeysOpen;
+  return state.accountOpen || state.settingsOpen || state.bioOpen || state.summaryOpen || state.bondsOpen || state.mapOpen || state.hotkeysOpen || state.breakthroughOpen;
 }
 
 /** 当前是否存在必须优先处理的待决奇遇、固定奇遇或战斗卡片。 */

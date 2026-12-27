@@ -64,6 +64,7 @@ const KEEP_DB = hasFlag('--keep-db');
 
 const STAMP = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 const DB_FILE = `data/soak-all-12h-${process.pid}.db`;
+const ART_DIR = path.join(DATA_DIR, `soak-all-12h-art-${process.pid}`);
 const LOG_PATH = path.join(DATA_DIR, `soak-all-12h-${STAMP}.log`);
 const REPORT_PATH = path.join(DATA_DIR, `soak-all-12h-${STAMP}-report.json`);
 
@@ -101,6 +102,10 @@ Object.assign(process.env, {
   LGE_PARTY: '1',
   RED_EDGE_PARTY_RELATION_ENABLED: '1',
   SITUATION: '1',
+  WORLD_MOD_DYNAMIC_MAP: '1',
+  WORLD_MOD_DYNAMIC_MAP_AI: '1',
+  WORLD_MOD_DYNAMIC_MAP_IMAGE_AI: '0',
+  DYNAMIC_MAP_ART_DIR: ART_DIR,
   AI_ENABLED: MOCK_AI || hasRealAiKey ? '1' : '0',
   ...(MOCK_AI ? { AI_MODEL: 'mock' } : {}),
   AI_PERSONAL_DAY_LIMIT: String(Math.max(500, MAX_AI_CALLS)),
@@ -139,6 +144,7 @@ const letters = await import('../server/src/game/personal-letter.ts');
 const returnSummary = await import('../server/src/game/return-summary.ts');
 const worldPulse = await import('../server/src/game/world-pulse.ts');
 const npcInteract = await import('../server/src/game/npc-interaction-service.ts');
+const dynMapReg = await import('../server/src/domain/dynamic-map-registry.ts');
 const { playerAgeViewOf, npcAgeProfileOf } = await import('../server/src/domain/age-lifespan.ts');
 const { npcDefOf } = await import('../server/src/domain/npc-registry.ts');
 const { LOCATIONS } = await import('../server/src/domain/world-data.ts');
@@ -279,6 +285,25 @@ function installMockAiProvider(): void {
         };
         return { ...reply, json, text: JSON.stringify(json) };
       }
+      if (req.kind === 'dynamic_place_forge') {
+        const payload = JSON.parse(req.view.ruleText) as { node_count?: number; anchor_name?: string };
+        const n = Number(payload.node_count ?? 1);
+        const baseNode = { name: '幽松古泉坡', desc: '松林尽头斜出一道青石古坡，岩缝间清泉涓涓，林风微寒，偶见散修旧年留下的石刻记号。' };
+        const nodes = n >= 2
+          ? [{ name: '苔径岔口', desc: '一条布满青苔的幽窄小径隐在乱石之间，两旁蕨草齐膝，往前似通山腹幽处。' }, baseNode]
+          : [baseNode];
+        const json = {
+          branch_title: '幽松古泉坡',
+          lore: '镇外林深处藏着一方旧年散修汲水悟道的石坡，近来山雾消散方显行迹。',
+          discovery_receipt: `你拨开${payload.anchor_name ?? '林边'}茂密松枝，显出一条古径通往【{place}】。`,
+          nodes,
+          feature_name: '古松灵泉',
+          feature_desc: '青石岩隙渗出一汪清冽山泉，水波微澜，令人心神一清。',
+          poem_line: '幽松隐古径，石隙漱清泉',
+          palette: 'mist_jade'
+        };
+        return { ...reply, json, text: JSON.stringify(json) };
+      }
       return { ...reply, text: '清风徐来，山道复归宁静。' };
     }
   });
@@ -318,6 +343,10 @@ const metrics = {
   scarceBidded: 0,
   gazettesChecked: 0,
   dynamicSectVisits: 0,
+  dynamicFrontierBranches: 0,
+  dynamicFrontierQuests: 0,
+  dynamicFeatureClaims: 0,
+  dynamicArtChecks: 0,
   hostStepsRun: 0,
   peakHeapMb: 0,
   peakRssMb: 0,
@@ -810,12 +839,95 @@ try {
       recordModule('world_systems_consistency', false, e instanceof Error ? e.message : String(e));
     }
 
+    // ── 模块 8：动态长图 Phase 1 & 2（NPC 探秘委托长图/复用 + 双轨水墨卷轴 + 深处奇物幂等交互）──
+    try {
+      const stRes = await app.inject({ method: 'GET', url: '/api/dynamic-map/status', headers: { 'x-token': tokenA } });
+      const stBody = stRes.json() as Record<string, unknown>;
+      let dynOk = stRes.statusCode === 200 && stBody.ok === true && stBody.enabled === true;
+
+      // 让王掌柜保持清醒在悦来酒肆，测试玩家 A 接取探秘委托并开辟/复用动态地界
+      const curW = runtime.world();
+      if (curW.npc.wangzhanggui) {
+        curW.npc.wangzhanggui.loc = 'jiushi';
+        curW.npc.wangzhanggui.departed = false;
+      }
+      const prevHour = curW.hour;
+      if (curW.hour < 6 || curW.hour > 19) curW.hour = 9;
+
+      if (dynMapReg.listDynamicBranches().length === 0) {
+        const pA0 = players.loadPlayerById(idA)!;
+        const origLocA = pA0.loc;
+        pA0.loc = 'jiushi';
+        players.savePlayer(pA0);
+        const fqRes = await app.inject({ method: 'POST', url: '/api/host/npc/wangzhanggui/frontier-quest', headers: { 'x-token': tokenA } });
+        const fqBody = fqRes.json() as Record<string, unknown>;
+        if (fqRes.statusCode === 200 && fqBody.ok === true && typeof fqBody.branchId === 'string') {
+          metrics.dynamicFrontierQuests++;
+          scanText('dynamic_map_frontier', String(fqBody.message ?? ''));
+          // 重复接取防呆（同 NPC 未完成委托应返回 400）
+          const dupFq = await app.inject({ method: 'POST', url: '/api/host/npc/wangzhanggui/frontier-quest', headers: { 'x-token': tokenA } });
+          if (dupFq.statusCode !== 400) dynOk = false;
+
+          // 校验玩家 B 复用优先（reused=true）
+          const pB0 = players.loadPlayerById(idB)!;
+          const origLocB = pB0.loc;
+          pB0.loc = 'jiushi';
+          players.savePlayer(pB0);
+          const fqB = await app.inject({ method: 'POST', url: '/api/host/npc/wangzhanggui/frontier-quest', headers: { 'x-token': tokenB } });
+          const fqBBody = fqB.json() as Record<string, unknown>;
+          if (fqB.statusCode === 200 && fqBBody.ok === true) metrics.dynamicFrontierQuests++;
+          else dynOk = false;
+          const pB1 = players.loadPlayerById(idB)!; pB1.loc = origLocB; players.savePlayer(pB1);
+
+          // 校验双轨水墨底图（昼读/夜读 SVG）+ 非法路径穿越拦截 400
+          const bId = String(fqBody.branchId);
+          const artPaper = await app.inject({ method: 'GET', url: `/api/dynamic-map/art/${bId}?theme=paper` });
+          const artInk = await app.inject({ method: 'GET', url: `/api/dynamic-map/art/${bId}?theme=ink` });
+          const artBad = await app.inject({ method: 'GET', url: '/api/dynamic-map/art/..bad_id..' });
+          if (artPaper.statusCode !== 200 || !artPaper.body.includes('<svg') || artInk.statusCode !== 200 || !artInk.body.includes('<svg') || artBad.statusCode !== 400) {
+            dynOk = false;
+          } else {
+            metrics.dynamicArtChecks += 2;
+          }
+
+          // 传送玩家 A 到深处节点交互奇物并检验幂等性
+          const targetLoc = String(fqBody.targetId ?? '');
+          if (targetLoc && LOCATIONS[targetLoc]) {
+            const pA1 = players.loadPlayerById(idA)!;
+            pA1.loc = targetLoc;
+            players.savePlayer(pA1);
+            const feat1 = await app.inject({ method: 'POST', url: '/api/dynamic-place/interact', headers: { 'x-token': tokenA } });
+            const feat2 = await app.inject({ method: 'POST', url: '/api/dynamic-place/interact', headers: { 'x-token': tokenA } });
+            if (feat1.statusCode === 200 && feat2.statusCode === 200) metrics.dynamicFeatureClaims++;
+            else dynOk = false;
+          }
+        } else {
+          dynOk = false;
+        }
+        const pARestore = players.loadPlayerById(idA)!;
+        pARestore.loc = origLocA;
+        players.savePlayer(pARestore);
+      } else {
+        // 周期巡检已挂载动态支线的水墨 SVG 端点健康
+        const br = dynMapReg.listDynamicBranches()[cycles % dynMapReg.listDynamicBranches().length]!;
+        const artChk = await app.inject({ method: 'GET', url: `/api/dynamic-map/art/${br.branchId}?theme=${cycles % 2 === 0 ? 'paper' : 'ink'}` });
+        if (artChk.statusCode !== 200 || !artChk.body.includes('<svg')) dynOk = false;
+        else metrics.dynamicArtChecks++;
+      }
+      curW.hour = prevHour;
+      metrics.dynamicFrontierBranches = dynMapReg.listDynamicBranches().length;
+      recordModule('dynamic_map_frontier', dynOk && metrics.dynamicFrontierBranches >= 1, '动态长图状态/探秘委托/水墨底图或奇物交互异常');
+    } catch (e) {
+      recordModule('dynamic_map_frontier', false, e instanceof Error ? e.message : String(e));
+    }
+
     // ── 周期冷重启持久化校验（默认每 60 分钟一次）──
     if ((Date.now() - lastRestartAt) >= RESTART_INTERVAL_MIN * 60_000) {
       try {
         await waitGatewayIdle();
         const stonesSnap = players.loadPlayerById(idA)!.stones;
         const bondSnap = bonds.listNpcBonds(idA).find(b => b.npcId === 'chenyaoshi')?.score ?? 0;
+        const dynBranchesSnap = dynMapReg.listDynamicBranches().length;
         worldRepo.saveWorld(runtime.world());
         await app.close();
         driver.closeDb();
@@ -826,8 +938,13 @@ try {
         lastRestartAt = Date.now();
         const stonesReload = players.loadPlayerById(idA)!.stones;
         const bondReload = bonds.listNpcBonds(idA).find(b => b.npcId === 'chenyaoshi')?.score ?? 0;
-        recordModule('cold_restart', stonesReload === stonesSnap && bondReload === bondSnap, `冷重启数据漂移 stones:${stonesSnap}->${stonesReload} bond:${bondSnap}->${bondReload}`);
-        log('RESTART', `完成第 ${coldRestarts} 次冷重启持久化校验`, { stonesReload, bondReload, cycles });
+        const dynBranchesReload = dynMapReg.listDynamicBranches().length;
+        recordModule(
+          'cold_restart',
+          stonesReload === stonesSnap && bondReload === bondSnap && dynBranchesReload === dynBranchesSnap,
+          `冷重启数据漂移 stones:${stonesSnap}->${stonesReload} bond:${bondSnap}->${bondReload} dynBranches:${dynBranchesSnap}->${dynBranchesReload}`
+        );
+        log('RESTART', `完成第 ${coldRestarts} 次冷重启持久化校验`, { stonesReload, bondReload, dynBranchesReload, cycles });
       } catch (e) {
         recordModule('cold_restart', false, e instanceof Error ? e.message : String(e));
       }
@@ -852,6 +969,7 @@ try {
   try {
     await waitGatewayIdle();
     const stonesEnd = players.loadPlayerById(idA)!.stones;
+    const dynEnd = dynMapReg.listDynamicBranches().length;
     worldRepo.saveWorld(runtime.world());
     await app.close();
     app = undefined;
@@ -861,7 +979,8 @@ try {
     app = buildApp();
     coldRestarts++;
     const stonesAfter = players.loadPlayerById(idA)!.stones;
-    recordModule('cold_restart', stonesAfter === stonesEnd, `末尾冷重启漂移 ${stonesEnd}->${stonesAfter}`);
+    const dynAfter = dynMapReg.listDynamicBranches().length;
+    recordModule('cold_restart', stonesAfter === stonesEnd && dynAfter === dynEnd && dynAfter >= 1, `末尾冷重启漂移 stones:${stonesEnd}->${stonesAfter} dynBranches:${dynEnd}->${dynAfter}`);
   } catch (e) {
     recordModule('cold_restart', false, e instanceof Error ? e.message : String(e));
   }
@@ -887,5 +1006,6 @@ try {
       const p = path.join(ROOT, DB_FILE + suffix);
       if (fs.existsSync(p)) fs.rmSync(p, { force: true });
     }
+    if (fs.existsSync(ART_DIR)) fs.rmSync(ART_DIR, { recursive: true, force: true });
   }
 }

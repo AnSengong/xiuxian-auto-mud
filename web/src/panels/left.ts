@@ -206,6 +206,13 @@ export function renderLeftHtml(): string {
   const partyMembers = arr(rec(snap.partyUi).members).length;
   const partyActive = bool(rec(snap.partyUi).active);
   const scarceHere = state.scarceItems.find(it => it.status === 'open' && it.isAtLocation === true && !str(rec(it.myClaim).status));
+  const t0ShowsBreakthrough = !!(
+    !(hpMax > 0 && hpCur < hpMax * 0.45 && !Object.keys(rec(snap.battle)).length)
+    && pendingRewards.length === 0
+    && !scarceHere
+    && cultFull && artsList.length > 0
+  );
+  const hasBtView = Object.keys(btView).length > 0;
   let t0Html = '';
   if (hpMax > 0 && hpCur < hpMax * 0.45 && !Object.keys(rec(snap.battle)).length) {
     t0Html = `<div class="t0-banner warn-t0"><span><strong>要务</strong> · 气血偏低，宜先调息</span><button class="btn tiny good" data-act="t0-rest" ${state.busy ? 'disabled' : ''}>歇息</button></div>`;
@@ -213,8 +220,8 @@ export function renderLeftHtml(): string {
     t0Html = `<div class="t0-banner"><span><strong>要务</strong> · 有 ${pendingRewards.length} 件战利品待领</span><button class="btn tiny good" data-act="claim" data-id="${num(pendingRewards[0]?.id)}" ${state.busy ? 'disabled' : ''}>领取</button></div>`;
   } else if (scarceHere) {
     t0Html = `<div class="t0-banner"><span><strong>要务</strong> · 此地有「${esc(str(scarceHere.title))}」</span><button class="btn tiny primary" data-act="scarce-bid" data-id="${esc(str(scarceHere.resourceId))}" ${state.busy ? 'disabled' : ''}>夺取</button></div>`;
-  } else if (cultFull && artsList.length > 0) {
-    t0Html = `<div class="t0-banner"><span><strong>要务</strong> · 修为圆满，可试破境</span><button class="btn tiny primary" data-act="breakthrough" ${state.busy ? 'disabled' : ''}>破境</button></div>`;
+  } else if (t0ShowsBreakthrough) {
+    t0Html = `<div class="t0-banner"><span><strong>要务</strong> · 修为圆满，可备冲关</span><button class="btn tiny primary" data-act="breakthrough" ${state.busy ? 'disabled' : ''}>${hasBtView ? '冲关准备' : '破境'}</button></div>`;
   } else if (partyMembers >= 2 && !partyActive) {
     t0Html = `<div class="t0-banner"><span><strong>要务</strong> · 同行小队已齐（${partyMembers}人）</span><button class="btn tiny good" data-act="t0-party-tab">看试炼</button></div>`;
   }
@@ -224,7 +231,10 @@ export function renderLeftHtml(): string {
       <div class="role-meta">
         <div class="role-title-row">
           <span class="role-name">${esc(str(player.name, '无名'))}</span>
-          <span class="chip good role-realm">${esc(str(player.realmName, '凡人'))}</span>
+          <span class="role-head-right">
+            <span class="chip good role-realm">${esc(str(player.realmName, '凡人'))}</span>
+            ${hasBtView && !t0ShowsBreakthrough ? `<button class="btn tiny ghost" data-act="breakthrough" title="打开冲关准备面板（研读法门、瓶颈经历、丹药准备）">冲关</button>` : ''}
+          </span>
         </div>
         <div class="muted small">${esc(str(player.rootName))} · ${esc(str(player.bodyName))} · ${esc(str(player.originName))}</div>
         ${ageLabel ? `<div class="muted small">${genderText ? esc(genderText) + ' · ' : ''}骨龄 ${esc(ageLabel)}${lifeStageLabel ? `（${esc(lifeStageLabel)}）` : ''}</div>` : ''}
@@ -250,10 +260,10 @@ export function renderLeftHtml(): string {
       <div class="bar ${lifeBarCls}"><i style="width:${pct(ageYears, lifespanMax)}%"></i></div>
     </div>` : ''}
 
-    ${cultFull ? `<div class="cult-full-tip">
+    ${cultFull && !t0ShowsBreakthrough ? `<div class="cult-full-tip">
       ${artsList.length
         ? `<span>修为圆满${str(btView.nextName) ? `（冲刺${esc(str(btView.nextName))}）` : ''}</span>
-           <button class="btn tiny primary" data-act="breakthrough" ${state.busy ? 'disabled' : ''}>破境</button>`
+           <button class="btn tiny primary" data-act="breakthrough" ${state.busy ? 'disabled' : ''}>${hasBtView ? '冲关准备' : '破境'}</button>`
         : `<span>修为已满：需先习得引气功法方可破境</span>`}
     </div>` : ''}
 
@@ -264,9 +274,6 @@ export function renderLeftHtml(): string {
       <div class="stat-box"><b>法抗</b>${num(derived.res)}</div>
     </div>
     ${slots.length ? `<div class="chips" style="margin-top:6px">${slots.map(s => `<span class="chip good" title="当前穿戴于${esc(str(s.slotName))}">${esc(str(s.slotName))}：${esc(str(s.item))}</span>`).join('')}</div>` : ''}
-
-    <div class="section-title">命格与词条<span class="muted small" style="float:right;font-weight:400">后天 ${acquiredCount}/${maxAcquired}</span></div>
-    <div class="trait-list">${traitsHtml}</div>
 
     <div class="fate-card">
       <div class="fate-card-head">
@@ -279,6 +286,9 @@ export function renderLeftHtml(): string {
         <div style="margin-top:6px">${weightRows}</div>
       </details>
     </div>
+
+    <div class="section-title">命格与词条<span class="muted small" style="float:right;font-weight:400">后天 ${acquiredCount}/${maxAcquired}</span></div>
+    <div class="trait-list">${traitsHtml}</div>
 
     <div class="section-title">行囊${bagCap > 0 ? `<span class="muted small" style="float:right;font-weight:400">${items.length} / ${bagCap}</span>` : ''}</div>
     ${itemsHtml}

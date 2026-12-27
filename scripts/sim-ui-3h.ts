@@ -278,6 +278,18 @@ interface LayoutCheck {
   playerName: string;
   stones: string;
   logCount: number;
+  activeQuestCount: number;
+  inDynPlace: boolean;
+}
+
+interface DynamicMapStatusSnap {
+  available: boolean;
+  enabled?: boolean;
+  branchCount?: number;
+  nodeCount?: number;
+  maxBranches?: number;
+  maxNodes?: number;
+  imageAiConfigured?: boolean;
 }
 
 const HALLUCINATION_PATTERNS = [
@@ -322,6 +334,13 @@ async function main() {
   let totalCycles = 0;
   let aiMonitorVerified = false;
   let aiMonitorSnapshot = '';
+  let dynMapStart: DynamicMapStatusSnap = { available: false };
+  let dynMapLatest: DynamicMapStatusSnap = { available: false };
+  let dynArtImageVerified = false;
+  let dynFrontierShotTaken = false;
+  let unavailHintVerified = false;
+  let decisionFocusVerified = false;
+  let mapA11yVerified = false;
   let lastPersonalAiMs = 0;
   let lastAuctionCycleMs = 0;
   let lastShotMs = 0;
@@ -402,9 +421,93 @@ async function main() {
     }
   };
 
+  const fetchDynamicMapStatus = async (): Promise<DynamicMapStatusSnap> => {
+    return cdp.eval<DynamicMapStatusSnap>(`
+      const tok = localStorage.getItem('xiuxian-auto-mud.token') || '';
+      const r = await fetch('/api/dynamic-map/status', { headers: tok ? { 'X-Token': tok } : {} });
+      if (!r.ok) return { available: false };
+      const j = await r.json();
+      return {
+        available: true,
+        enabled: !!j.enabled,
+        branchCount: typeof j.branches === 'number' ? j.branches : (Array.isArray(j.branches) ? j.branches.length : Number(j.branchCount ?? 0)),
+        nodeCount: typeof j.locations === 'number' ? j.locations : (Array.isArray(j.locations) ? j.locations.length : Number(j.nodeCount ?? 0)),
+        maxBranches: Number(j.limits?.dynamicMapMaxBranches ?? j.maxBranches ?? 0),
+        maxNodes: Number(j.limits?.dynamicMapMaxNodes ?? j.maxNodes ?? 0),
+        imageAiConfigured: !!j.imageAiConfigured
+      };
+    `);
+  };
+
+  const inspectAndInteractDynamicPlace = async (cycle: number): Promise<boolean> => {
+    const hasDyn = await cdp.eval<boolean>(`return !!document.querySelector('.dyn-ink-banner, [data-act="dyn-feature-interact"]');`);
+    if (!hasDyn) return false;
+    bump('dyn_place_visited');
+
+    // 校验水墨意境卷轴 <img> 真实加载（含昼/夜双轨主题）与展卷/收卷切换
+    const artLoaded = await cdp.eval<{ present: boolean; ok: boolean; w: number; h: number }>(`
+      const img = document.querySelector('.dyn-ink-img');
+      if (!img) return { present: false, ok: false, w: 0, h: 0 };
+      if (!img.complete) {
+        await new Promise(res => {
+          const t = setTimeout(res, 3500);
+          img.addEventListener('load', () => { clearTimeout(t); res(); }, { once: true });
+          img.addEventListener('error', () => { clearTimeout(t); res(); }, { once: true });
+        });
+      }
+      return { present: true, ok: img.complete && img.naturalWidth > 0, w: img.naturalWidth, h: img.naturalHeight };
+    `);
+    if (artLoaded.present) {
+      if (artLoaded.ok) {
+        dynArtImageVerified = true;
+        bump('dyn_art_img_loaded');
+      } else {
+        layoutFailures.push({ at: new Date().toISOString(), cycle, issues: ['dyn_ink_img_broken'] });
+      }
+    }
+
+    if (!dynFrontierShotTaken) {
+      await cdp.screenshot(path.join(shotsDir, `shot-dyn-frontier-c${cycle}.png`));
+      dynFrontierShotTaken = true;
+    }
+
+    // 展卷 / 收卷切换测试
+    if (await clickSel('[data-act="toggle-dyn-art"]', 250)) {
+      bump('dyn_art_toggle');
+      await clickSel('[data-act="toggle-dyn-art"]', 250);
+    }
+
+    // 若配置了 AI 水墨文生图，测试挥毫绘景按钮
+    if (await clickSel('[data-act="dyn-art-generate"]:not(:disabled)', 700)) {
+      bump('ai_dyn_art_generate');
+      await waitNotBusy(25000);
+    }
+
+    // 深处奇物点交互（古灵泉 / 残阵遗藏 / 残碑古刻）
+    if (await clickSel('[data-act="dyn-feature-interact"]:not(:disabled)', 650)) {
+      bump('dyn_feature_interact');
+      await waitNotBusy(15000);
+    }
+    return true;
+  };
+
   const resolveBlockingCards = async (): Promise<number> => {
     let handled = 0;
     for (let i = 0; i < 12; i++) {
+      // 校验阻塞决策聚焦模式（.scene-card.is-compact-decision + .dock-secondary-fold）
+      const focusState = await cdp.eval<{ hasDecision: boolean; compactScene: boolean; hasFold: boolean }>(`
+        const dock = document.querySelector('.dock.has-decision');
+        if (!dock) return { hasDecision: false, compactScene: false, hasFold: false };
+        const compactScene = !!document.querySelector('.scene-card.is-compact-decision');
+        const fold = document.querySelector('details.dock-secondary-fold');
+        if (fold) { fold.open = true; fold.open = false; }
+        return { hasDecision: true, compactScene, hasFold: !!fold };
+      `);
+      if (focusState.hasDecision && focusState.compactScene && focusState.hasFold) {
+        decisionFocusVerified = true;
+        bump('ui_decision_focus_mode');
+      }
+
       // 1) 战斗出招
       if (await clickSel('#slot-dock [data-act="battle-opt"]:not(:disabled)', 600)) {
         bump('dock_battle_opt');
@@ -527,6 +630,8 @@ async function main() {
         playerName: (document.querySelector('.role-name')?.textContent || '').trim(),
         stones: (document.querySelector('.stones-val')?.textContent || '').trim(),
         logCount: logEntries.length,
+        activeQuestCount: document.querySelectorAll('.quest-active-card').length,
+        inDynPlace: !!document.querySelector('.dyn-ink-banner, [data-act="dyn-feature-interact"]'),
         sampleTexts
       };
     `);
@@ -582,6 +687,14 @@ async function main() {
         aiMonitorSnapshot,
         delta: aiDelta
       },
+      dynamicMap: {
+        start: dynMapStart,
+        latest: dynMapLatest,
+        dynArtImageVerified,
+        unavailHintVerified,
+        decisionFocusVerified,
+        mapA11yVerified
+      },
       featureCounts,
       checkpoints
     };
@@ -598,9 +711,11 @@ async function main() {
     await sleep(2500);
     await waitNotBusy(15000);
 
-    // 确认已成功加载老账号
+    // 确认已成功加载老账号 & 拉取动态长图基线状态
     const initCheck = await checkLayoutAndText(0);
-    console.log(`[sim-ui-3h] Loaded veteran UI: player=${initCheck.playerName} realm=${initCheck.realmName} loc=${initCheck.locName} stones=${initCheck.stones} topbarH=${initCheck.topbarH} vitalsVis=${initCheck.vitalsVisible} fateVis=${initCheck.fateVisible}`);
+    dynMapStart = await fetchDynamicMapStatus();
+    dynMapLatest = dynMapStart;
+    console.log(`[sim-ui-3h] Loaded veteran UI: player=${initCheck.playerName} realm=${initCheck.realmName} loc=${initCheck.locName} stones=${initCheck.stones} topbarH=${initCheck.topbarH} vitalsVis=${initCheck.vitalsVisible} quests=${initCheck.activeQuestCount} dynMap=${JSON.stringify(dynMapStart)}`);
     await cdp.screenshot(path.join(shotsDir, '01-initial-day.png'));
     lastShotMs = Date.now();
 
@@ -628,12 +743,15 @@ async function main() {
       await closeAnyModal();
     }
 
-    // 3. 确保右栏「日常随机模拟」勾选开启，让托管也会调用 AI
+    // 3. 确保右栏折叠区「日常模拟与托管概况」展开并勾选「日常随机模拟」
     await clickSel('[data-act="right-tab"][data-tab="life"]', 350);
     await cdp.eval(`
+      const fold = document.querySelector('details.right-fold');
+      if (fold) fold.open = true;
       const cb = document.querySelector('[data-cfg-bool="dailyAi"]');
       if (cb && !cb.checked) cb.click();
     `);
+    bump('right_fold_open');
     await sleep(400);
 
     // 4. 先抓一张墨玉夜读截图
@@ -657,10 +775,21 @@ async function main() {
 
       try {
         if (slot === 1) {
-          // A. 顶栏策略 + 单步 + 破境 + 左侧行囊/演命/性情折叠
-          if (await clickSel('[data-act="breakthrough"]:not(:disabled)', 700)) {
+          // A. 顶栏策略 + 单步 + 冲关准备面板 + 左侧行囊/演命/性情折叠
+          if (await clickSel('[data-act="breakthrough"]:not(:disabled)', 500)) {
             bump('left_breakthrough');
-            await waitNotBusy(20000);
+            // 在冲关准备弹窗里自动尝试研读未读法门或推进经历或发起冲关，然后关闭弹窗
+            if (await clickSel('[data-act="bt-read"]:not(:disabled)', 500)) {
+              bump('bt_modal_read');
+              await waitNotBusy(10000);
+            } else if (await clickSel('[data-act="bt-exp"]:not(:disabled)', 500)) {
+              bump('bt_modal_exp');
+              await waitNotBusy(10000);
+            } else if (await clickSel('[data-act="bt-attempt"]:not(:disabled)', 600)) {
+              bump('bt_modal_attempt');
+              await waitNotBusy(15000);
+            }
+            await closeAnyModal();
           }
           if (await clickSel('[data-act="claim"]:not(:disabled)', 500)) bump('left_claim');
           if (await clickSel('[data-act="quest-accept"]:not(:disabled)', 500)) bump('left_quest_accept');
@@ -674,6 +803,11 @@ async function main() {
             bump('left_item_equip');
           } else if (await clickSel('[data-act="item-use"]:not(:disabled)', 450)) {
             bump('left_item_use');
+          }
+          // 命格词条详情展开/收起（d669832 UI 升级）
+          if (await clickSel('[data-act="toggle-trait"]', 250)) {
+            bump('left_trait_toggle');
+            await clickSel('[data-act="toggle-trait"]', 200);
           }
           // 性情偏向展开/收起
           await cdp.eval(`const d = document.querySelector('details[data-fold="left-details"]'); if (d) d.open = !d.open;`);
@@ -716,6 +850,9 @@ async function main() {
             bump('scene_dyn_sect_visit');
             await waitNotBusy(12000);
           }
+          // 若此刻身处动态边地，校验水墨卷轴与奇物交互
+          await inspectAndInteractDynamicPlace(totalCycles);
+
           // 选中随机在场 NPC
           const npcPicked = await cdp.eval<boolean>(`
             const chips = Array.from(document.querySelectorAll('.scene-chip.npc'));
@@ -726,7 +863,13 @@ async function main() {
           if (npcPicked) {
             bump('scene_select_npc');
             await sleep(900);
-            if (canTriggerPersonalAi && await clickSel('[data-act="npc-ai-event"]:not(:disabled)', 700)) {
+            // 阶段六·二期：优先测试 NPC 边地探秘委托（grow / reuse 动态长图 + 原生 field_inquiry 委托）
+            if (canTriggerPersonalAi && await clickSel('[data-act="npc-frontier-quest"]:not(:disabled)', 700)) {
+              bump('npc_frontier_quest');
+              lastPersonalAiMs = Date.now();
+              await waitNotBusy(28000);
+              dynMapLatest = await fetchDynamicMapStatus();
+            } else if (canTriggerPersonalAi && await clickSel('[data-act="npc-ai-event"]:not(:disabled)', 700)) {
               bump('ai_npc_event');
               lastPersonalAiMs = Date.now();
               await waitNotBusy(28000);
@@ -746,6 +889,12 @@ async function main() {
               if (await clickSel('[data-act="npc-subtab"][data-tab="shop"]:not(:disabled)', 400)) {
                 bump('npc_shop_tab');
               }
+            }
+            // 无障碍伪禁用提示按钮验证（点击 is-unavail 弹出可读原因 Toast）
+            if (await clickSel('.npc-action-card [data-act="unavail-hint"].is-unavail', 300)) {
+              const hasToast = await cdp.eval<boolean>(`return !!(document.querySelector('#slot-toast .toast')?.textContent || '').trim();`);
+              if (hasToast) unavailHintVerified = true;
+              bump('ui_unavail_hint_click');
             }
             await clickSel('[data-act="npc-close-card"]', 200);
           } else if (await clickSel('.scene-chip.door', 500)) {
@@ -866,12 +1015,15 @@ async function main() {
               }
               await closeAnyModal();
             }
-            // 托管授权边界 checkbox 切换后再恢复
+            // 托管授权边界 checkbox 切换 + 右栏折叠区切换
             await cdp.eval(`
               const cb = document.querySelector('[data-policy="allowSafeObserve"]');
               if (cb) { cb.click(); }
+              const fold = document.querySelector('details.right-fold');
+              if (fold) fold.open = !fold.open;
             `);
             bump('life_policy_toggle');
+            bump('right_fold_toggle');
             await sleep(300);
           }
         } else if (slot === 6) {
@@ -985,17 +1137,32 @@ async function main() {
           const mapOpened = await cdp.eval<boolean>(`return !!document.querySelector('.svg-map-wrap');`);
           if (mapOpened) {
             bump('hotkey_map_open');
-            // 偶尔通过地图节点赶往相邻/云集大街（兼容 button 与 SVG <g> 节点）
-            const jumped = await cdp.eval<boolean>(`
-              const target = document.querySelector('button[data-act="travel-to"][data-loc="yj_jie"]:not(:disabled)')
+            // 校验 SVG 拓扑节点键盘无障碍属性与动态节点标记
+            const a11yInfo = await cdp.eval<{ clickableCnt: number; a11yOk: boolean; dynNodeCnt: number }>(`
+              const nodes = Array.from(document.querySelectorAll('.svg-map-node.clickable'));
+              const a11yOk = nodes.length > 0 && nodes.every(n => n.getAttribute('role') === 'button' && n.getAttribute('tabindex') === '0' && !!(n.getAttribute('aria-label') || '').trim());
+              const dynNodeCnt = document.querySelectorAll('.svg-map-node.dynamic').length;
+              return { clickableCnt: nodes.length, a11yOk, dynNodeCnt };
+            `);
+            if (a11yInfo.a11yOk) mapA11yVerified = true;
+            if (a11yInfo.dynNodeCnt > 0) bump('map_dynamic_nodes_seen');
+
+            // 优先通过地图节点赶往动态新辟地界（dyn_*），否则去云集大街或相邻节点
+            const jumped = await cdp.eval<string>(`
+              const dynBtn = document.querySelector('button[data-act="travel-to"][data-loc^="dyn_"]:not(:disabled)')
+                || document.querySelector('.svg-map-node.dynamic[data-act="travel-to"]');
+              const target = dynBtn
+                || document.querySelector('button[data-act="travel-to"][data-loc="yj_jie"]:not(:disabled)')
                 || document.querySelector('button[data-act="travel-to"]:not(:disabled)')
                 || document.querySelector('[data-act="travel-to"]');
-              if (!target) return false;
+              if (!target) return '';
+              const loc = target.getAttribute('data-loc') || 'other';
               target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
-              return true;
+              return loc;
             `);
             if (jumped) {
               bump('map_travel_to');
+              if (jumped.startsWith('dyn_')) bump('map_travel_to_dynamic');
               await sleep(600);
             }
             await cdp.pressKey('Escape', 'Escape', 27);
@@ -1091,8 +1258,11 @@ async function main() {
         consoleErrors.push({ at: new Date().toISOString(), text: `[driver_catch cycle=${totalCycles} slot=${slot}] ${err instanceof Error ? err.message : String(err)}` });
       }
 
-      // 每轮检查新界面方案 A 布局不变量 & 文本健康度
+      // 每轮检查新界面方案 A 布局不变量 & 文本健康度；若落入动态地界则即时测试水墨画卷与奇物
       const chk = await checkLayoutAndText(totalCycles);
+      if (chk.inDynPlace) {
+        await inspectAndInteractDynamicPlace(totalCycles);
+      }
 
       // 每 30 分钟抓一张过程截图（短测 1 分钟抓 1 张）
       const shotIntervalMs = durationMin <= 5 ? 55_000 : 30 * 60 * 1000;
@@ -1106,6 +1276,7 @@ async function main() {
       const cpIntervalMs = durationMin <= 5 ? 60_000 : 15 * 60 * 1000;
       if (Date.now() - lastCheckpointMs >= cpIntervalMs) {
         const aiNow = queryAiUsageDelta(startAiId, account.id);
+        dynMapLatest = await fetchDynamicMapStatus();
         checkpoints.push({
           at: new Date().toISOString(),
           elapsedMin: Math.round((Date.now() - startTime) / 60000),
@@ -1114,6 +1285,9 @@ async function main() {
           realm: chk.realmName,
           stones: chk.stones,
           theme: chk.theme,
+          activeQuests: chk.activeQuestCount,
+          dynBranches: dynMapLatest.branchCount ?? 0,
+          dynNodes: dynMapLatest.nodeCount ?? 0,
           httpTotal: totalHttpRequests,
           http4xx: httpErrors.length,
           http5xx: http5xx.length,
@@ -1153,6 +1327,7 @@ async function main() {
     if (curTheme !== 'paper') await clickSel('[data-act="toggle-theme"]', 450);
     await clickSel('[data-act="right-tab"][data-tab="life"]', 350);
     await checkLayoutAndText(totalCycles + 1);
+    dynMapLatest = await fetchDynamicMapStatus();
     await cdp.screenshot(path.join(shotsDir, '99-final-day.png'));
 
     const finalReport = writeReport('completed');

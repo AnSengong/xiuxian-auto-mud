@@ -329,12 +329,33 @@ button { cursor: pointer; }
   font-size: 11px; color: var(--ink-muted); margin-top: 3px; line-height: 1.38;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.role-head-right { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.trait-card .trait-summary,
+.trait-card .trait-foreshadow {
+  display: none;
+}
 .trait-card.is-expanded .trait-summary {
-  display: block; -webkit-line-clamp: unset; overflow: visible;
+  display: block; -webkit-line-clamp: unset; overflow: visible; margin-top: 3px;
 }
 .trait-card.is-expanded .trait-foreshadow {
-  white-space: normal; overflow: visible; text-overflow: unset;
+  display: block; white-space: normal; overflow: visible; text-overflow: unset;
 }
+
+/* 冲关准备弹窗 */
+.bt-modal { width: min(640px, 94vw); }
+.bt-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+.bt-readiness { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; padding: 6px 9px; background: var(--surface-alt); border: 1px solid var(--line-soft); border-radius: 6px; }
+.bt-warn-box { border-left-color: var(--bad); background: #fbeeea; color: #7a261d; margin-top: 6px; }
+.bt-list, .bt-topics { display: flex; flex-direction: column; gap: 5px; }
+.bt-row, .bt-topic-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 9px; background: var(--surface-alt); border: 1px solid var(--line-soft); border-radius: 5px; font-size: 12.5px; }
+.bt-card { background: var(--surface-alt); border: 1px solid var(--line-soft); border-radius: 6px; padding: 8px 10px; }
+.bt-pill-group { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-bottom: 5px; }
+.bt-pill-group:last-child { margin-bottom: 0; }
+:root[data-theme="ink"] .bt-readiness,
+:root[data-theme="ink"] .bt-row,
+:root[data-theme="ink"] .bt-topic-row,
+:root[data-theme="ink"] .bt-card { background: #26221d; border-color: #3c352a; }
+:root[data-theme="ink"] .bt-warn-box { background: #2c1e1d; border-left-color: #df6c63; color: #f2b4ad; }
 
 .fate-card {
   margin-top: 9px; background: var(--surface-alt); border: 1px solid var(--line-soft);

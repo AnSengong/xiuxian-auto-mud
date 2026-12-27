@@ -24,6 +24,7 @@ import { renderBondsModalHtml } from './modals/bonds.ts';
 import { renderAccountModalHtml } from './modals/account.ts';
 import { renderMapModalHtml } from './modals/map.ts';
 import { renderHotkeysModalHtml } from './modals/hotkeys.ts';
+import { renderBreakthroughModalHtml } from './modals/breakthrough.ts';
 
 const app = document.getElementById('app')!;
 const lastSlotHtml = new Map<string, string>();
@@ -205,7 +206,8 @@ function renderModals(): void {
     + renderSummaryModalHtml()
     + renderBondsModalHtml()
     + renderMapModalHtml()
-    + renderHotkeysModalHtml();
+    + renderHotkeysModalHtml()
+    + renderBreakthroughModalHtml();
   patchSlot('slot-modal', html);
 }
 
@@ -759,11 +761,86 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     }, '停下脚步中…');
   },
   'breakthrough': () => {
+    state.breakthroughOpen = true;
+    renderModals();
+  },
+  'close-breakthrough': () => {
+    state.breakthroughOpen = false;
+    renderModals();
+  },
+  'bt-pick-pill': (el) => {
+    const slot = el.dataset.slot ?? '';
+    const name = el.dataset.name ?? '';
+    if (slot === 'break') state.btBreakPill = name;
+    else if (slot === 'protect') state.btProtectPill = name;
+    renderModals();
+  },
+  'bt-attempt': (el) => {
+    const seq = el.dataset.seq ?? '0';
+    const sel: Record<string, string> = {};
+    if (state.btBreakPill) sel.breakPill = state.btBreakPill;
+    if (state.btProtectPill) sel.protectPill = state.btProtectPill;
     void withBusy(async () => {
-      const r = await api.action({ type: 'breakthrough' });
+      const payload: Record<string, unknown> = { type: 'breakthrough', id: seq };
+      if (Object.keys(sel).length) payload.text = JSON.stringify(sel);
+      const r = await api.action(payload);
       appendOutcomeEvents(rec(r.data));
-      if (!r.ok) showToast('破境未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
-    }, '尝试破境中…');
+      if (!r.ok) showToast('冲关未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+      else {
+        state.btBreakPill = '';
+        state.btProtectPill = '';
+      }
+    }, '凝神冲关中…');
+  },
+  'bt-read': (el) => {
+    const id = el.dataset.id ?? '';
+    if (!id) return;
+    void withBusy(async () => {
+      const r = await api.action({ type: 'realm_read', id });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('研读未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+    }, '静心研读法门中…');
+  },
+  'bt-ask': (el) => {
+    const id = el.dataset.id ?? '';
+    const role = el.dataset.role ?? '';
+    if (!id || !role) return;
+    void withBusy(async () => {
+      const r = await api.action({ type: 'realm_ask', id, name: role });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('请教未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+    }, '向师长请教中…');
+  },
+  'bt-exp': (el) => {
+    const gate = el.dataset.gate ?? '';
+    const step = el.dataset.step ?? '0';
+    const choice = el.dataset.choice ?? '';
+    if (!gate) return;
+    void withBusy(async () => {
+      const payload: Record<string, unknown> = { type: 'realm_experience', id: gate, name: step };
+      if (choice) payload.text = choice;
+      const r = await api.action(payload);
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('推进经历未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+    }, '推进瓶颈经历中…');
+  },
+  'bt-calm': () => {
+    void withBusy(async () => {
+      const r = await api.action({ type: 'realm_calm' });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('问心未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+    }, '静坐问心中…');
+  },
+  'bt-goto': (el) => {
+    const loc = el.dataset.loc ?? '';
+    if (!loc) return;
+    state.breakthroughOpen = false;
+    renderModals();
+    void withBusy(async () => {
+      const r = await api.action({ type: 'travel', id: loc });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('赶路未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+    }, '动身前往中…');
   },
   'verbosity': (el) => {
     void withBusy(async () => {
@@ -1715,6 +1792,7 @@ document.addEventListener('click', (ev) => {
   if (target.dataset.mask === 'bonds') { state.bondsOpen = false; renderModals(); return; }
   if (target.dataset.mask === 'map') { state.mapOpen = false; renderModals(); return; }
   if (target.dataset.mask === 'hotkeys') { state.hotkeysOpen = false; renderModals(); return; }
+  if (target.dataset.mask === 'breakthrough') { state.breakthroughOpen = false; renderModals(); return; }
 
   const el = target.closest('[data-act]') as HTMLElement | null;
   if (!el) return;
@@ -1974,6 +2052,7 @@ document.addEventListener('keydown', (ev) => {
     state.bondsOpen = false;
     state.mapOpen = false;
     state.hotkeysOpen = false;
+    state.breakthroughOpen = false;
     renderModals();
     return;
   }
