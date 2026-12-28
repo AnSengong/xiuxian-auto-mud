@@ -24,6 +24,11 @@ import { DatabaseSync } from 'node:sqlite';
 let BASE_URL = process.env.BASE_URL ?? 'http://127.0.0.1:3100';
 const DB_PATH = path.resolve(process.cwd(), 'data/xiuxian.db');
 const CHROME_CANDIDATES = [
+  ...(process.env.CHROME_PATH ? [process.env.CHROME_PATH] : []),
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
   'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
@@ -231,8 +236,12 @@ async function launchChrome(port: number): Promise<{ proc: ChildProcess; userDat
   const exe = CHROME_CANDIDATES.find(p => fs.existsSync(p));
   if (!exe) throw new Error('Chrome/Edge executable not found');
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'xiuxian-ui3h-'));
+  const linuxArgs = process.platform === 'linux'
+    ? ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage']
+    : [];
   const proc = spawn(exe, [
     '--headless=new',
+    ...linuxArgs,
     `--remote-debugging-port=${port}`,
     `--user-data-dir=${userDataDir}`,
     '--window-size=1440,900',
