@@ -32,6 +32,7 @@ export type SettingsTab = 'model' | 'monitor' | 'role';
 export type AccountTab = 'bind' | 'login' | 'rename';
 export type CampaignSide = 'sect' | 'clan' | 'neutral';
 export type RightTab = 'life' | 'world' | 'party' | 'auction' | 'chat';
+export type MobileTab = 'play' | 'role' | 'world';
 export type AuctionSubTab = 'fixed' | 'bid' | 'fair';
 export type LogFilter = 'all' | 'encounter' | 'dialogue' | 'combat';
 export type ThemeMode = 'paper' | 'ink';
@@ -149,6 +150,10 @@ export interface AppState {
 
   /** 跨地点传音玉简 & 战役立场 & 右栏页签 */
   rightTab: RightTab;
+  /** 移动端底部页签（游历 / 角色行囊 / 江湖世事） */
+  mobileTab: MobileTab;
+  /** 设置弹窗「开发者·模型接口配置」是否展开 */
+  settingsDevOpen: boolean;
   auctionSubTab: AuctionSubTab;
   chatOpen: boolean;
   chatChannel: string;
@@ -166,6 +171,10 @@ export interface AppState {
   routeDraft: string[];
   routeDirty: boolean;
   leftDetailsOpen: boolean;
+  /** 右栏各可折叠分组的开合状态（未记录则用分组默认值） */
+  rightFolds: Record<string, boolean>;
+  /** 行囊当前选中物品的 key（inventoryView.key），空则默认第一项 */
+  bagSel: string;
 
   /** 请求状态 */
   busy: boolean;
@@ -227,6 +236,8 @@ export const state: AppState = {
   aiWaitFlavor: '',
 
   rightTab: 'life',
+  mobileTab: 'play',
+  settingsDevOpen: false,
   auctionSubTab: 'fixed',
   chatOpen: true,
   chatChannel: 'world',
@@ -243,6 +254,8 @@ export const state: AppState = {
   routeDraft: [],
   routeDirty: false,
   leftDetailsOpen: false,
+  rightFolds: {},
+  bagSel: '',
 
   busy: false,
   busyText: '处理中…',

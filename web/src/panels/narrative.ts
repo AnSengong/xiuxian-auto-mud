@@ -9,6 +9,7 @@ function chipClassFor(kind: LogEntry['kind']): string {
 }
 
 const COMBAT_RE = /伤害|气血|击中|闪避|格挡|护盾|出招|战利品|灵石|修为|获胜|败退|交手|击倒|切磋|破境|习得/;
+const QUIET_TAGS = new Set(['往日行历', '行历']);
 
 export function matchesLogFilter(entry: LogEntry, filter: LogFilter): boolean {
   if (filter === 'all') return true;
@@ -27,6 +28,7 @@ export function matchesLogFilter(entry: LogEntry, filter: LogFilter): boolean {
 function buildEntryElement(entry: LogEntry): HTMLElement {
   const el = document.createElement('div');
   el.dataset.logKey = entry.key;
+  el.dataset.logTime = entry.time;
 
   if (entry.compact) {
     el.className = `log-compact${entry.kind === 'ai' ? ' ai' : ''}`;
@@ -34,7 +36,9 @@ function buildEntryElement(entry: LogEntry): HTMLElement {
     return el;
   }
 
-  el.className = `log-entry ${entry.kind}${entry.kind === 'encounter' || entry.kind === 'ai' ? ' narrated' : ''}${entry.tag.startsWith('往日') ? ' is-past' : ''}`;
+  const showTag = Boolean(entry.tag) && !QUIET_TAGS.has(entry.tag);
+  const noTag = !showTag && !entry.title;
+  el.className = `log-entry ${entry.kind}${entry.kind === 'encounter' || entry.kind === 'ai' ? ' narrated' : ''}${entry.tag.startsWith('往日') ? ' is-past' : ''}${noTag ? ' no-tag' : ''}`;
   const badgesHtml = entry.badges && entry.badges.length
     ? `<div class="log-badges">${entry.badges.map(b => `<span class="chip fact">${esc(b)}</span>`).join('')}</div>`
     : '';
@@ -44,7 +48,7 @@ function buildEntryElement(entry: LogEntry): HTMLElement {
 
   el.innerHTML = `
     <div class="meta">
-      <span class="chip ${chipClassFor(entry.kind)}">${esc(entry.tag)}</span>
+      ${showTag ? `<span class="chip ${chipClassFor(entry.kind)}">${esc(entry.tag)}</span>` : ''}
       ${entry.title ? `<strong class="log-title">${esc(entry.title)}</strong>` : ''}
       <span class="time">${esc(entry.time)}</span>
     </div>
@@ -115,6 +119,15 @@ export function syncNarrativeDom(nav: HTMLElement, jumpBtn: HTMLElement | null):
   for (const el of allEntries) el.classList.remove('is-latest');
   const latestEntry = allEntries[allEntries.length - 1];
   if (latestEntry) latestEntry.classList.add('is-latest');
+
+  // 合并连续相同时刻的重复时间标（保留每组首条与最新一幕的时间，减少刷屏噪声）
+  let prevTime = '';
+  for (const el of Array.from(nav.querySelectorAll('.log-entry, .log-compact')) as HTMLElement[]) {
+    const t = el.dataset.logTime ?? '';
+    const isSame = Boolean(t) && t === prevTime && !el.classList.contains('is-latest');
+    el.classList.toggle('same-time', isSame);
+    if (t) prevTime = t;
+  }
 
   if (waitFlavor) {
     if (activeWait) {

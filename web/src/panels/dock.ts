@@ -168,9 +168,9 @@ export function renderDockHtml(): string {
   const quick = arr(snap.quick).map(rec);
   const hasCultBtn = quick.some(q => str(q.key) === 'cultivate');
   const quickHtml = quick.slice(0, 10).map((q, i) =>
-    `<button class="btn small ${str(q.tone) === 'urge' ? 'good' : ''}" data-act="quick" data-index="${i}" title="${esc(str(q.hint))}" ${state.busy ? 'disabled' : ''}>${esc(str(q.label))}</button>`
+    `<button class="btn quick-btn ${str(q.tone) === 'urge' ? 'good' : ''}" data-act="quick" data-index="${i}" title="${esc(str(q.hint))}" ${state.busy ? 'disabled' : ''}>${esc(str(q.label))}</button>`
   ).join('') + (!hasCultBtn && !blockingCards.length && !str(journey.to)
-    ? '<button class="btn small ghost is-unavail" data-act="unavail-hint" data-reason="此地喧嚣不宜静修，请前往悦来酒肆、客栈或宗门静室修炼。" aria-disabled="true" title="此地喧嚣不宜静修，请前往悦来酒肆、客栈或宗门静室修炼">修炼（需静处）</button>'
+    ? '<button class="btn quick-btn ghost is-unavail" data-act="unavail-hint" data-reason="此地喧嚣不宜静修，请前往悦来酒肆、客栈或宗门静室修炼。" aria-disabled="true" title="此地喧嚣不宜静修，请前往悦来酒肆、客栈或宗门静室修炼">修炼（需静处）</button>'
     : '');
   const exitHtml = exits.map(([dir, dest]) =>
     `<button class="btn small" data-act="exit" data-dir="${dir}" ${state.busy ? 'disabled' : ''}>${dirLabel(dir)}行 · ${esc(dest)}</button>`

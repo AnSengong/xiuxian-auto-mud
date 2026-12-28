@@ -27,6 +27,65 @@ function renderVitalCard(
   </div>`;
 }
 
+const GRADE_CLS: Record<string, string> = { mortal: 'g-mortal', low: 'g-low', mid: 'g-mid' };
+const ACT_MAP: Record<string, string> = { use: 'item-use', equip: 'item-equip', unequip: 'item-unequip', drop: 'item-drop', learn: 'bag-learn' };
+
+/** 行囊格子 + 选中物品详情。数据全部来自服务端 inventoryView（品阶/说明/操作），前端不做规则判断。 */
+function renderBagHtml(view: Array<Record<string, unknown>>, bagCap: number, busy: boolean): string {
+  if (!view.length) return '';
+  const keyOf = (v: Record<string, unknown>): string => str(v.key, str(v.name));
+  let sel = view.find(v => keyOf(v) === state.bagSel);
+  if (!sel) sel = view[0];
+  const selKey = keyOf(sel);
+  const total = bagCap > 0 && bagCap <= 40 ? Math.max(bagCap, view.length) : Math.ceil(view.length / 4) * 4;
+  const cells: string[] = view.map(v => {
+    const name = str(v.name);
+    const grade = GRADE_CLS[str(v.grade)] ?? 'g-mortal';
+    const qty = num(v.n, 1);
+    return `<button class="bag-cell ${grade}${keyOf(v) === selKey ? ' sel' : ''}${v.equipped === true ? ' worn' : ''}" data-act="bag-select" data-key="${esc(keyOf(v))}" title="${esc(name)}" aria-label="${esc(name)} ×${qty}" aria-pressed="${keyOf(v) === selKey}">
+      <span class="bag-glyph">${esc(name.slice(0, 1))}</span>
+      ${qty > 1 ? `<span class="bag-qty">${qty}</span>` : ''}
+      ${v.equipped === true ? '<span class="bag-worn">佩</span>' : ''}
+      ${v.quest ? '<span class="bag-quest">任</span>' : ''}
+    </button>`;
+  });
+  for (let i = view.length; i < total; i++) cells.push('<span class="bag-cell empty" aria-hidden="true"></span>');
+
+  const acts = arr(sel.actions).map(rec).map(a => {
+    const act = rec(a.action);
+    const type = str(act.type);
+    const dact = ACT_MAP[type];
+    if (!dact) return '';
+    const cls = type === 'drop' ? 'btn tiny ghost' : type === 'unequip' ? 'btn tiny' : 'btn tiny good';
+    const off = busy || a.disabled === true ? 'disabled' : '';
+    return `<button class="${cls}" data-act="${dact}" data-name="${esc(str(act.name))}" ${off}>${esc(str(a.label))}</button>`;
+  }).join('');
+  const gradeName = str(sel.gradeName);
+  const custody = str(sel.custodyText);
+  const chron = arr(sel.chronicle).map(rec).map(c => `${num(c.tick)}刻 ${str(c.reason)}`).join('；');
+  const warn = str(sel.useWarning);
+  const descText = str(sel.desc);
+  const warnShow = warn && !descText.includes(warn) ? warn : '';
+  return `<div class="bag-grid" role="group" aria-label="行囊格子">${cells.join('')}</div>
+    <div class="bag-detail">
+      <div class="bag-detail-head">
+        <span class="bag-detail-name">${esc(str(sel.equipmentLabel, str(sel.name)))}</span>
+        <span class="bag-detail-qty">×${num(sel.n, 1)}</span>
+      </div>
+      <div class="chips">
+        ${gradeName && gradeName !== '未知' ? `<span class="chip ${GRADE_CLS[str(sel.grade)] ?? ''}">${esc(gradeName)}</span>` : ''}
+        ${str(sel.category) ? `<span class="chip">${esc(str(sel.category))}</span>` : ''}
+        ${sel.equipped === true ? '<span class="chip good">已佩</span>' : ''}
+        ${sel.instanceId ? '<span class="chip fact">唯一</span>' : ''}
+      </div>
+      <div class="bag-detail-desc">${esc(str(sel.desc))}</div>
+      ${warnShow ? `<div class="small warn">${esc(warnShow)}</div>` : ''}
+      ${custody ? `<div class="small muted">${esc(custody)}</div>` : ''}
+      ${chron ? `<div class="small muted">${esc(chron)}</div>` : ''}
+      ${acts ? `<div class="bag-detail-acts">${acts}</div>` : ''}
+    </div>`;
+}
+
 export function renderLeftHtml(): string {
   const host = state.status;
   const snap = rec(host.snapshot);
@@ -66,7 +125,7 @@ export function renderLeftHtml(): string {
   const mpLabel = mpLabelOf(player);
   const bagCap = num(player.bagCap, 0);
 
-  const itemsHtml = items.length
+  const legacyItemsHtml = items.length
     ? items.map(it => {
         const name = str(it.name);
         const qty = num(it.n, 1);
@@ -89,6 +148,8 @@ export function renderLeftHtml(): string {
         </div>`;
       }).join('')
     : '<div class="muted">行囊空空</div>';
+
+  const itemsHtml = renderBagHtml(arr(player.inventoryView).map(rec), bagCap, state.busy) || legacyItemsHtml;
 
   const pendingHtml = pendingRewards.length
     ? pendingRewards.map(r => `<div class="item-row">

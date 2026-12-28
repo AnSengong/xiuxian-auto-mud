@@ -269,6 +269,23 @@ export function errorLabel(raw: string): string {
   return ERROR_CODE_LABELS[key] ?? raw;
 }
 
+export const INCIDENT_PHASE_LABELS: Record<string, string> = {
+  rumor: '异兆',
+  investigation: '调查',
+  preparation: '筹备',
+  confrontation: '讨伐',
+  settlement: '结算',
+  settled: '已收场'
+};
+
+/** 将大势播报里可能出现的英文阶段枚举替换为中文（如「当前阶段：investigation」→「当前阶段：调查」）。 */
+export function localizeIncidentText(text: string): string {
+  if (!text) return '';
+  return text.replace(/\b(rumor|investigation|preparation|confrontation|settlement|settled)\b/gi, (m) => {
+    return INCIDENT_PHASE_LABELS[m.toLowerCase()] ?? m;
+  });
+}
+
 /** 将服务端事件文案里偶发的 UTC ISO 时间戳转为易读本地时间（如 12月27日 10:48）。 */
 export function humanizeIsoTimestamps(text: string): string {
   if (!text || !text.includes('T') || !text.includes('Z')) return text;

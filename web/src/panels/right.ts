@@ -8,6 +8,13 @@ import { renderWorldChatSection } from './world-chat.ts';
 import { renderPartySection } from './party.ts';
 import { renderAuctionSection } from './auction.ts';
 
+/** 右栏可折叠分组：开合状态存在 state.rightFolds，轮询重绘不会丢。 */
+function foldStart(id: string, title: string, defaultOpen: boolean): string {
+  const open = state.rightFolds[id] ?? defaultOpen;
+  return `<details class="fold-block right-sec" data-fold="right:${id}" ${open ? 'open' : ''}><summary>${title}</summary><div class="right-sec-body">`;
+}
+const foldEnd = '</div></details>';
+
 function renderLifeSection(engine: Record<string, unknown>): string {
   const entries = arr(engine.chronicle).map(rec);
   const chain = rec(engine.activeChain);
@@ -133,7 +140,7 @@ export function renderRightHtml(): string {
   const lifePaneHtml = `
     ${renderLifeSection(rec(host.worldEngine))}
 
-    <div class="section-title">游历路线</div>
+    ${foldStart('route', '游历路线', true)}
     <div class="route-grid">${routeChips}</div>
     <div class="route-bar">
       <span class="small muted">${route.length ? route.map(id => labelMap[id] ?? locNameOf(id, id)).join(' → ') : '请至少选 1 处地界'}</span>
@@ -143,11 +150,14 @@ export function renderRightHtml(): string {
       </span>
     </div>
 
-    <div class="section-title">托管授权边界</div>
+    ${foldEnd}
+    ${foldStart('policy', '托管授权边界', false)}
     <label class="policy-row"><input type="checkbox" data-policy="allowSafeRetreat" ${bool(policy.allowSafeRetreat) ? 'checked' : ''} /> 允许低风险抽身退开</label>
     <label class="policy-row"><input type="checkbox" data-policy="allowSafeObserve" ${bool(policy.allowSafeObserve) ? 'checked' : ''} /> 允许无检定小收益/线索</label>
     <label class="policy-row"><input type="checkbox" data-policy="allowSafeClaim" ${bool(policy.allowSafeClaim) ? 'checked' : ''} /> 允许领取普通待领物</label>
     <div class="small muted">拜师、战斗、结仇、事件链、气血灵力消耗、损寿/延寿机缘与唯一物品永远须本人确认。</div>
+
+    ${foldEnd}
 
     ${renderScarceSection()}
 

@@ -82,7 +82,22 @@ export function renderBondsModalHtml(): string {
             ${hasDossier ? `<div class="small muted" style="margin-top:3px">印象：${esc(str(dossier.appearance))}（${esc(str(dossier.speechStyle))}）</div><div class="small muted" style="margin-top:2px">前尘：${esc(str(dossier.backstory))} 所求：${esc(str(dossier.obsession))}</div>` : ''}
             ${hist.length ? hist.map(h => `<div class="small muted" style="margin-top:3px">第 ${num(h.day)} 日 · ${esc(str(h.kindLabel))}（${num(h.delta) >= 0 ? '+' : ''}${num(h.delta)}）· ${esc(str(h.reason))}</div>`).join('') : '<div class="small muted" style="margin-top:3px">暂无明细台账。</div>'}
           </div>`;
-        }).join('') : '<p class="small muted" style="padding:10px">当前筛选下暂无人物记录。</p>'}
+        }).join('') : (() => {
+          if (all.length === 0) {
+            return `<div class="empty-guide">
+              <strong>初入江湖，尚未结识故人</strong>
+              <p>在场景中点选在场人物搭话、完成委托、切磋或共历奇遇后，交情与信任将记入此图谱；交情 ≥ 4 且信任 ≥ 2 时，可邀其结伴同行。</p>
+            </div>`;
+          }
+          const hint = filter === 'ally'
+            ? '暂无挚友记录，可多与熟识人物交谈、赠礼或共历奇遇以增进交情。'
+            : filter === 'rival'
+              ? '暂无宿敌芥蒂，江湖路远且行且珍重。'
+              : filter === 'here'
+                ? '当前所处地界暂无已识故人在场，可切回「全部」查看众人去向并一键赶路寻访。'
+                : '当前筛选下暂无人物记录。';
+          return `<div class="empty-guide"><p>${hint}</p></div>`;
+        })()}
       </div>
       <div class="foot"><button class="btn" data-act="close-bonds">关闭</button></div>
     </div>

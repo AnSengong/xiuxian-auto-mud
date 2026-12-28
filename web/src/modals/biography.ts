@@ -12,6 +12,7 @@ export function renderBioModalHtml(): string {
     ['all', '全部'], ['decision', '抉择'], ['letter', '书信'],
     ['reunion', '重逢'], ['scarce', '争锋'], ['milestone', '世事与缘法'], ['missed', '错过与放弃']
   ];
+  const totalCount = num(counts.all, entries.length);
   const tracedFact = state.bioFact ? rec(state.bioFact.fact) : null;
   const tracedSealed = state.bioFact ? bool(state.bioFact.sealed) : false;
 
@@ -20,7 +21,7 @@ export function renderBioModalHtml(): string {
       <div class="modal-head"><h2>修仙纪 · 人生传记</h2><button class="modal-x" data-act="close-bio" aria-label="关闭">×</button></div>
       <div class="chips" style="margin-bottom:8px">${tabs.map(([k, label]) =>
         `<button class="btn small ${state.bioFilter.kind === k ? 'primary' : ''}" data-act="bio-kind" data-kind="${k}">${label}（${num(counts[k])}）</button>`).join('')}</div>
-      <div class="bio-filters">
+      ${totalCount > 0 ? `<div class="bio-filters">
         <label class="small">关联人物
           <select data-bio-filter="person">
             <option value="">全部人物</option>
@@ -39,7 +40,7 @@ export function renderBioModalHtml(): string {
             ${periods.map(p => `<option value="${num(p.day)}" ${state.bioFilter.toDay === String(num(p.day)) ? 'selected' : ''}>第 ${num(p.day)} 日</option>`).join('')}
           </select>
         </label>
-      </div>
+      </div>` : ''}
       <div class="bio-list">
         ${entries.length ? entries.map(e => {
           const id = str(e.id);
@@ -60,7 +61,12 @@ export function renderBioModalHtml(): string {
                   : '<div class="small muted" style="margin-top:6px">未找到对应公开或本人原始事实。</div>') : ''}
             </article>` : ''}
           </div>`;
-        }).join('') : '<p class="small muted" style="padding:10px">当前筛选条件下暂无记录。</p>'}
+        }).join('') : totalCount === 0
+          ? `<div class="empty-guide">
+              <strong>卷帙初开，尚无生平落墨</strong>
+              <p>当你拍板奇遇抉择、拆阅故人尺素、参与稀缺争锋或历经破境与重逢时，重要人生节点会自动载入此处，并支持随时追溯原始规则事实。</p>
+            </div>`
+          : '<div class="empty-guide"><p>当前筛选条件下暂无记录，可放宽人物或日期条件再看。</p></div>'}
       </div>
       <div class="foot"><button class="btn" data-act="close-bio">关闭</button></div>
     </div>

@@ -54,14 +54,20 @@ export function renderSettingsModalHtml(): string {
         </div>
       </div>
 
-      <div class="section-title" style="margin-top:12px">模型接口配置</div>
-      <div class="muted small" style="margin-bottom:8px">API Key 只发送到服务端并只写不读（页面永不回显明文）。未填写的项保持不变。</div>
-      <div class="row"><span>接口地址</span><input id="cfg-endpoint" value="${esc(str(s.endpoint))}" placeholder="https://api.deepseek.com/v1/chat/completions" /></div>
-      <div class="row"><span>API Key</span><input id="cfg-key" type="password" autocomplete="off" placeholder="${s.keyMasked ? '已配置 ' + esc(str(s.keyMasked)) + '，留空不改' : '仅写不读，留空不改'}" /></div>
-      <div class="row"><span>默认模型</span><input id="cfg-model" value="${esc(str(s.model))}" placeholder="例如 deepseek-chat / gemini-2.5-flash" /></div>
+      <details class="fold-block dev-fold" data-fold="settings-dev" ${state.settingsDevOpen ? 'open' : ''}>
+        <summary>开发者 · 模型接口配置<span class="muted small" style="float:right;font-weight:400">${s.keyMasked || str(s.endpoint) ? '已配置接口' : '未配置'}</span></summary>
+        <div class="dev-fold-body">
+          <div class="muted small" style="margin-bottom:8px">API Key 只发送到服务端并只写不读（页面永不回显明文）。未填写的项保持不变。</div>
+          <div class="row"><span>接口地址</span><input id="cfg-endpoint" value="${esc(str(s.endpoint))}" placeholder="https://api.deepseek.com/v1/chat/completions" /></div>
+          <div class="row"><span>API Key</span><input id="cfg-key" type="password" autocomplete="off" placeholder="${s.keyMasked ? '已配置 ' + esc(str(s.keyMasked)) + '，留空不改' : '仅写不读，留空不改'}" /></div>
+          <div class="row"><span>默认模型</span><input id="cfg-model" value="${esc(str(s.model))}" placeholder="例如 deepseek-chat / gemini-2.5-flash" /></div>
+          <div style="display:flex;justify-content:flex-end;margin-top:8px">
+            <button class="btn small primary" data-act="save-ai">保存模型设置</button>
+          </div>
+        </div>
+      </details>
       <div class="foot">
-        <button class="btn" data-act="close-settings">关闭</button>
-        <button class="btn primary" data-act="save-ai">保存模型设置</button>
+        <button class="btn primary" data-act="close-settings">完成</button>
       </div>`;
   } else if (tab === 'monitor') {
     bodyHtml = `

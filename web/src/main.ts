@@ -4,7 +4,7 @@ import {
   state, rec, arr, str, num, bool, esc,
   pushLog, resetLogs, isAnyModalOpen, hasBlockingDecision,
   type AccountTab, type AuctionSubTab, type BondsFilter, type CampaignSide,
-  type FontScale, type LogFilter, type Rec, type RightTab, type SettingsTab, type ThemeMode
+  type FontScale, type LogFilter, type MobileTab, type Rec, type RightTab, type SettingsTab, type ThemeMode
 } from './state.ts';
 import {
   DEFAULT_ROUTE_LOCS, errorLabel, extractRuleBadges, humanizeIsoTimestamps, locNameOf, pauseReasonLabel
@@ -117,7 +117,7 @@ const QUIET_RE = /没有发现可带走的东西|四下无事，继续前行|一
 function mountShell(): void {
   app.innerHTML = `
     <div id="slot-topbar"></div>
-    <div class="workspace">
+    <div class="workspace" data-mobile-tab="${state.mobileTab}">
       <div id="slot-left" class="slot-col"></div>
       <main class="main-col">
         <div id="slot-scene"></div>
@@ -138,6 +138,7 @@ function mountShell(): void {
       </main>
       <div id="slot-right" class="slot-col"></div>
     </div>
+    <nav id="slot-mobile-nav" class="mobile-nav" aria-label="移动端视图切换" role="tablist"></nav>
     <div id="slot-modal"></div>
     <div id="slot-ceremony"></div>
     <div id="slot-toast"></div>
@@ -199,6 +200,37 @@ function centerSvgMapOnHere(): void {
   });
 }
 
+function renderMobileNavHtml(): string {
+  const host = state.status;
+  const snap = rec(host.snapshot);
+  const player = rec(snap.player);
+  const blocking = hasBlockingDecision();
+  const pendingCount = arr(host.pendingRewards).length;
+  const cultNeed = num(player.cultNeed);
+  const cultFull = cultNeed > 0 && num(player.cult) >= cultNeed;
+  const sealedCount = arr(rec(host.worldEngine).entries).map(rec).filter(e => e.kind === 'letter' && !num(e.opened)).length;
+  const partyInvites = arr(rec(snap.partyUi).invitations).length;
+  const worldAlerts = sealedCount + partyInvites;
+
+  const tabs: Array<{ id: MobileTab; label: string; badge: string }> = [
+    { id: 'play', label: '游历', badge: blocking ? '待决' : '' },
+    { id: 'role', label: '角色行囊', badge: pendingCount > 0 ? String(pendingCount) : cultFull ? '破境' : '' },
+    { id: 'world', label: '江湖世事', badge: worldAlerts > 0 ? String(worldAlerts) : '' }
+  ];
+  return tabs.map(t => {
+    const active = state.mobileTab === t.id;
+    return `<button type="button" class="mobile-tab ${active ? 'active' : ''}" role="tab" aria-selected="${active}" data-act="mobile-tab" data-tab="${t.id}">
+      <span>${t.label}</span>${t.badge ? `<span class="tab-badge">${esc(t.badge)}</span>` : ''}
+    </button>`;
+  }).join('');
+}
+
+function syncMobileNav(): void {
+  const ws = document.querySelector('.workspace') as HTMLElement | null;
+  if (ws && ws.dataset.mobileTab !== state.mobileTab) ws.dataset.mobileTab = state.mobileTab;
+  patchSlot('slot-mobile-nav', renderMobileNavHtml());
+}
+
 function renderModals(): void {
   const html = renderAccountModalHtml()
     + renderSettingsModalHtml()
@@ -246,6 +278,7 @@ function renderAll(forceDock = false): void {
     }
   }
 
+  syncMobileNav();
   renderModals();
   renderCeremony();
   renderToast();
@@ -1655,6 +1688,26 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
       if (!r.ok) showToast('未能搭上话：' + (r.error ?? ''), true);
     });
   },
+  'mobile-tab': (el) => {
+    const t = el.dataset.tab as MobileTab | undefined;
+    if (!t || !['play', 'role', 'world'].includes(t)) return;
+    state.mobileTab = t;
+    syncMobileNav();
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  },
+  'bag-select': (el) => {
+    state.bagSel = el.dataset.key ?? '';
+    patchSlot('slot-left', renderLeftHtml(), true);
+  },
+  'bag-learn': (el) => {
+    const name = el.dataset.name ?? '';
+    if (!name) return;
+    void withBusy(async () => {
+      const r = await api.action({ type: 'learn', name });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('未能参悟：' + errorLabel(r.error ?? ''), true);
+    });
+  },
   'item-use': (el) => {
     const name = el.dataset.name ?? '';
     if (!name) return;
@@ -2145,6 +2198,10 @@ document.addEventListener('toggle', (ev) => {
   if (!el) return;
   if (el.dataset.fold === 'left-details') {
     state.leftDetailsOpen = el.open;
+  } else if (el.dataset.fold?.startsWith('right:')) {
+    state.rightFolds[el.dataset.fold.slice(6)] = el.open;
+  } else if (el.dataset.fold === 'settings-dev') {
+    state.settingsDevOpen = el.open;
   } else if (el.dataset.fold === 'dock-secondary') {
     state.dockSecondaryOpen = el.open;
   } else if (el.classList.contains('party-trials-fold') && el.open) {

@@ -663,6 +663,20 @@
 - 验证：`npm run check`、`npm run build` 全绿通过；已同步推送 `origin/master` 并部署至 `192.168.2.44:3100` 完成实机抽检。
 - 遗留/备注：无。
 
+### 2026-12-28 · feat(web): 行囊格子化、右栏折叠、日志去噪、底栏强化与移动端导航优化（本次提交）
+
+- 内容：
+  1. **行囊格子化与详情卡**（`web/src/panels/left.ts`、`web/src/state.ts`、`web/src/main.ts`、`web/src/style.css`）：接入服务端只读 `inventoryView`，将行囊文字列表升级为 4 列方格 + 底部选中物品详情卡，按服务端品阶（凡/下/中品）区分边框色，展示堆叠数量、「佩 / 任」角标、完整说明与服务端操作按钮（服用/装备/卸下/丢弃/参悟），旧快照自动回退文字列表。
+  2. **右栏可折叠分组与移动端顶栏/底部页签导航**（`web/src/panels/right.ts`、`web/src/main.ts`、`web/src/state.ts`、`web/src/style.css`）：右栏「游历路线」（默认展开）与「托管授权边界」（默认收起）改为可折叠分组并持久化开合状态；移动端（`<=940px`）顶栏控制行支持横滑不截断，并新增固定底部三页签导航「游历 / 角色行囊 / 江湖世事」（带待决、待领/破境、未拆信/邀约提醒徽标）。
+  3. **日志去噪与底栏主操作放大**（`web/src/panels/narrative.ts`、`web/src/panels/dock.ts`、`web/src/style.css`）：隐藏默认高频标签「往日行历 / 行历」并合并连续相同时刻的重复时间标，修复窄屏「游历纪实」折行；底栏主行动按钮改为 `.quick-btn` 大尺寸卡片样式、放大四向罗盘并适配墨玉夜读，修复 `<=640px` 移动端罗盘遮挡「开口」按钮的重叠问题。
+  4. **空态引导、英文阶段汉化与设置开发者区折叠**（`web/src/modals/bonds.ts`、`web/src/modals/biography.ts`、`web/src/modals/return-summary.ts`、`web/src/modals/settings.ts`、`web/src/i18n.ts`）：故人图谱与人生传记无记录时提供清晰触发引导（传记空档隐藏无用下拉框）；`localizeIncidentText` 汉化久别摘要中的英文阶段枚举（如 `investigation` → `调查`）并柔化全 0 指标；设置弹窗将「模型接口配置」默认折叠进「开发者 · 模型接口配置」，避免默认页直接暴露接口域名与 Key 尾号。
+- 涉及文件：`web/src/i18n.ts`、`web/src/main.ts`、`web/src/state.ts`、`web/src/style.css`、`web/src/panels/left.ts`、`web/src/panels/right.ts`、`web/src/panels/narrative.ts`、`web/src/panels/dock.ts`、`web/src/modals/bonds.ts`、`web/src/modals/biography.ts`、`web/src/modals/return-summary.ts`、`web/src/modals/settings.ts`、`docs/PROGRESS.md`。
+- 验证：
+  - `server` + `web` `tsc --noEmit` 与 Vite `npm run build` 全部通过；
+  - 无头 Edge（1600×1000 昼/夜读 + 390×844 移动端）实拍核验行囊、右栏折叠、日志流、底栏与罗盘、移动端底部三页签、设置折叠、久别摘要汉化及故人/传记空态引导均正常；
+  - `npm run verify:world`（50/50）、`verify:summary`（10/10）、`verify:bonds`、`verify:chronicle`（17/17）、`verify:incidents`（10/10）全绿通过；`npm run verify` 116/116 业务断言全部通过（仅外部索引进程修改只读源仓 `.code-graph/*.db-wal` 触发 1 条源目录核对提示，本轮改动仅在 `web/src/` 内）。
+- 遗留/备注：无。
+
 ## 进行中（未提交，不在主干）
 
 - 无。
