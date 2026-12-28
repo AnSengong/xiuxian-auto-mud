@@ -374,6 +374,8 @@ async function main() {
   let btModalVerified = false;
   let btShotTaken = false;
   let introGuideVerified = false;
+  let partyTeamVerified = false;
+  let partyShotTaken = false;
   let freshBindVerified = false;
   let freshRenameVerified = false;
   let consecutiveDupLogCount = 0;
@@ -794,6 +796,7 @@ async function main() {
         mapA11yVerified,
         btModalVerified,
         introGuideVerified,
+        partyTeamVerified,
         freshBindVerified,
         freshRenameVerified,
         consecutiveDupLogCount,
@@ -1050,6 +1053,16 @@ async function main() {
             bump('scene_dyn_sect_visit');
             await waitNotBusy(12000);
           }
+          // 稀缺机缘争锋 & 秘境交互（若当前地界出现）
+          if (await clickSel('[data-act="scarce-bid"]:not(:disabled)', 600)) {
+            bump('scene_scarce_bid');
+            await waitNotBusy(12000);
+          }
+          if (await clickSel('[data-act="secret-realm-act"]:not(:disabled)', 600)) {
+            bump('scene_secret_realm_act');
+            await waitNotBusy(15000);
+            await resolveBlockingCards();
+          }
           // 若此刻身处动态边地，校验水墨卷轴与奇物交互
           await inspectAndInteractDynamicPlace(totalCycles);
 
@@ -1063,6 +1076,16 @@ async function main() {
           if (npcPicked) {
             bump('scene_select_npc');
             await sleep(900);
+            // 优先测试从 NPC 快捷卡直接邀入同行小队（或一键建队并邀同行）
+            if (await clickSel('[data-act="npc-party-invite"]:not(:disabled)', 600)) {
+              bump('npc_card_party_invite');
+              partyTeamVerified = true;
+              await waitNotBusy(10000);
+            } else if (await clickSel('[data-act="npc-party-create-invite"]:not(:disabled)', 600)) {
+              bump('npc_card_party_create_invite');
+              partyTeamVerified = true;
+              await waitNotBusy(12000);
+            }
             // 阶段六·二期：优先测试 NPC 边地探秘委托（grow / reuse 动态长图 + 原生 field_inquiry 委托）
             if (canTriggerPersonalAi && await clickSel('[data-act="npc-frontier-quest"]:not(:disabled)', 700)) {
               bump('npc_frontier_quest');
@@ -1138,10 +1161,12 @@ async function main() {
               await waitNotBusy(28000);
             }
           }
-          // 快捷行事（打坐吐纳/观察/歇息等）
+          // 快捷行事（优先参悟口诀/功法，其次轮换打坐吐纳/观察/歇息等）
           const quickClicked = await cdp.eval<boolean>(`
             const btns = Array.from(document.querySelectorAll('#slot-dock [data-act="quick"]:not(:disabled)'));
             if (!btns.length) return false;
+            const learnBtn = btns.find(b => (b.textContent || '').includes('参悟'));
+            if (learnBtn) { learnBtn.click(); return true; }
             btns[${totalCycles} % btns.length].click();
             return true;
           `);
@@ -1233,11 +1258,23 @@ async function main() {
             await sleep(300);
           }
         } else if (slot === 6) {
-          // F. 右栏「大势」页签 + 「同行」页签（建队 / 邀NPC / 查看秘境折叠 / 解散）
+          // F. 右栏「大势」页签（世界事件/跨势力战役/稀缺争锋）+ 「同行」页签（持续保持组队/邀队友/备战试炼/领奖/偶尔重组）
           if (await clickSel('[data-act="right-tab"][data-tab="world"]', 400)) {
             bump('right_tab_world');
-            if (await clickSel('[data-act="campaign-contrib"]:not(:disabled)', 500)) {
+            if (await clickSel('[data-act="world-incident-act"]:not(:disabled)', 550)) {
+              bump('world_incident_act');
+              await waitNotBusy(12000);
+            }
+            if (await clickSel('[data-act="campaign-contribute"]:not(:disabled)', 550)) {
               bump('world_campaign_contrib');
+              await waitNotBusy(12000);
+            }
+            if (await clickSel('[data-act="campaign-claim"]:not(:disabled)', 500)) {
+              bump('world_campaign_claim');
+              await waitNotBusy(10000);
+            }
+            if (await clickSel('[data-act="scarce-bid"]:not(:disabled)', 550)) {
+              bump('world_scarce_bid');
               await waitNotBusy(10000);
             }
           }
@@ -1245,7 +1282,12 @@ async function main() {
             bump('right_tab_party');
             // 展开同行秘境折叠
             await cdp.eval(`const d = document.querySelector('.party-trials-fold'); if (d) d.open = true;`);
-            // 若未组队则建队测试
+            // 1) 若收到组队邀请则接受
+            if (await clickSel('.party-panel [data-act="party-act"][data-path^="inv:"]:not(:disabled)', 550)) {
+              bump('party_accept_inv');
+              await waitNotBusy(10000);
+            }
+            // 2) 若未组队则建队并长期保持队伍状态
             const hasCreate = await cdp.eval<boolean>(`
               const b = Array.from(document.querySelectorAll('.party-panel [data-act="party-act"]:not(:disabled)')).find(x => (x.textContent || '').includes('创建'));
               if (!b) return false;
@@ -1256,12 +1298,38 @@ async function main() {
               bump('party_create');
               await sleep(800);
               await checkLayoutAndText(totalCycles);
-              // 尝试邀熟悉 NPC
-              if (await clickSel('.party-cand-row [data-act="party-act"]:not(:disabled)', 600)) {
-                bump('party_invite_npc');
-                await sleep(500);
+            }
+            // 3) 积极邀请在场可邀 NPC / 同道入队
+            if (await clickSel('.party-cand-row [data-act="party-act"]:not(:disabled)', 600)) {
+              bump('party_invite_npc');
+              await sleep(600);
+            }
+            // 4) 领取试炼奖励
+            if (await clickSel('.party-panel [data-act="party-act"][data-path^="reward:"]:not(:disabled)', 600)) {
+              bump('party_claim_reward');
+              await waitNotBusy(10000);
+            }
+            // 5) 备战/进入同行秘境试炼
+            if (await clickSel('.party-panel [data-act="party-act"][data-path^="prep:"]:not(:disabled)', 650)) {
+              bump('party_prep_act');
+              await waitNotBusy(12000);
+              await resolveBlockingCards();
+            }
+            // 检查是否已形成 2+ 人小队或进入试炼战并抓拍截图
+            const partyInfo = await cdp.eval<{ memberCount: number; hasBattle: boolean }>(`
+              const chip = document.querySelector('.party-panel .chip.good')?.textContent || '';
+              const m = chip.match(/(\\d+)\\s*\\/\\s*4/);
+              return { memberCount: m ? Number(m[1]) : 0, hasBattle: !!document.querySelector('.party-battle-box') };
+            `);
+            if (partyInfo.memberCount >= 2 || partyInfo.hasBattle) {
+              partyTeamVerified = true;
+              if (!partyShotTaken) {
+                await cdp.screenshot(path.join(shotsDir, `shot-party-team-c${totalCycles}.png`));
+                partyShotTaken = true;
               }
-              // 解散队伍（避免长时间锁定单人托管路线）
+            }
+            // 6) 仅每隔约 240 轮且未在试炼战中时解散一次以验证重组闭环（其余时间全程保持组队同行）
+            if (!partyInfo.hasBattle && totalCycles >= 240 && totalCycles % 240 === 6) {
               const disbanded = await cdp.eval<boolean>(`
                 window.confirm = () => true;
                 const b = Array.from(document.querySelectorAll('.party-panel [data-act="party-act"]:not(:disabled)')).find(x => (x.textContent || '').includes('解散'));
@@ -1276,11 +1344,27 @@ async function main() {
             }
           }
         } else if (slot === 7) {
-          // G. 右栏「坊市」页签（一口价 / 竞价 / 拍卖会）+ 定时赶往云集大街实测挂单撤单
+          // G. 右栏「坊市」页签（一口价 / 竞价 / 拍卖会）+ 实测挂单/撤单/开拍/入场举牌
           if (await clickSel('[data-act="right-tab"][data-tab="auction"]', 450)) {
             bump('right_tab_auction');
-            if (await clickSel('[data-act="auction-subtab"][data-tab="bid"]', 300)) bump('auction_tab_bid');
-            if (await clickSel('[data-act="auction-subtab"][data-tab="fair"]', 300)) bump('auction_tab_fair');
+            if (await clickSel('[data-act="auction-subtab"][data-tab="bid"]', 300)) {
+              bump('auction_tab_bid');
+              if (await clickSel('[data-act="auc-bid-place"]:not(:disabled)', 550)) {
+                bump('auction_bid_place');
+                await waitNotBusy(10000);
+              }
+            }
+            if (await clickSel('[data-act="auction-subtab"][data-tab="fair"]', 300)) {
+              bump('auction_tab_fair');
+              if (await clickSel('[data-act="auc-fair-enter"]:not(:disabled)', 550)) {
+                bump('auction_fair_enter');
+                await waitNotBusy(10000);
+              }
+              if (await clickSel('[data-act="auc-fair-bid"]:not(:disabled)', 550)) {
+                bump('auction_fair_bid');
+                await waitNotBusy(10000);
+              }
+            }
             if (await clickSel('[data-act="auction-subtab"][data-tab="fixed"]', 300)) bump('auction_tab_fixed');
 
             // 如果当前就在坊市可交易，每 20 分钟做一次“上架 1 件 -> 立即撤单”闭环
@@ -1353,12 +1437,21 @@ async function main() {
             if (a11yInfo.a11yOk) mapA11yVerified = true;
             if (a11yInfo.dynNodeCnt > 0) bump('map_dynamic_nodes_seen');
 
-            // 优先通过地图节点赶往动态新辟地界（dyn_*），否则去云集大街或相邻节点
+            // 轮换赶往云集大街（坊市挂单）/ 动态边地 / 青云演武场（宗门与同行试炼）/ 药铺 / 相邻节点
+            const preferMarket = totalCycles % 36 === 9;
+            const preferSect = totalCycles % 36 === 21;
             const jumped = await cdp.eval<string>(`
               const dynBtn = document.querySelector('button[data-act="travel-to"][data-loc^="dyn_"]:not(:disabled)')
                 || document.querySelector('.svg-map-node.dynamic[data-act="travel-to"]');
-              const target = dynBtn
-                || document.querySelector('button[data-act="travel-to"][data-loc="yj_jie"]:not(:disabled)')
+              const marketBtn = document.querySelector('button[data-act="travel-to"][data-loc="yj_jie"]:not(:disabled)')
+                || document.querySelector('button[data-act="travel-to"][data-loc="yj_kou"]:not(:disabled)');
+              const sectBtn = document.querySelector('button[data-act="travel-to"][data-loc="qingyun_yantai"]:not(:disabled)')
+                || document.querySelector('button[data-act="travel-to"][data-loc="qingyun_men"]:not(:disabled)')
+                || document.querySelector('button[data-act="travel-to"][data-loc="jiushi"]:not(:disabled)');
+              const target = (${preferMarket} && marketBtn)
+                || (${preferSect} && sectBtn)
+                || dynBtn
+                || marketBtn
                 || document.querySelector('button[data-act="travel-to"]:not(:disabled)')
                 || document.querySelector('[data-act="travel-to"]');
               if (!target) return '';
