@@ -123,8 +123,8 @@ export const AI_DIALOGUE_TIMEOUT_MS: number =
  * 只是选不同的 `model` 值。它未来才承担 Local / External 的分流语义（D-046 决策五）。
  * 默认都取 `AI_MODEL`，因此**这里不引入任何新的厂商名**。
  */
-export const AI_PROFILE_LIGHT: string = process.env.AI_PROFILE_LIGHT ?? AI_MODEL;
-export const AI_PROFILE_HEAVY: string = process.env.AI_PROFILE_HEAVY ?? AI_MODEL;
+const AI_PROFILE_LIGHT: string = process.env.AI_PROFILE_LIGHT ?? AI_MODEL;
+const AI_PROFILE_HEAVY: string = process.env.AI_PROFILE_HEAVY ?? AI_MODEL;
 
 /**
  * ★ **T-099：这两个档位是不是"部署方显式定的"**。
@@ -264,9 +264,6 @@ export const AI_DEFAULTS: Readonly<{
   modelsHeavy: AI_MODELS_HEAVY,
   modelsThinking: AI_MODELS_THINKING
 });
-
-/** 轮询间隔（毫秒），PRD 要求 2~5 秒 */
-export const POLL_MS = 3000;
 
 /**
  * 世界时钟周期（毫秒）—— M4 / T-024。

@@ -20,7 +20,7 @@
 | 奇遇与世界事件 | `encounters.ts`、`encounters-lead.ts`、`encounters-late.ts`、`event-archetypes.ts`、`world-incidents.ts`、`incidents.ts`、`event-*` |
 | NPC 与人生 | `npc-life*.ts`、`npc-past.ts`、`npc-ties.ts`、`npc-react.ts`、`persona.ts`、`birth-bios-*.ts`、`ch2-npcs.ts`、`ch3-*` |
 | 门派与社交 | `sects.ts`、`sect-*.ts`、`factions.ts`、`faction-relations.ts`、`social.ts`、`acquaintance.ts` |
-| 章节剧情 | `chapter1.ts`、`chapter2-story-pack.ts`、`later-chapter-contracts.ts`、`story-*.ts` |
+| 章节剧情 | `chapter1.ts`、`chapter2-story-pack.ts`、`story-*.ts` |
 | 文案与风味 | `release-notes.ts`、`topic-lines.ts`、`zone-flavor.ts`、`zone-names.ts`、`ambient-chat.ts` |
 | 稀缺/活动 | `event-archetypes.ts`、`npc-commission-recipes.ts`、`sect-competition/*`（子目录） |
 

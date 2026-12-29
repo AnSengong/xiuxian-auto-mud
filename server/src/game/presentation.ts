@@ -75,7 +75,7 @@ export const PRESENTATION_CAP = 60;
 /** 一次轮询最多回多少条（与 `eventPageLimit` 同量级；展示不该比事件流更大） */
 export const PRESENTATION_PAGE_LIMIT = 60;
 
-/** 一条展示事件（前端契约；`web/src/api/types.ts` 有对应定义） */
+/** 一条展示事件（前端展示流契约） */
 export interface PresentationItem {
   talkReply?: true;
   talkTurnId?: string;
