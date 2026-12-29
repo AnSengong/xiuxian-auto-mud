@@ -459,13 +459,24 @@ async function fetchAiStatus(): Promise<void> {
   if (a.ok && a.data) state.ai = rec(a.data);
 }
 
-async function fetchNpcActions(npcId: string): Promise<void> {
+async function fetchNpcActions(npcId: string, opts?: { notifyUnavailable?: boolean }): Promise<void> {
   if (!npcId) { state.npcActionView = null; return; }
   const r = await api.npcActions(npcId);
-  if (r.ok && r.data && rec(r.data).view) {
-    state.npcActionView = rec(rec(r.data).view);
-  } else if (state.talkTargetId === npcId) {
-    state.npcActionView = null;
+  const d = rec(r.data);
+  if (r.ok && d.ok !== false && d.view) {
+    if (state.talkTargetId === npcId) state.npcActionView = rec(d.view);
+    return;
+  }
+  if (state.talkTargetId !== npcId) return;
+  state.npcActionView = null;
+  const err = str(d.error) || r.error || '';
+  if (bool(d.unavailable) || err === 'npc_not_here' || err === 'npc_asleep') {
+    state.talkTargetId = '';
+    state.npcActionSubTab = '';
+    if (opts?.notifyUnavailable) {
+      const msg = str(d.message) || (err === 'npc_asleep' ? '对方已经歇下，请天亮再来或先叩门。' : '对方刚刚离去，已不在此地。');
+      showToast(msg);
+    }
   }
 }
 
@@ -1577,7 +1588,10 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     patchSlot('slot-scene', renderSceneCardHtml());
     patchSlot('slot-dock', renderDockHtml());
     if (state.talkTargetId) {
-      void fetchNpcActions(state.talkTargetId).then(() => patchSlot('slot-scene', renderSceneCardHtml()));
+      void fetchNpcActions(state.talkTargetId, { notifyUnavailable: true }).then(() => {
+        patchSlot('slot-scene', renderSceneCardHtml());
+        patchSlot('slot-dock', renderDockHtml());
+      });
       const input = document.getElementById('talk-input') as HTMLInputElement | null;
       input?.focus();
     }

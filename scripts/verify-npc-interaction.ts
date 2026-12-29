@@ -136,6 +136,14 @@ try {
     '赠礼列表准确标出投其所好（灵芝草）并排除关键令牌（秘境令）'
   );
 
+  // 1b) NPC 离场瞬间点击快捷交互卡：纯读接口返回 HTTP 200 + ok:false + unavailable:true（避免前端刷 400 红错）
+  const awayRes = await app.inject({ method: 'GET', url: '/api/host/npc/wangzhanggui/actions', headers: { 'x-token': token } });
+  const awayJson = awayRes.json() as { ok: boolean; error?: string; unavailable?: boolean; message?: string };
+  check(
+    awayRes.statusCode === 200 && awayJson.ok === false && awayJson.error === 'npc_not_here' && awayJson.unavailable === true && !!awayJson.message,
+    'NPC 不在当前地点时 GET /actions 温和返回 200 unavailable（非 400）'
+  );
+
   // 2) 赠礼（投其所好 + 普通 + 不可赠拦截 + 每日上限 2 次）
   const badGift = await app.inject({
     method: 'POST', url: '/api/host/npc/chenyaoshi/gift',

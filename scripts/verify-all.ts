@@ -554,6 +554,25 @@ try {
     assert(r1.paused === true && r1.pauseReason === 'free_encounter', '托管互斥：首个慢提案完成后正常挂起');
     assert(mockRequests.length - requestsBefore === 1, '托管互斥：慢 AI 只发一次模型请求', `delta=${mockRequests.length - requestsBefore}`);
     await post('/api/host/free-encounter/discard', hToken, {});
+
+    /* 多账号并发槽位校验：默认支持 4 并发后台任务，且始终为前台对话留出专属槽位 */
+    const mkDeferred = () => {
+      let release!: () => void;
+      const promise = new Promise<void>(r => { release = r; });
+      return { promise, release };
+    };
+    const bgDefs = [0, 1, 2, 3].map(mkDeferred);
+    const bgSlots = bgDefs.map(d => gateway.withRemoteProviderSlot(true, () => d.promise));
+    const bgOverflow = gateway.withRemoteProviderSlot(true, async () => undefined);
+    const fgDefs = [0, 1].map(mkDeferred);
+    const fgReserved = fgDefs.map(d => gateway.withRemoteProviderSlot(false, () => d.promise));
+    const fgOverflow = gateway.withRemoteProviderSlot(false, async () => undefined);
+    assert(bgSlots.every(Boolean) && bgOverflow === null, 'AI 网关并发：支持 4 个后台并发并在第 5 个拒收', `bg=${bgSlots.filter(Boolean).length}`);
+    assert(fgReserved.every(Boolean) && fgOverflow === null, 'AI 网关并发：后台满载时仍为前台保留 2 个专属槽位', `fg=${fgReserved.filter(Boolean).length}`);
+    for (const d of [...bgDefs, ...fgDefs]) d.release();
+    await Promise.all([...bgSlots, ...fgReserved]);
+    await new Promise(r => setImmediate(r));
+    assert(gateway.remoteGatewayInFlight() === 0, 'AI 网关并发：槽位释放归零', `inflight=${gateway.remoteGatewayInFlight()}`);
   }
 
   const child = execFileSync(process.execPath, [...process.execArgv, path.join(ROOT,'scripts','verify-world-engine.ts')],

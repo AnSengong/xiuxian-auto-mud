@@ -105,6 +105,17 @@ export const AI_TIMEOUT_MS: number = Math.max(500, Number(process.env.AI_TIMEOUT
 export const AI_MAX_RETRIES: number = Math.min(3, Math.max(0, Number(process.env.AI_MAX_RETRIES) || 1));
 
 /**
+ * 远程大模型并发槽位上限（多账号并发友好，同时为前台自由对话/裁决保留专属余量）：
+ * - `AI_MAX_REMOTE_IN_FLIGHT`：总在飞上限，默认 6（夹在 2..16）；
+ * - `AI_MAX_BACKGROUND_IN_FLIGHT`：后台任务（托管日常/奇遇/认知/润色等）在飞上限，默认 4（严格小于总上限，确保前台对话不被挤占）。
+ */
+export const AI_MAX_REMOTE_IN_FLIGHT: number = Math.min(16, Math.max(2, Number(process.env.AI_MAX_REMOTE_IN_FLIGHT) || 6));
+export const AI_MAX_BACKGROUND_IN_FLIGHT: number = Math.min(
+  Math.max(1, AI_MAX_REMOTE_IN_FLIGHT - 1),
+  Math.max(1, Number(process.env.AI_MAX_BACKGROUND_IN_FLIGHT) || 4)
+);
+
+/**
  * ★ **M5-F / T-081：自由对话这一条路自己的超时**（毫秒）。
  *
  * 用户口径："此路径单独设超时（明显短于 T-070 用的 20s），超时直接走现有台词兜底"。

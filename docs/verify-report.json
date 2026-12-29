@@ -1,18 +1,18 @@
 {
-  "at": "2026-12-24T07:54:10.824Z",
-  "passed": 118,
+  "at": "2026-12-29T23:57:09.513Z",
+  "passed": 125,
   "failed": 0,
-  "total": 118,
+  "total": 125,
   "results": [
     {
       "name": "托管闭环：自动推进 20 回合",
       "ok": true,
-      "detail": "steps=20 actions=explore,explore,move,talk,explore,move,explore,move,move,move,explore,explore,move,explore,move,explore,explore"
+      "detail": "steps=20 actions=explore,move,move,move,explore,move,explore,explore,move,explore,explore,move,move,explore,move"
     },
     {
       "name": "托管闭环：赶路与探索交替",
       "ok": true,
-      "detail": "actions=explore,move,talk"
+      "detail": "actions=explore,move"
     },
     {
       "name": "托管闭环：未触发异常熔断",
@@ -22,7 +22,7 @@
     {
       "name": "托管断点：当前地点无可用固定奇遇定义，跳过强制奇遇",
       "ok": true,
-      "detail": "loc=zhenzhong"
+      "detail": "loc=yaopu"
     },
     {
       "name": "重复提交：奇遇二次提交被拒",
@@ -37,7 +37,7 @@
     {
       "name": "重复提交：幂等发奖只发一次",
       "ok": true,
-      "detail": "stones=12"
+      "detail": "stones=19"
     },
     {
       "name": "满包：物品进入待领收据",
@@ -61,12 +61,12 @@
     {
       "name": "幻觉 1：拒收调用已记 ai_usage",
       "ok": true,
-      "detail": "rows 3->4"
+      "detail": "rows 5->6"
     },
     {
       "name": "可观测性：ai_usage 记录槽位/trace/快照哈希",
       "ok": true,
-      "detail": "{\"slot\":\"judge\",\"snapshot_hash\":\"3f7003dcd28cc33e\",\"trace_id\":\"c58c-1n\"}"
+      "detail": "{\"slot\":\"judge\",\"snapshot_hash\":\"fa6c9aabfc3cf17a\",\"trace_id\":\"3a84-1t\"}"
     },
     {
       "name": "幻觉 2：guardPolishedText 拦截中文数字与强动词",
@@ -102,7 +102,7 @@
     {
       "name": "满包：腾出格后可领取",
       "ok": true,
-      "detail": "{\"ok\":true,\"claimed\":{\"id\":2,\"playerId\":\"d6c1115e-73d1-4825-b0aa-91ecec06cf6e\",\"kind\":\"item\",\"itemName\":\"鹰羽\",\"quantity\":1,\"reason\":\"满包拒收测试\",\"idempotencyKey\":\"verify-full-1798098833276\",\"status\":\"claimed\",\"createdAtTick\":0}}"
+      "detail": "{\"ok\":true,\"claimed\":{\"id\":2,\"playerId\":\"4c477396-d0d2-4af5-9545-a3136e877771\",\"kind\":\"item\",\"itemName\":\"鹰羽\",\"quantity\":1,\"reason\":\"满包拒收测试\",\"idempotencyKey\":\"verify-full-1798588610635\",\"status\":\"claimed\",\"createdAtTick\":0}}"
     },
     {
       "name": "满包：领取只入账一次",
@@ -129,6 +129,16 @@
     {
       "name": "信息迷雾：高神识可看清低阶目标 HP",
       "ok": true
+    },
+    {
+      "name": "信息迷雾（生产链路）：V1 提案快照按低神识裁剪在场 NPC 修为且不泄漏 HP/底牌",
+      "ok": true,
+      "detail": "[{\"id\":\"wangzhanggui\",\"name\":\"酒肆掌柜\",\"perceived_realm\":\"看不透修为\",\"aura_fogged\":true},{\"id\":\"xuanqingzi\",\"name\":\"抱着酒壶的老道士\",\"perceived_realm\":\"看不透修为\",\"aura_fogged\":true},{\"id\":\"limubai\",\"name\":\"青衣客\",\"perceived_realm\":\"看不透修为\",\"aura_fogged\":true}]"
+    },
+    {
+      "name": "信息迷雾（生产链路）：结果演绎战斗敌方摘要按神识裁剪且不漏真实气血",
+      "ok": true,
+      "detail": "{\"bLow\":{\"name\":\"气息晦暗难明\",\"perceived_realm\":\"气息深不可测\",\"fogged\":true},\"bHigh\":{\"name\":\"独眼山狼\",\"perceived_realm\":\"炼气一层\",\"fogged\":false}}"
     },
     {
       "name": "NPC 生命周期：已故 NPC 不出现在现场列表",
@@ -163,7 +173,7 @@
     {
       "name": "故障降级：超时回退且流程不卡死",
       "ok": true,
-      "detail": "elapsedMs=3215"
+      "detail": "elapsedMs=3229"
     },
     {
       "name": "长循环：连续 30 回合移动后 DB 与快照一致",
@@ -304,6 +314,21 @@
       "detail": "delta=1"
     },
     {
+      "name": "AI 网关并发：支持 4 个后台并发并在第 5 个拒收",
+      "ok": true,
+      "detail": "bg=4"
+    },
+    {
+      "name": "AI 网关并发：后台满载时仍为前台保留 2 个专属槽位",
+      "ok": true,
+      "detail": "fg=2"
+    },
+    {
+      "name": "AI 网关并发：槽位释放归零",
+      "ok": true,
+      "detail": "inflight=0"
+    },
+    {
       "name": "世界引擎：志向按角色保存",
       "ok": true,
       "detail": ""
@@ -322,6 +347,16 @@
       "name": "世界引擎：V2 专用提案预算和提示词",
       "ok": true,
       "detail": ""
+    },
+    {
+      "name": "世界引擎：V2 提案快照接入信息迷雾：在场 NPC 带 perceived_realm / aura_fogged",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "世界引擎：V2 野外提案快照接入信息迷雾：低神识隐藏野兽 HP/真境界，高神识可见",
+      "ok": true,
+      "detail": "{\"lowBeasts\":[{\"id\":\"wolf_eyed\",\"name\":\"气息晦暗难明\",\"realmKnown\":false,\"realmText\":\"看不透修为\",\"hpKnown\":false,\"secretKnown\":false,\"fogged\":true}],\"highBeasts\":[{\"id\":\"wolf_eyed\",\"name\":\"独眼山狼\",\"realmKnown\":true,\"realmText\":\"炼气一层\",\"hpKnown\":true,\"hp\":34,\"hpMax\":34,\"secretKnown\":true,\"fogged\":false}]}"
     },
     {
       "name": "世界引擎：四次结算不重放，重置调度器后修仙纪仍在",
@@ -566,12 +601,12 @@
     {
       "name": "全部验收项通过",
       "ok": true,
-      "detail": "通过 117 项"
+      "detail": "通过 124 项"
     }
   ],
   "source": {
     "filesBefore": 941,
     "digestBefore": "e5ab0bb84840ff6abd1c7bf762cb6ec09d67290fc351febd863dabc3249bf808",
-    "mockCalls": 30
+    "mockCalls": 32
   }
 }

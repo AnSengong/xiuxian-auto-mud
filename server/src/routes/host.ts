@@ -275,7 +275,13 @@ export function registerHost(app: FastifyInstance): void {
     const npcId = String((req.params as { npcId?: unknown }).npcId ?? '').trim();
     if (!npcId) { reply.code(400); return { ok: false, error: 'bad_npc_id' }; }
     const res = inspectNpcInteraction(p.id, npcId);
-    if (!res.ok) reply.code(400);
+    if (!res.ok) {
+      // NPC 在两次轮询之间离场或歇下属于常态世界变化，纯读查询返回 200 + unavailable 避免前端控制台刷 400 红错
+      if (res.error === 'npc_not_here' || res.error === 'npc_asleep') {
+        return { ...res, unavailable: true };
+      }
+      reply.code(400);
+    }
     return res;
   });
   app.post('/host/npc/:npcId/gift', async (req, reply) => {

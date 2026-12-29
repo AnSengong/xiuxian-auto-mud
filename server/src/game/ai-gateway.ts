@@ -33,7 +33,7 @@ import { scrubDeep, scrubInvisible } from '../shared/text-scrub.ts';
  * - **超时不重试**，网络类错误最多重试 `AI_MAX_RETRIES` 次。
  * - **usage 写入失败绝不影响调用结果**（try/catch 包住 sink）。
  */
-import { AI_ENABLED, AI_FALLBACK_MODEL, AI_MAX_RETRIES, AI_TIMEOUT_MS } from '../shared/config.ts';
+import { AI_ENABLED, AI_FALLBACK_MODEL, AI_MAX_BACKGROUND_IN_FLIGHT, AI_MAX_REMOTE_IN_FLIGHT, AI_MAX_RETRIES, AI_TIMEOUT_MS } from '../shared/config.ts';
 import { createHash } from 'node:crypto';
 import { currentRid } from './request-context.ts';
 import { slotOfKind, isStructuredKind } from './ai-slots.ts';
@@ -463,7 +463,7 @@ export async function requestChatAdjudication(req: AiRequest, attemptId: string,
     || req.budget.maxOutputTokens !== 64 || req.budget.profile !== 'light'
     || req.budget.timeoutMs <= 0 || req.budget.timeoutMs > 6000) return denied('scope_denied');
   const playerId = req.view.player.id;
-  if (adjudicationPlayers.has(playerId) || remoteInFlight >= 2) return denied('gateway_busy');
+  if (adjudicationPlayers.has(playerId) || remoteInFlight >= AI_MAX_REMOTE_IN_FLIGHT) return denied('gateway_busy');
   adjudicationPlayers.add(playerId);
   let reserved = false, usageRecorded = false;
   let reservedDay: number | undefined;
@@ -486,8 +486,8 @@ export async function requestChatAdjudication(req: AiRequest, attemptId: string,
     if (tokens + inputTolerance > CHAT_ADJUDICATION_LIMITS.inputTokens) return denied('input_token_limit');
     if (!p.supportsOutputLimit?.(detached)) return denied('output_token_limit');
     if(!canDispatch())return denied('request_deadline');
-    // Tokenization awaits local IO. Foreground work can fill both slots meanwhile.
-    if (remoteInFlight >= 2) return denied('gateway_busy');
+    // Tokenization awaits local IO. Foreground work can fill all slots meanwhile.
+    if (remoteInFlight >= AI_MAX_REMOTE_IN_FLIGHT) return denied('gateway_busy');
     const day = lifeDayOf(budgetDeps.now());
     for (const previous of adjudicationAccountingBlocked) if (previous < day - 1) adjudicationAccountingBlocked.delete(previous);
     if (adjudicationAccountingBlocked.has(day)) return denied('budget_unavailable');
@@ -578,7 +578,7 @@ export function setLivingWorldTokenPreparation(prepare: typeof tokenPreparation)
 export async function prepareLivingWorldAi(req: AiRequest): Promise<void> {
   // Let an immediately completed background call release before synchronous admission.
   // One event-loop turn only; held capacity still fails before metering or reservation.
-  if (AI_ENABLED && provider && (remoteInFlight >= 2 || remoteBackgroundInFlight >= 1))
+  if (AI_ENABLED && provider && (remoteInFlight >= AI_MAX_REMOTE_IN_FLIGHT || remoteBackgroundInFlight >= AI_MAX_BACKGROUND_IN_FLIGHT))
     await new Promise<void>(resolve => setImmediate(resolve));
   if (!AI_ENABLED || !provider || !tokenPreparation) return;
   try {
@@ -595,7 +595,7 @@ export function admitLivingWorldAi(req: AiRequest, attemptId: string): LwResult<
   if (req.kind !== 'cognition' || req.view.kind !== 'cognition' || req.accounting?.scope !== 'shared'
     || req.accounting.playerId !== undefined || req.accounting.npcId !== req.view.npc.id
     || req.budget.maxRetries !== 0 || req.budget.maxOutputTokens !== 500) return { ok: false, reason: 'scope_denied' };
-  if (remoteInFlight >= 2 || remoteBackgroundInFlight >= 1) return { ok: false, reason: 'gateway_busy' };
+  if (remoteInFlight >= AI_MAX_REMOTE_IN_FLIGHT || remoteBackgroundInFlight >= AI_MAX_BACKGROUND_IN_FLIGHT) return { ok: false, reason: 'gateway_busy' };
   try {
     const detached = structuredClone(req);
     if (provider.livingWorldWireKey) detached.budget.livingWorldWireKey = provider.livingWorldWireKey(detached);
@@ -666,7 +666,7 @@ export function remoteGatewayInFlight(): number { return remoteInFlight; }
 export async function waitForLivingWorldAiCapacity(current: () => boolean, timeoutMs = 10000): Promise<boolean> {
   const deadline = Date.now() + Math.min(10000, Math.max(0, timeoutMs));
   while (current()) {
-    if (remoteInFlight < 2 && remoteBackgroundInFlight < 1) return true;
+    if (remoteInFlight < AI_MAX_REMOTE_IN_FLIGHT && remoteBackgroundInFlight < AI_MAX_BACKGROUND_IN_FLIGHT) return true;
     const remaining = deadline - Date.now();
     if (remaining <= 0) return false;
     await new Promise<void>(resolve => setTimeout(resolve, Math.min(50, remaining)));
@@ -684,7 +684,7 @@ export function withRemoteProviderSlot<T>(background: boolean, invoke: () => Pro
     void draft.then(done, done);
     return draft;
   }
-  if (remoteInFlight >= 2 || (background && remoteBackgroundInFlight >= 1)) return null;
+  if (remoteInFlight >= AI_MAX_REMOTE_IN_FLIGHT || (background && remoteBackgroundInFlight >= AI_MAX_BACKGROUND_IN_FLIGHT)) return null;
   remoteInFlight++;
   if (background) remoteBackgroundInFlight++;
   const actual = Promise.resolve().then(invoke);
