@@ -1261,6 +1261,7 @@ async function main() {
           // F. 右栏「大势」页签（世界事件/跨势力战役/稀缺争锋）+ 「同行」页签（持续保持组队/邀队友/备战试炼/领奖/偶尔重组）
           if (await clickSel('[data-act="right-tab"][data-tab="world"]', 400)) {
             bump('right_tab_world');
+            await cdp.eval(`window.confirm = () => true;`);
             if (await clickSel('[data-act="world-incident-act"]:not(:disabled)', 550)) {
               bump('world_incident_act');
               await waitNotBusy(12000);

@@ -32,23 +32,41 @@ export function renderWorldIncidentsSection(): string {
     const controls = arr(card.controls).map(rec);
     const phaseLabel = str(card.phaseLabel, str(card.phase));
     const statusLabel = str(card.statusLabel, str(card.status));
+    const noticeText = str(card.notice) || str(card.summary);
+    const deadlineUtc = num(card.deadlineUtc, 0);
+    const countdown = str(card.countdownText) || (str(card.status) !== 'settled' && deadlineUtc > 0 ? `剩余 ${formatRemaining(deadlineUtc - Date.now())}` : '');
+    const ownLines = arr(card.own).map(x => str(x)).filter(Boolean);
+    const trialText = str(card.trial);
+    const aftermath = str(card.aftermath);
+    const reward = rec(card.reward);
+    const rewardText = str(reward.text);
+    const rewardCtl = rec(reward.control);
+    const hasRewardCtl = str(rec(rewardCtl.action).type).length > 0;
     return `<div class="incident-card">
       <div class="kv">
         <strong>${esc(str(card.title, '全服世界事件'))}</strong>
         <span class="chip world">${esc(phaseLabel || statusLabel)}</span>
       </div>
-      ${str(card.summary) ? `<div class="small muted">${esc(str(card.summary))}</div>` : ''}
+      ${noticeText ? `<div class="small muted">${esc(noticeText)}</div>` : ''}
       ${targetPts > 0 ? `
         <div class="kv small"><span>阶段合力</span><span>${curPts} / ${targetPts}${num(progress.personalCap) > 0 ? `（本人 ${num(progress.personalPoints)}/${num(progress.personalCap)}）` : ''}</span></div>
         <div class="bar"><i style="width:${pct(curPts, targetPts)}%"></i></div>
       ` : ''}
-      ${str(card.countdownText) ? `<div class="small muted">${esc(str(card.countdownText))}</div>` : ''}
+      ${countdown ? `<div class="small muted">${esc(countdown)}</div>` : ''}
+      ${ownLines.length ? `<div class="small ok" style="margin-top:2px">我的贡献：${esc(ownLines.join('；'))}</div>` : ''}
+      ${trialText ? `<div class="small muted" style="margin-top:2px">${esc(trialText)}</div>` : ''}
+      ${aftermath ? `<div class="small muted" style="margin-top:2px">${esc(aftermath)}</div>` : ''}
+      ${rewardText ? `<div class="small ${bool(reward.pending) ? 'ok' : 'muted'}" style="margin-top:3px">${esc(rewardText)}</div>` : ''}
+      ${hasRewardCtl ? `<div class="bag-acts" style="margin-top:4px">
+        <button class="btn tiny good" data-act="world-incident-act" data-card="${cardIdx}" data-reward="1" title="${esc(str(rewardCtl.reason) || str(rewardCtl.hint) || str(rewardCtl.label))}" ${state.busy || !bool(rewardCtl.enabled) ? 'disabled' : ''}>${esc(str(rewardCtl.label, '领取功勋'))}</button>
+      </div>` : ''}
       ${controls.length ? `<div class="bag-acts" style="margin-top:5px;flex-wrap:wrap">
         ${controls.map((ctl, ctlIdx) => {
           const enabled = bool(ctl.enabled);
           const label = str(ctl.label, '行动');
           const tip = str(ctl.reason) || str(ctl.hint);
-          return `<button class="btn tiny ${enabled ? 'good' : ''}" data-act="world-incident-act" data-card="${cardIdx}" data-ctl="${ctlIdx}" title="${esc(tip)}" ${state.busy || !enabled ? 'disabled' : ''}>${esc(label)}</button>`;
+          const confirmMsg = str(ctl.confirm);
+          return `<button class="btn tiny ${enabled ? 'good' : ''}" data-act="world-incident-act" data-card="${cardIdx}" data-ctl="${ctlIdx}" ${confirmMsg ? `data-confirm="${esc(confirmMsg)}"` : ''} title="${esc(tip)}" ${state.busy || !enabled ? 'disabled' : ''}>${esc(label)}</button>`;
         }).join('')}
       </div>` : ''}
     </div>`;

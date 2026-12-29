@@ -1084,16 +1084,33 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
   },
   'world-incident-act': (el) => {
     const cardIdx = Number(el.dataset.card);
-    const ctlIdx = Number(el.dataset.ctl);
+    const isReward = el.dataset.reward === '1';
     const cards = arr(rec(rec(state.status.snapshot).worldIncidentUi).cards).map(rec);
-    const ctl = arr(cards[cardIdx]?.controls).map(rec)[ctlIdx];
+    const card = cards[cardIdx];
+    const ctl = isReward
+      ? rec(rec(card?.reward).control)
+      : arr(card?.controls).map(rec)[Number(el.dataset.ctl)];
     const act = rec(ctl?.action);
-    if (!str(act.type)) return;
+    const type = str(act.type);
+    if (!type) return;
+    const confirmMsg = el.dataset.confirm || str(ctl?.confirm);
+    if (confirmMsg && !window.confirm(confirmMsg)) return;
+    const reqBody = rec(ctl?.request);
+    const payload: Record<string, unknown> = Object.keys(reqBody).length > 0
+      ? {
+          ...act,
+          text: JSON.stringify({
+            ...reqBody,
+            requestId: `ui_wi_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+          })
+        }
+      : act;
     void withBusy(async () => {
-      const r = await api.action(act);
-      appendOutcomeEvents(rec(r.data));
-      if (!r.ok) showToast('未能执行：' + (r.error ?? 'unknown'), true);
-      else showToast('已提交世界事件行动');
+      const r = await api.action(payload);
+      const d = rec(r.data);
+      appendOutcomeEvents(d);
+      if (!r.ok) showToast('未能执行：' + errorLabel(str(d.error) || r.error || 'unknown'), true);
+      else showToast(isReward ? '已领取事件功勋' : '已提交世界事件行动');
     }, '响应天下大势中…');
   },
   'party-act': (el) => {
