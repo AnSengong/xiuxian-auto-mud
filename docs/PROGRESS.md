@@ -677,6 +677,19 @@
   - `npm run verify:world`（50/50）、`verify:summary`（10/10）、`verify:bonds`、`verify:chronicle`（17/17）、`verify:incidents`（10/10）全绿通过；`npm run verify` 116/116 业务断言全部通过（仅外部索引进程修改只读源仓 `.code-graph/*.db-wal` 触发 1 条源目录核对提示，本轮改动仅在 `web/src/` 内）。
 - 遗留/备注：无。
 
+### 2026-12-29 · chore/feat/fix: 清理冗余死代码、接入信息迷雾生产链路并补齐跨势力战役主循环调度（本次提交）
+
+- 内容：
+  1. **跨势力战役主循环接线与防连刷冷却**（`server/src/game/clan-campaigns-service.ts`、`server/src/game/runtime.ts`、`scripts/verify-cross-faction-campaign.ts`）：新增 `CLAN_CAMPAIGN_COOLDOWN_TICKS = 12` 与 `maintainClanCampaigns`，接入 `runtime.bootstrap()` 与 `commitWorldEvolution()`，修复自然触发战役未接入世界主循环的问题；补充六路行者联机/漫游长跑脚本（`scripts/sim-six-party-3h.ts`、`scripts/sim-six-roam-4h.ts`）。
+  2. **代码库证据化清理（S1 / S3）**：移除已不参与构建的 `web/legacy-vue/`（15 文件）与未被引用的 `web/src/api/types.ts`；移除服务端 15 个零消费者孤立模块（NPC Simulation 离线/旧授权实验残留、未接线章节提案/因果链、废弃 barrel/adapter）及 `config.ts` 无主导出 `POLL_MS`，并将 `AI_PROFILE_LIGHT` / `AI_PROFILE_HEAVY` 降级为模块内部常量。
+  3. **信息迷雾闸门生产接线（S4）**（`server/src/game/info-fog.ts`、`server/src/game/free-encounter.ts`、`scripts/verify-all.ts`、`scripts/verify-world-engine.ts`）：将 `info-fog.ts` 接入 V1/V2 随机奇遇提案快照（在场 NPC `perceived_realm` / `aura_fogged`、野外野兽池 `perceived_beasts`）与结果演绎战斗敌方安全摘要（`perceived_enemy`），并补齐 V1/V2 端到端低/高神识对比断言。
+- 涉及文件：`server/src/game/clan-campaigns-service.ts`、`server/src/game/runtime.ts`、`server/src/game/info-fog.ts`、`server/src/game/free-encounter.ts`、`server/src/game/presentation.ts`、`server/src/shared/config.ts`、`server/src/domain/data/README.md`、`web/package.json`、`scripts/verify-all.ts`、`scripts/verify-world-engine.ts`、`scripts/verify-cross-faction-campaign.ts`、`scripts/sim-six-party-3h.ts`、`scripts/sim-six-roam-4h.ts`、`docs/PROGRESS.md`（及删除 31 个无消费者冗余文件）。
+- 验证：
+  - `npm run check`（server + web `tsc --noEmit`）与 `npm run build`（Vite）全绿通过；
+  - `npm run verify:world`（52/52）、`npm run verify:features` 全部 23 套专项回归全绿通过（`verify:town` 偶发 d20 检定失败后连续复跑 2 次 12/12 通过）；
+  - `npm run verify` 120/120 仓内业务与防幻觉断言全部通过（仅外部只读源仓 `.code-graph/*.db-wal` 变动触发 1 条目录核对提示，与本仓无关）。
+- 遗留/备注：无。
+
 ## 进行中（未提交，不在主干）
 
 - 无。

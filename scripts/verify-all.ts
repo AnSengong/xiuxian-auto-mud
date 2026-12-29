@@ -65,7 +65,7 @@ const mock = http.createServer(async (req, res) => {
   const messages = Array.isArray(parsed?.messages) ? parsed.messages : [];
   const system = String(messages.find(m => m && m.role === 'system')?.content ?? '');
   const userText = String(messages.filter(m => m && m.role === 'user').at(-1)?.content ?? '');
-  mockRequests.push({ mode: mockMode, model: parsed?.model, system: system.slice(0, 40), user: userText.slice(0, 200) });
+  mockRequests.push({ mode: mockMode, model: parsed?.model, system: system.slice(0, 40), user: userText.slice(0, 200), userFull: userText });
   if (mockMode === 'timeout') {
     await new Promise(r => setTimeout(r, 1600));
   }
@@ -374,6 +374,30 @@ try {
     const high = { realm: 5, flags: { met: {}, talked: {}, fate: { insight: 30, resolve: 30, sense: 100, luck: 30, grade: '清贵' } } };
     const info2 = fog.perceivedEnemyIntel(high, { id: 'enemy_low', name: '山贼头目', realm: 6, realmName: '炼气六层', hp: 60, hpMax: 60, secret: '无' });
     assert(info2.hpKnown === true, '信息迷雾：高神识可看清低阶目标 HP');
+
+    /* 生产链路端到端：V1 自由奇遇提案快照经 info-fog 裁剪在场 NPC 修为气息 */
+    const fogGuest = await guest();
+    const fp = playerRepo.loadPlayerById(fogGuest.id);
+    fp.loc = 'jiushi';
+    fp.realm = 0;
+    fp.flags.fate = { insight: 30, resolve: 30, sense: 8, luck: 30, grade: '平常' };
+    playerRepo.savePlayer(fp);
+    mockMode = 'valid_proposal';
+    await post('/api/free-encounter/roll', fogGuest.token, {});
+    const lastUser = mockRequests.at(-1)?.userFull ?? '';
+    let parsedSnap = null;
+    try { parsedSnap = JSON.parse(lastUser); } catch { /* ignore */ }
+    const hasFoggedNpc = Array.isArray(parsedSnap?.present_npcs) && parsedSnap.present_npcs.length > 0
+      && parsedSnap.present_npcs.every(n => typeof n.perceived_realm === 'string' && n.aura_fogged === true && !('hp' in n) && !('secret' in n));
+    assert(hasFoggedNpc, '信息迷雾（生产链路）：V1 提案快照按低神识裁剪在场 NPC 修为且不泄漏 HP/底牌', JSON.stringify(parsedSnap?.present_npcs));
+    const fakeBattle = {
+      v: 1, id: 'b_fog', kind: 'fight', meta: {}, startedAt: 0, lastAt: 0,
+      state: { enemy: { id: 'enemy_high', side: 'enemy', name: '血魔老祖', hp: 880, hpMax: 900, mp: 0, mpMax: 0, atk: 60, magic: 0, def: 0, res: 0, acc: 0, eva: 0, dmg: { variance: 1, bias: 0, min: 0 }, flee: 0, affinity: {}, abilities: [], cooldowns: {}, statuses: [], shield: 0 } }
+    };
+    const bLow = fog.perceivedBattleEnemySummaryForPrompt(low, fakeBattle);
+    const bHigh = fog.perceivedBattleEnemySummaryForPrompt(high, { ...fakeBattle, state: { enemy: { ...fakeBattle.state.enemy, id: 'wolf_eyed', name: '独眼山狼', hp: 34, hpMax: 34, atk: 6 } } });
+    assert(bLow.fogged === true && bLow.name === '气息晦暗难明' && !JSON.stringify(bLow).includes('880') && bHigh.fogged === false && bHigh.name === '独眼山狼',
+      '信息迷雾（生产链路）：结果演绎战斗敌方摘要按神识裁剪且不漏真实气血', JSON.stringify({ bLow, bHigh }));
   }
 
   /* ============ 7. 幻觉测试 5：死人/远距离 NPC 隔离与性格底线 ============ */

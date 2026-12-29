@@ -86,6 +86,34 @@ try {
   check(requests[0].player.aspiration==='寻药炼丹' && !JSON.stringify(requests[0]).includes('soul_strength'),'志向进入裁剪快照，排除休眠属性');
   const wire=JSON.parse(wireBodyOf('mock','free_encounter_proposal',JSON.stringify(requests[0]),true,1024));
   check(wire.max_tokens===1024 && wire.messages[0].content.includes('schema_version'),'V2 专用提案预算和提示词');
+  const fogSnap = requests.find(r => Array.isArray(r.present_npcs) && r.present_npcs.length > 0);
+  check(!!fogSnap && fogSnap.present_npcs.every(n => typeof n.perceived_realm === 'string' && typeof n.aura_fogged === 'boolean'),
+    'V2 提案快照接入信息迷雾：在场 NPC 带 perceived_realm / aura_fogged');
+  /* 野外低神识 vs 高神识：perceived_beasts 按神识裁剪气血与境界 */
+  {
+    const wildLow = await guest();
+    const wl = players.loadPlayerById(wildLow.id);
+    wl.loc = 'shanlin'; wl.realm = 0;
+    wl.flags.fate = { insight: 30, resolve: 30, sense: 8, luck: 30, grade: '平常' };
+    players.savePlayer(wl);
+    const beforeLow = requests.length;
+    await call('free-encounter/roll', wildLow.token, {});
+    const lowReq = requests.slice(beforeLow).at(-1);
+    const lowBeasts = Array.isArray(lowReq?.perceived_beasts) ? lowReq.perceived_beasts : [];
+    const lowOk = lowBeasts.length > 0 && lowBeasts.every(b => b.fogged === true && b.hpKnown === false && !('hp' in b) && !('hpMax' in b));
+
+    const wildHigh = await guest();
+    const wh = players.loadPlayerById(wildHigh.id);
+    wh.loc = 'shanlin'; wh.realm = 5;
+    wh.flags.fate = { insight: 30, resolve: 30, sense: 100, luck: 30, grade: '清贵' };
+    players.savePlayer(wh);
+    const beforeHigh = requests.length;
+    await call('free-encounter/roll', wildHigh.token, {});
+    const highReq = requests.slice(beforeHigh).at(-1);
+    const highBeasts = Array.isArray(highReq?.perceived_beasts) ? highReq.perceived_beasts : [];
+    const highOk = highBeasts.length > 0 && highBeasts.every(b => b.hpKnown === true && typeof b.hp === 'number' && b.realmKnown === true);
+    check(lowOk && highOk, 'V2 野外提案快照接入信息迷雾：低神识隐藏野兽 HP/真境界，高神识可见', JSON.stringify({ lowBeasts: lowBeasts.slice(0, 1), highBeasts: highBeasts.slice(0, 1) }));
+  }
   host.hostResetForTests();
   check(host.hostStatus(id).worldEngine.chronicle.length===4 && repo.progressOf(id,w.tick).cooldown===0,'四次结算不重放，重置调度器后修仙纪仍在');
   const inspect=json=>free.inspectFreeEncounterProposal(json,{loc:'guandao',aliveNpcIds:new Set()});

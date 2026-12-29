@@ -5,7 +5,13 @@ import { townGazetteForLocation } from './town-gazette-service.ts';
 import { dynamicSectAtLocation, ensureDynamicSectsSync, sectAffairForLocation } from './dynamic-sects-service.ts';
 import { allHiddenClanPersonNames, visibleHiddenClanAtLocation } from './hidden-clans-service.ts';
 import { activeGlobalPulseOf, hasGlobalPulse } from './world-pulse.ts';
-import { itemPool, limitsFor, WORLD_EFFECTS } from './world-event-options.ts';
+import { beastPool, itemPool, limitsFor, WORLD_EFFECTS } from './world-event-options.ts';
+import {
+  perceivedBattleEnemySummaryForPrompt,
+  perceivedBeastForPrompt,
+  perceivedNpcAuraForPrompt
+} from './info-fog.ts';
+import { enemyRankOf } from '../domain/data/enemy-ranks.ts';
 import { ASPIRATION_LENSES, aspirationChoiceOf, type AspirationChoice } from '../domain/aspiration-lens.ts';
 import { ALLOWED_EVENT_STATUS_IDS, EVENT_ARCHETYPES, eventCast } from '../domain/data/event-archetypes.ts';
 import { activeStatuses } from '../domain/status.ts';
@@ -397,15 +403,23 @@ function aliveNpcsAt(p: Player): Array<{ id: string; name: string }> {
 }
 
 function promptSnapshot(p: Player, npcs: Array<{ id: string; name: string }>): string {
+  const w = world();
   const loc = LOCATIONS[p.loc];
   const realmName = p.cultivation ? playerStageName(p) : (['凡人', '炼气一层', '炼气二层'][p.realm] ?? '凡人');
+  const foggedNpcs = npcs.map(n => {
+    const def = npcDefOf(w, n.id);
+    return {
+      ...n,
+      ...perceivedNpcAuraForPrompt(p, { id: n.id, name: n.name, realm: def?.realm ?? 0 })
+    };
+  });
   return JSON.stringify({
     loc: p.loc,
     location_name: loc?.name ?? p.loc,
     location_desc: loc?.desc ?? '',
     realm: realmName,
-    note: '这是裁剪后的事实快照；只能使用这里出现的地点与在场存活 NPC。',
-    present_npcs: npcs,
+    note: '这是裁剪后的事实快照；只能使用这里出现的地点与在场存活 NPC，敌我修为感知已按神识信息迷雾裁剪。',
+    present_npcs: foggedNpcs,
     allowed_categories: FREE_CATEGORIES,
     allowed_outcomes: FREE_OUTCOMES,
     allowed_attrs: CHECK_ATTRS,
@@ -437,11 +451,13 @@ function worldContext(p:Player,source:EventSource,focusNpcId?:string) {
       playerAge:pAge.ageYears, playerRealm:p.realm,
       playerGender:p.flags.demographics?.gender
     });
+    const aura = perceivedNpcAuraForPrompt(p, { id: n.id, name: n.name, realm: def?.realm ?? 0 });
     return {
       ...n,...(chain?{evidence:chain.informed?.includes(n.id)?'本人转述，未曾目击':'有知情记录'}:{}),
       relation:relationBand(relationOf(w.npc[n.id]!,p.id).score),
       age_years:nAge.ageYears, life_stage:nAge.lifeStageLabel, aging_note:nAge.agingNote,
       address_hint:honor.npcCallsPlayer,
+      ...aura,
       ...(dossier?{appearance:dossier.appearance,speech_style:dossier.speechStyle,obsession:dossier.obsession}:{})
     };
   });
@@ -453,6 +469,9 @@ function worldContext(p:Player,source:EventSource,focusNpcId?:string) {
   const focusDef = focusNpcId ? npcDefOf(w, focusNpcId) : null;
   const frontier = resolveFrontierContext(p, w);
   const limits=limitsFor(p,state.chain,!!chain,npcs.length,state.clues.length,frontier);
+  const perceivedBeasts = beastPool(p).map(b =>
+    perceivedBeastForPrompt(p, { key: b.key, name: b.name, hp: b.hp, atk: b.atk, rank: enemyRankOf(b.key) })
+  );
   const worldDynamicNpcs = Object.entries(w.npcDefs ?? {})
     .map(([id, d]) => ({ id, name: d.identity?.name ?? '' }))
     .filter(x => x.name.length > 0);
@@ -559,7 +578,9 @@ function worldContext(p:Player,source:EventSource,focusNpcId?:string) {
       allowed_discover_themes: DYNAMIC_MAP_THEMES
     } : {}),
     allowed_event_types:EVENT_TYPES,allowed_effects:limits.effects,
-    allowed_status_ids:ALLOWED_EVENT_STATUS_IDS,beasts_by_region:limits.beasts,items_by_tag:{materials:limits.items},
+    allowed_status_ids:ALLOWED_EVENT_STATUS_IDS,beasts_by_region:limits.beasts,
+    ...(perceivedBeasts.length ? { perceived_beasts: perceivedBeasts } : {}),
+    items_by_tag:{materials:limits.items},
     allowed_world_shifts:limits.worldShifts.map(s=>({target:s.target,label:s.label,current_band:qualitativeBandOfVar(w,s.varKey)})),
     allowed_intents:EVENT_INTENTS,allowed_check_attrs:CHECK_ATTRS.filter(x=>x!=='soul_strength'),
     allowed_roles:ROLES,allowed_tones:TONES
@@ -1172,11 +1193,17 @@ export async function resolveFreeEncounter(playerId: string, choiceId: string, e
   const p = loadPlayerById(playerId);
   if (!p) return settled;
   try {
+    const battleIntel = p.flags.battle ? perceivedBattleEnemySummaryForPrompt(p, p.flags.battle) : undefined;
     const r = await requestAi({
       kind: 'free_encounter_result',
       view: {
         kind: 'free_encounter_result',
-        ruleText: JSON.stringify({ facts: settled.ruleText, location: LOCATIONS[p.loc]?.name ?? p.loc, choice: settled.choiceId }),
+        ruleText: JSON.stringify({
+          facts: settled.ruleText,
+          location: LOCATIONS[p.loc]?.name ?? p.loc,
+          choice: settled.choiceId,
+          ...(battleIntel ? { perceived_enemy: battleIntel } : {})
+        }),
         loc: p.loc
       },
       accounting: { playerId: p.id, scope: 'personal' },
