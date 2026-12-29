@@ -510,6 +510,8 @@ function resetAccountUiState(): void {
   state.breakthroughOpen = false;
   state.btBreakPill = '';
   state.btProtectPill = '';
+  state.mapSelectedLoc = '';
+  state.topMoreOpen = false;
   state.pauseBannerDismissed = false;
   state.expandedTraits.clear();
   state.chatChannel = 'world';
@@ -654,15 +656,33 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
   },
   'open-map': () => {
     state.mapOpen = true;
+    state.mapSelectedLoc = '';
     renderModals();
     centerSvgMapOnHere();
   },
   'close-map': () => {
     state.mapOpen = false;
+    state.mapSelectedLoc = '';
     renderModals();
   },
   'map-center': () => {
     centerSvgMapOnHere();
+  },
+  'map-select': (el) => {
+    const loc = el.dataset.loc ?? '';
+    if (!loc) return;
+    state.mapSelectedLoc = loc;
+    const nodes = arr(rec(state.status.snapshot).map).map(rec);
+    const hit = nodes.find(m => str(m.id) === loc);
+    const hitTag = str(hit?.tag, '地');
+    if (state.mapTagFilter !== 'all' && state.mapTagFilter !== hitTag) {
+      state.mapTagFilter = 'all';
+    }
+    renderModals();
+    requestAnimationFrame(() => {
+      const card = document.querySelector(`.map-node[data-map-card="${CSS.escape(loc)}"]`) as HTMLElement | null;
+      card?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
   },
   'map-tag': (el) => {
     state.mapTagFilter = el.dataset.tag || 'all';
@@ -677,6 +697,10 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     if (state.expandedTraits.has(id)) state.expandedTraits.delete(id);
     else state.expandedTraits.add(id);
     patchSlot('slot-left', renderLeftHtml(), true);
+  },
+  'toggle-top-more': () => {
+    state.topMoreOpen = !state.topMoreOpen;
+    patchSlot('slot-topbar', renderTopbarHtml());
   },
   'open-hotkeys': () => {
     state.hotkeysOpen = !state.hotkeysOpen;
@@ -769,16 +793,26 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
   },
   't0-party-tab': () => {
     state.rightTab = 'party';
+    state.mobileTab = 'world';
     patchSlot('slot-right', renderRightHtml(), false);
+    syncMobileNav();
+    if (window.matchMedia('(max-width: 940px)').matches) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      document.querySelector('#slot-right .party-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
   },
   'travel-to': (el) => {
     const loc = el.dataset.loc ?? '';
     if (!loc) return;
     state.mapOpen = false;
+    state.mapSelectedLoc = '';
     state.bondsOpen = false;
     state.talkTargetId = '';
     state.npcActionView = null;
     state.npcActionSubTab = '';
+    state.mobileTab = 'play';
+    syncMobileNav();
     renderModals();
     void withBusy(async () => {
       const r = await api.action({ type: 'travel', id: loc });
@@ -790,9 +824,12 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     const loc = el.dataset.loc ?? '';
     if (!loc) return;
     state.mapOpen = false;
+    state.mapSelectedLoc = '';
     state.talkTargetId = '';
     state.npcActionView = null;
     state.npcActionSubTab = '';
+    state.mobileTab = 'play';
+    syncMobileNav();
     void withBusy(async () => {
       const r = await api.action({ type: 'travel', id: loc, name: 'carriage' });
       appendOutcomeEvents(rec(r.data));
@@ -803,9 +840,13 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     const loc = el.dataset.loc ?? '';
     if (!loc) return;
     state.mapOpen = false;
+    state.mapSelectedLoc = '';
     state.talkTargetId = '';
     state.npcActionView = null;
     state.npcActionSubTab = '';
+    state.mobileTab = 'play';
+    syncMobileNav();
+    renderModals();
     void withBusy(async () => {
       const r = await api.action({ type: 'travel', id: loc, name: 'sword' });
       appendOutcomeEvents(rec(r.data));
@@ -899,6 +940,8 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     const loc = el.dataset.loc ?? '';
     if (!loc) return;
     state.breakthroughOpen = false;
+    state.mobileTab = 'play';
+    syncMobileNav();
     renderModals();
     void withBusy(async () => {
       const r = await api.action({ type: 'travel', id: loc });
@@ -1892,11 +1935,15 @@ document.addEventListener('click', (ev) => {
   if (target.dataset.mask === 'bio') { state.bioOpen = false; renderModals(); return; }
   if (target.dataset.mask === 'summary') { state.summaryOpen = false; renderModals(); return; }
   if (target.dataset.mask === 'bonds') { state.bondsOpen = false; renderModals(); return; }
-  if (target.dataset.mask === 'map') { state.mapOpen = false; renderModals(); return; }
+  if (target.dataset.mask === 'map') { state.mapOpen = false; state.mapSelectedLoc = ''; renderModals(); return; }
   if (target.dataset.mask === 'hotkeys') { state.hotkeysOpen = false; renderModals(); return; }
   if (target.dataset.mask === 'breakthrough') { state.breakthroughOpen = false; renderModals(); return; }
 
   const el = target.closest('[data-act]') as HTMLElement | null;
+  if (state.topMoreOpen && (!el || el.dataset.act !== 'toggle-top-more')) {
+    state.topMoreOpen = false;
+    patchSlot('slot-topbar', renderTopbarHtml());
+  }
   if (!el) return;
   const act = el.dataset.act ?? '';
   const fn = handlers[act];
@@ -2187,6 +2234,7 @@ document.addEventListener('keydown', (ev) => {
     state.summaryOpen = false;
     state.bondsOpen = false;
     state.mapOpen = false;
+    state.mapSelectedLoc = '';
     state.hotkeysOpen = false;
     state.breakthroughOpen = false;
     renderModals();
@@ -2279,6 +2327,9 @@ document.addEventListener('toggle', (ev) => {
   if (!el) return;
   if (el.dataset.fold === 'left-details') {
     state.leftDetailsOpen = el.open;
+  } else if (el.dataset.fold === 'left:fate') {
+    state.leftFateOpen = el.open;
+    try { localStorage.setItem('xiuxian_left_fate_fold', el.open ? '1' : '0'); } catch { /* ignore */ }
   } else if (el.dataset.fold?.startsWith('right:')) {
     state.rightFolds[el.dataset.fold.slice(6)] = el.open;
   } else if (el.dataset.fold === 'settings-dev') {

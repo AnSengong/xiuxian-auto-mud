@@ -40,8 +40,8 @@ export function renderDockHtml(): string {
       ${source.summary ? `<div class="muted small">缘由 · ${esc(str(source.summary))}</div>` : ''}
       ${people.length ? `<div class="muted small">涉事人物 · ${esc(people.join('、'))}</div>` : ''}
       <p>${esc(str(pendingFree.narrative))}</p>
-      <div class="choice-grid ${choices.length % 2 === 1 ? 'choice-odd' : ''}">
-        ${choices.map(c => {
+      <div class="choice-grid ${choices.length === 1 ? 'choice-odd' : choices.length === 3 ? 'choice-3' : ''}">
+        ${choices.map((c, idx) => {
           const req = rec(c.check_req);
           const chk = c.check_req === null || c.check_req === undefined
             ? '无需检定'
@@ -50,7 +50,7 @@ export function renderDockHtml(): string {
             esc(effectLabel(str(mag.type), str(c.intent_tag), str(mag.target), str(mag.magnitude)))
           ).join('、');
           return `<button class="choice" data-act="free-choice" data-event="${eventId}" data-choice="${esc(str(c.id))}" ${state.busy ? 'disabled' : ''}>
-            <span class="label">${esc(str(c.id))} · ${esc(str(c.label))}</span>
+            <span class="label"><kbd class="choice-kbd" aria-hidden="true">${idx + 1}</kbd>${esc(str(c.id))} · ${esc(str(c.label))}</span>
             <span class="hint">风险${esc(riskLabel(str(c.risk_level)))} · ${esc(str(c.cost_hint))} · ${chk} · ${effList}</span>
           </button>`;
         }).join('')}
@@ -59,8 +59,9 @@ export function renderDockHtml(): string {
           const effList = arr(aspChoice.effects).map(rec).map(mag =>
             esc(effectLabel(str(mag.type), '', str(mag.target), str(mag.magnitude)))
           ).join('、');
+          const aspKey = choices.length + 1;
           return `<button class="choice asp-choice" data-act="free-choice" data-event="${eventId}" data-choice="ASP" ${state.busy ? 'disabled' : ''}>
-            <span class="label"><span class="chip fact">志向 · ${esc(str(aspChoice.aspirationLabel))}</span> ${esc(str(aspChoice.label))}</span>
+            <span class="label">${aspKey <= 5 ? `<kbd class="choice-kbd" aria-hidden="true">${aspKey}</kbd>` : ''}<span class="chip fact">志向 · ${esc(str(aspChoice.aspirationLabel))}</span> ${esc(str(aspChoice.label))}</span>
             <span class="hint">${esc(checkAttrLabel(str(req.attr)))}检定（难度 ${num(req.dc)}，契合 +${num(aspChoice.checkBonus)}） · ${esc(str(aspChoice.cost_hint))} · ${effList}</span>
           </button>`;
         })() : ''}
@@ -92,8 +93,8 @@ export function renderDockHtml(): string {
     blockingCards.push(`<div class="dock-card encounter-card is-spotlight" role="region" aria-label="途遇抉择：${esc(str(enc.title, '途遇抉择'))}">
       <h4>${esc(str(enc.title, '途遇抉择'))}</h4>
       <p>${esc(str(enc.desc))}</p>
-      <div class="choice-grid ${choices.length % 2 === 1 ? 'choice-odd' : ''}">${choices.map(c => `<button class="choice" data-act="encounter-choice" data-index="${num(c.index)}" ${state.busy ? 'disabled' : ''}>
-        <span class="label">${esc(str(c.text))}</span>
+      <div class="choice-grid ${choices.length === 1 ? 'choice-odd' : choices.length === 3 ? 'choice-3' : ''}">${choices.map((c, idx) => `<button class="choice" data-act="encounter-choice" data-index="${num(c.index)}" ${state.busy ? 'disabled' : ''}>
+        <span class="label">${idx < 5 ? `<kbd class="choice-kbd" aria-hidden="true">${idx + 1}</kbd>` : ''}${esc(str(c.text))}</span>
         <span class="hint">${esc(str(c.hint))}</span>
       </button>`).join('')}</div>
     </div>`);
@@ -124,8 +125,8 @@ export function renderDockHtml(): string {
       </div>
       ${str(foe.elementText) || foeStatuses.length ? `<div class="small muted" style="margin-bottom:4px">${esc(str(foe.elementText))}${foeStatuses.length ? ` · 状态：${esc(foeStatuses.join('、'))}` : ''}</div>` : ''}
       ${roundHist.length ? `<div class="battle-last-round small muted">第 ${num(roundHist[0]?.turn)} 回合：${arr(roundHist[0]?.lines).map(l => esc(str(rec(l).text))).filter(Boolean).join(' ')}</div>` : ''}
-      <div class="choice-grid">${opts.map(o => `<button class="choice" data-act="battle-opt" data-name="${esc(str(rec(o.action).name, 'attack'))}" data-id="${esc(str(rec(o.action).id))}" ${o.ok === false || state.busy ? 'disabled' : ''}>
-        <span class="label">${esc(str(o.name, '出招'))}</span>
+      <div class="choice-grid">${opts.map((o, idx) => `<button class="choice" data-act="battle-opt" data-name="${esc(str(rec(o.action).name, 'attack'))}" data-id="${esc(str(rec(o.action).id))}" ${o.ok === false || state.busy ? 'disabled' : ''}>
+        <span class="label">${idx < 5 ? `<kbd class="choice-kbd" aria-hidden="true">${idx + 1}</kbd>` : ''}${esc(str(o.name, '出招'))}</span>
         <span class="hint">${esc(str(o.source))}${o.reason ? ' · ' + esc(str(o.reason)) : ''}${o.hit !== undefined ? ' · 命中 ' + num(o.hit) + '%' : ''}${o.flee !== undefined ? ' · 抽身 ' + num(o.flee) + '%' : ''}</span>
       </button>`).join('')}</div>
       ${str(b.tip) ? `<div class="muted small" style="margin-top:4px">${esc(str(b.tip))}</div>` : ''}
@@ -203,14 +204,14 @@ export function renderDockHtml(): string {
         ${compassHtml}
       </div>`;
 
-  return `<section class="dock ${hasDecisionFocus ? 'has-decision' : ''}">
+  return `${hasDecisionFocus ? '<div class="dock-decision-scrim" aria-hidden="true"></div>' : ''}<section class="dock ${hasDecisionFocus ? 'has-decision' : ''}">
     <div class="dock-inner">
       ${blockingCards.join('')}
       ${journeyStrip}
       ${pauseStrip}
       ${hasDecisionFocus
         ? `<details class="dock-secondary-fold" data-fold="dock-secondary" ${state.dockSecondaryOpen ? 'open' : ''}>
-            <summary>常规行动与移动<span class="muted small">（请优先处理上方待决事项，或点「先不理会」退出）</span></summary>
+            <summary>常规行动与移动<span class="muted small">（待决期间暂不可自由搭话，请优先拍板或点「先不理会」）</span></summary>
             ${bottomGridHtml}
           </details>`
         : bottomGridHtml}

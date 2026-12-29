@@ -62,7 +62,8 @@ export function renderTopbarHtml(): string {
         ? `<button class="btn danger top-cta" data-act="host-pause" ${state.busy ? 'disabled' : ''}>暂停托管</button>`
         : `<button class="btn primary top-cta" data-act="host-start" ${state.busy ? 'disabled' : ''}>开始托管</button>`}
       <button class="btn" data-act="host-step" ${state.busy ? 'disabled' : ''}>单步</button>
-      <button class="btn" data-act="open-summary">久别摘要${badge > 0 ? `<span class="nav-badge">${badge}</span>` : ''}</button>
+      <button class="btn top-summary-desktop" data-act="open-summary">久别摘要${badge > 0 ? `<span class="nav-badge">${badge}</span>` : ''}</button>
+      <button class="btn top-more-btn" data-act="toggle-top-more" aria-expanded="${state.topMoreOpen}" aria-label="展开更多功能">更多${badge > 0 ? `<span class="nav-badge">${badge}</span>` : ''}</button>
       <span class="top-sep" aria-hidden="true"></span>
       <div class="top-utils">
         <button class="btn top-util-btn" data-act="open-account" title="${meEmail ? `已绑定：${esc(meEmail)}` : '游客身份，可绑定邮箱或切换账号'}">${meEmail ? '账号' : '绑定邮箱'}</button>
@@ -71,5 +72,11 @@ export function renderTopbarHtml(): string {
         <button class="btn top-util-btn" data-act="open-settings" title="设置与大模型配置">设置</button>
       </div>
     </div>
+    ${state.topMoreOpen ? `<div class="top-more-drawer" role="menu" aria-label="更多功能">
+      <button class="btn small" role="menuitem" data-act="open-summary">久别摘要${badge > 0 ? `<span class="nav-badge">${badge}</span>` : ''}</button>
+      <button class="btn small" role="menuitem" data-act="open-account">${meEmail ? '账号管理' : '绑定邮箱'}</button>
+      <button class="btn small" role="menuitem" data-act="toggle-theme">${state.theme === 'ink' ? '切至宣纸昼读' : '切至墨玉夜读'}</button>
+      <button class="btn small" role="menuitem" data-act="open-settings">设置与模型</button>
+    </div>` : ''}
   </header>`;
 }

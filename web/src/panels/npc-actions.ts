@@ -92,16 +92,31 @@ export function renderNpcActionCardHtml(): string {
            </div>`}
     </div>` : ''}
 
-    ${subTab === 'shop' && bool(shop.hasShop) ? `<div class="npc-subpanel">
+    ${subTab === 'shop' && bool(shop.hasShop) ? (() => {
+      const curStones = num(rec(rec(state.status.snapshot).player).stones, 0);
+      return `<div class="npc-subpanel">
       ${str(shop.note) ? `<div class="small muted" style="margin-bottom:4px">${esc(str(shop.note))}</div>` : ''}
       ${goods.length ? `<div class="small muted" style="margin-bottom:3px">购入货单：</div>
         <div class="bag-acts" style="flex-wrap:wrap;margin-bottom:5px">
-          ${goods.map(g => `<button class="btn tiny ${bool(g.canAfford) ? 'primary' : 'ghost'}" data-act="npc-shop-buy" data-id="${esc(npcId)}" data-item="${esc(str(g.name))}" ${shop.tradeRevision !== undefined ? `data-rev="${num(shop.tradeRevision)}"` : ''} ${g.quotedPrice !== undefined ? `data-quote="${num(g.quotedPrice)}"` : ''} title="${esc(str(g.desc))}" ${state.busy || !bool(g.canAfford) ? 'disabled' : ''}>买 ${esc(str(g.name))}（${num(g.price)}灵石）</button>`).join('')}
+          ${goods.map(g => {
+            const price = num(g.price);
+            const gName = str(g.name);
+            const gDesc = str(g.desc);
+            if (bool(g.canAfford)) {
+              return `<button class="btn tiny primary" data-act="npc-shop-buy" data-id="${esc(npcId)}" data-item="${esc(gName)}" ${shop.tradeRevision !== undefined ? `data-rev="${num(shop.tradeRevision)}"` : ''} ${g.quotedPrice !== undefined ? `data-quote="${num(g.quotedPrice)}"` : ''} title="${esc(gDesc)}" ${state.busy ? 'disabled' : ''}>买 ${esc(gName)}（${price}灵石）</button>`;
+            }
+            const diff = Math.max(0, price - curStones);
+            const reason = diff > 0
+              ? `灵石不足：购入「${gName}」需 ${price} 灵石，当前 ${curStones} 灵石（尚差 ${diff} 灵石）。`
+              : `当前暂不可购入「${gName}」（需 ${price} 灵石）。`;
+            return `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="${esc(reason)}" aria-disabled="true" title="${esc(reason)}">买 ${esc(gName)}（${price}灵石）</button>`;
+          }).join('')}
         </div>` : ''}
       ${sellables.length ? `<div class="small muted" style="margin-bottom:3px">出售行囊物资：</div>
         <div class="bag-acts" style="flex-wrap:wrap">
           ${sellables.map(s => `<button class="btn tiny ghost" data-act="npc-shop-sell" data-id="${esc(npcId)}" data-item="${esc(str(s.name))}" ${shop.tradeRevision !== undefined ? `data-rev="${num(shop.tradeRevision)}"` : ''} ${state.busy ? 'disabled' : ''}>卖 ${esc(str(s.name))} ×${num(s.count)}（+${num(s.sellPrice)}灵石）</button>`).join('')}
         </div>` : '<div class="small muted">行囊暂无可出售物资。</div>'}
-    </div>` : ''}
+    </div>`;
+    })() : ''}
   </div>`;
 }

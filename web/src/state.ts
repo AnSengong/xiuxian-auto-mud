@@ -179,7 +179,9 @@ export interface AppState {
   bondsFilter: BondsFilter;
   mapOpen: boolean;
   mapTagFilter: string;
+  mapSelectedLoc: string;
   hotkeysOpen: boolean;
+  topMoreOpen: boolean;
   breakthroughOpen: boolean;
   btBreakPill: string;
   btProtectPill: string;
@@ -225,6 +227,7 @@ export interface AppState {
   routeDraft: string[];
   routeDirty: boolean;
   leftDetailsOpen: boolean;
+  leftFateOpen: boolean;
   /** 右栏各可折叠分组的开合状态（未记录则用分组默认值） */
   rightFolds: Record<string, boolean>;
   /** 行囊当前选中物品的 key（inventoryView.key），空则默认第一项 */
@@ -269,7 +272,9 @@ export const state: AppState = {
   bondsFilter: 'all',
   mapOpen: false,
   mapTagFilter: 'all',
+  mapSelectedLoc: '',
   hotkeysOpen: false,
+  topMoreOpen: false,
   breakthroughOpen: false,
   btBreakPill: '',
   btProtectPill: '',
@@ -309,6 +314,7 @@ export const state: AppState = {
   routeDraft: [],
   routeDirty: false,
   leftDetailsOpen: false,
+  leftFateOpen: loadBoolPref('xiuxian_left_fate_fold', false),
   rightFolds: {},
   bagSel: '',
 

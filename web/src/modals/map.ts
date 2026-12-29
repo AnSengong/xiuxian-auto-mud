@@ -77,10 +77,10 @@ function renderTopologySvg(nodes: MapNodeRec[], inJourney: boolean): string {
     nextIslandX = maxX + 2;
   }
 
-  const STEP_X = 98;
-  const STEP_Y = 58;
-  const PAD_X = 64;
-  const PAD_Y = 38;
+  const STEP_X = 110;
+  const STEP_Y = 64;
+  const PAD_X = 68;
+  const PAD_Y = 40;
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (const [x, y] of coords.values()) {
     if (x < minX) minX = x;
@@ -88,8 +88,8 @@ function renderTopologySvg(nodes: MapNodeRec[], inJourney: boolean): string {
     if (y < minY) minY = y;
     if (y > maxY) maxY = y;
   }
-  const width = Math.max(380, (maxX - minX) * STEP_X + PAD_X * 2);
-  const height = Math.max(168, (maxY - minY) * STEP_Y + PAD_Y * 2);
+  const width = Math.max(420, (maxX - minX) * STEP_X + PAD_X * 2);
+  const height = Math.max(186, (maxY - minY) * STEP_Y + PAD_Y * 2);
   const px = (x: number) => (x - minX) * STEP_X + PAD_X;
   const py = (y: number) => (y - minY) * STEP_Y + PAD_Y;
 
@@ -115,33 +115,69 @@ function renderTopologySvg(nodes: MapNodeRec[], inJourney: boolean): string {
     }
   }
 
+  const selectedId = state.mapSelectedLoc;
   const nodesSvg = nodes.map(n => {
     const p = coords.get(n.id)!;
     const cx = px(p[0]);
     const cy = py(p[1]);
     const canGo = !n.here && !inJourney && (n.near || n.hops > 0);
+    const isSel = selectedId === n.id;
     const shortName = n.name.length > 5 ? n.name.slice(0, 5) : n.name;
-    const cls = `${n.here ? 'here' : n.near ? 'near' : n.visited ? 'visited' : 'known'}${n.dynamic ? ' dynamic' : ''}`;
+    const cls = `${n.here ? 'here' : n.near ? 'near' : n.visited ? 'visited' : 'known'}${n.dynamic ? ' dynamic' : ''}${isSel ? ' selected' : ''}`;
     const dynMeta = n.dynamic
       ? ` · 新辟地界${n.discoverer ? `（首辟：${n.discoverer}）` : ''}${n.originTitle ? ` · 缘由：${n.originTitle}` : ''}`
       : '';
     const ariaLabel = (n.here
-      ? `${n.name}，此刻所在位置`
+      ? `${n.name}，此刻所在位置，回车查看详情`
       : canGo
-        ? `${n.name}，${n.near ? '相邻 1 步，回车或点击步往此地' : `距 ${n.hops} 步，回车或点击一键赶路`}`
+        ? `${n.name}，${n.near ? '相邻 1 步' : `距 ${n.hops} 步`}，点击或回车选中查看动身方式`
         : `${n.name}，已知地界但尚未连通，需先沿途走通`) + dynMeta;
-    const actAttrs = canGo
-      ? `data-act="travel-to" data-loc="${esc(n.id)}" role="button" tabindex="0" aria-label="${esc(ariaLabel)}"`
-      : `aria-label="${esc(ariaLabel)}"`;
-    const tip = (n.here ? `${n.name}（此刻在此）` : canGo ? `点击或按回车赶往 ${n.name}（${n.near ? '相邻 1 步' : `距 ${n.hops} 步`}）` : `${n.name}（未连通 · 需先沿途走通）`) + dynMeta;
+    const actAttrs = `data-act="map-select" data-loc="${esc(n.id)}" role="button" tabindex="0" aria-pressed="${isSel}" aria-label="${esc(ariaLabel)}"`;
+    const tip = (n.here ? `${n.name}（此刻在此）` : canGo ? `点击选中 ${n.name}（${n.near ? '相邻 1 步' : `距 ${n.hops} 步`}）查看步行/雇车/御剑` : `${n.name}（未连通 · 需先沿途走通）`) + dynMeta;
     const badgeMark = n.here ? '◉ ' : n.near ? '▸ ' : '';
-    return `<g class="svg-map-node ${cls}${canGo ? ' clickable' : ''}" transform="translate(${cx},${cy})" ${actAttrs}>
+    return `<g class="svg-map-node ${cls} clickable" transform="translate(${cx},${cy})" ${actAttrs}>
       <title>${esc(tip)}</title>
-      ${n.here ? '<rect x="-42" y="-17" width="84" height="34" rx="9" class="svg-map-pulse" />' : ''}
-      <rect x="-38" y="-14" width="76" height="28" rx="7" class="svg-map-box" />
+      ${n.here ? '<rect x="-48" y="-21" width="96" height="42" rx="10" class="svg-map-pulse" />' : ''}
+      <rect x="-44" y="-17" width="88" height="34" rx="8" class="svg-map-box" />
       <text y="4" text-anchor="middle" class="svg-map-label">${badgeMark}${esc(shortName)}</text>
     </g>`;
   }).join('');
+
+  const selNode = selectedId ? byId.get(selectedId) : undefined;
+  const selBarHtml = selNode ? (() => {
+    const m = selNode.raw;
+    const carriage = rec(m.carriage);
+    const sword = rec(m.sword);
+    const canGo = !selNode.here && !inJourney && (selNode.near || selNode.hops > 0);
+    const statusText = selNode.here
+      ? '此刻在此'
+      : selNode.near
+        ? '相邻 1 步'
+        : selNode.hops > 0
+          ? `距 ${selNode.hops} 步`
+          : '未连通 · 需先沿途走通';
+    return `<div class="map-selected-bar" role="region" aria-label="已选地界操作">
+      <div class="map-selected-info">
+        <strong>${esc(selNode.name)}</strong>
+        <span class="chip ${selNode.here ? 'good' : selNode.near ? 'world' : selNode.hops > 0 ? 'fact' : ''}">${esc(statusText)}</span>
+        ${selNode.dynamic && selNode.discoverer ? `<span class="small muted">首辟：${esc(selNode.discoverer)}</span>` : ''}
+      </div>
+      <div class="bag-acts" style="flex-wrap:wrap">
+        ${canGo ? `<button class="btn tiny primary" data-act="travel-to" data-loc="${esc(selNode.id)}" ${state.busy ? 'disabled' : ''}>${selNode.near ? '步往此地' : `赶路（${selNode.hops}段）`}</button>` : ''}
+        ${!selNode.here && !inJourney && Object.keys(carriage).length
+          ? (bool(carriage.ok)
+            ? `<button class="btn tiny good" data-act="travel-carriage" data-loc="${esc(selNode.id)}" title="${esc(`雇车 ${num(carriage.cost)} 灵石，约 ${num(carriage.seconds)} 秒`)}" ${state.busy ? 'disabled' : ''}>雇车（${num(carriage.cost)}灵石）</button>`
+            : `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="${esc(str(carriage.reason) || '当前暂不可雇车前往此地。')}" aria-disabled="true">雇车（${num(carriage.cost)}灵石）</button>`)
+          : ''}
+        ${!selNode.here && !inJourney && Object.keys(sword).length
+          ? (bool(sword.ok)
+            ? `<button class="btn tiny good" data-act="travel-sword" data-loc="${esc(selNode.id)}" title="${esc(`御剑约 ${num(sword.seconds)} 秒`)}" ${state.busy ? 'disabled' : ''}>御剑</button>`
+            : `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="${esc(str(sword.reason) || '当前暂不可御剑前往此地。')}" aria-disabled="true">御剑</button>`)
+          : ''}
+        ${!selNode.here && !canGo ? '<span class="small muted">请先沿相邻路口步步探通</span>' : ''}
+      </div>
+    </div>`;
+  })() : '<div class="map-selected-hint small muted">提示：点击拓扑图任意地界可高亮并查看步行 / 雇车 / 御剑方式，避免误触直接动身。</div>';
 
   return `<div class="svg-map-wrap">
     <div class="svg-map-legend small muted">
@@ -156,11 +192,12 @@ function renderTopologySvg(nodes: MapNodeRec[], inJourney: boolean): string {
       </span>
     </div>
     <div class="svg-map-scroll">
-      <svg class="svg-map" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="已探地界拓扑图，可用 Tab 键切换可赶路地界并按回车动身">
+      <svg class="svg-map" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="已探地界拓扑图，可用 Tab 键切换地界并按回车查看动身方式">
         ${edgesSvg.join('')}
         ${nodesSvg}
       </svg>
     </div>
+    ${selBarHtml}
   </div>`;
 }
 
@@ -240,7 +277,7 @@ export function renderMapModalHtml(): string {
                 const carriage = rec(m.carriage);
                 const sword = rec(m.sword);
                 const canGo = !n.here && !inJourney && (n.near || n.hops > 0);
-                return `<div class="map-node ${n.here ? 'here' : n.visited ? 'visited' : ''}${n.dynamic ? ' dynamic' : ''}">
+                return `<div class="map-node ${n.here ? 'here' : n.visited ? 'visited' : ''}${n.dynamic ? ' dynamic' : ''}${state.mapSelectedLoc === n.id ? ' is-selected' : ''}" data-map-card="${esc(n.id)}">
                   <div class="kv small">
                     <strong>${esc(n.name)}${n.dynamic ? ' <span class="chip good">新辟</span>' : ''}</strong>
                     ${n.here

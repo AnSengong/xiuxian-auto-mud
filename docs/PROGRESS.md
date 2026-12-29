@@ -702,6 +702,18 @@
   - `http://127.0.0.1:3100/` 两轮真浏览器实机核验（桌面 `1440×900` 昼/夜读 + 移动端 `390×844`）：0 控制台报错、0 页面报错、0 个 HTTP 4xx/5xx；逐项确认行囊短名、传音真实未读与 `最近 40 条`、稀缺 `近期已落定` 折叠、全站 `is-unavail` 原因提示、快捷键 `1 – 5`、夜读重开确认框暗色样式、重开切号零假 `.stat-delta`、账号改名回车提交与移动端三页签均正常。
 - 遗留/备注：无。
 
+### 2026-12-29 · fix(web): 落地 Stitch 全量交互评审 P0/P1/P2 优化并打磨移动端与子流程体验（本次提交）
+
+- 内容：
+  1. **移动端单轴滚动、底导航联动与顶栏收敛**（`web/src/style.css`、`web/src/panels/topbar.ts`、`web/src/main.ts`、`web/src/state.ts`）：移除 `<=940px` 下 `.narrative-panel` 限高与嵌套滚动，`html, body` 使用 `overflow-x: clip` 保护 `#slot-dock` 粘性吸附；待决奇遇/战斗（`.dock.has-decision`）改为底部固定 Bottom Sheet 并配轻量遮罩（`.dock-decision-scrim`）；跨栏跳转（`t0-party-tab`、`travel-*`、`bt-goto`）同步联动 `mobileTab` 与滚顶；移动端顶栏新增「更多」抽屉收纳久别摘要与低频工具，消除横滚。
+  2. **左栏首屏提效、商铺伪禁用统一与同道徽标去误导**（`web/src/panels/left.ts`、`web/src/panels/npc-actions.ts`、`web/src/style.css`）：将高频「行囊」与「委托与历练」上移至首屏直达，低频「命格与词条」合并入可持久化折叠块并在摘要保留四维与词条计数；破障丹等含 `useWarning` 丹药降级「使用」为幽灵按钮、主按钮改为「去冲关准备」；商铺灵石不足项改用 `.is-unavail` + `aria-disabled` + `unavail-hint` 提示精确差额；同道芯片 `.scene-chip.peer` 改为圆点无边框纯展示徽标；修正 CSS 未定义变量 `--surface` / `--panel-2`。
+  3. **奇遇待决、专场拍卖、拓扑简图与冲关/大势闭环**（`web/src/panels/dock.ts`、`web/src/panels/auction.ts`、`web/src/modals/map.ts`、`web/src/modals/breakthrough.ts`、`web/src/panels/world-incidents.ts`、`web/src/style.css`）：3 常规 + 1 志向奇遇改为 `.choice-3` 三列均分（`<=1080px` 自适应回落、`<=640px` 单列）并补齐 `1–5` 快捷键角标及待决期不可搭话说明；专场拍卖会当前拍品「设代拍」收敛至顶部主控并显式展示押金及「提交后不可撤销，落槌自动退余」规则，名录去重；SVG 拓扑地界节点热区放大至 `88×34` 且全节点可聚焦，点击改为选中联动 `.map-selected-bar`（步行/雇车/御剑）并高亮卡片；冲关准备弹窗补齐单选 `radiogroup/radio/aria-checked` 与 `✓` 标记、虚线区隔立即服用丹药、默认折叠「上次冲关回执」并底栏吸底；「天下大势」行动按钮内联消耗标签。
+- 涉及文件：`web/src/state.ts`、`web/src/main.ts`、`web/src/style.css`、`web/src/panels/topbar.ts`、`web/src/panels/left.ts`、`web/src/panels/npc-actions.ts`、`web/src/panels/dock.ts`、`web/src/panels/auction.ts`、`web/src/panels/world-incidents.ts`、`web/src/modals/map.ts`、`web/src/modals/breakthrough.ts`、`docs/PROGRESS.md`。
+- 验证：
+  - `server` + `web` `tsc --noEmit` 与 Vite `build` 全部 0 错误通过；
+  - Google Stitch 5 屏真实 DOM 复审通过（桌面端 `~75 → 88/100`，移动端与子流程 `~55 → 82/100`，0 个 P0/P1 遗留），并顺带落地复审提出的全部 3 项 P2 微打磨。
+- 遗留/备注：无。
+
 ## 进行中（未提交，不在主干）
 
 - 无。

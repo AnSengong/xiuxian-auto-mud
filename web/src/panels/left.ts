@@ -51,21 +51,32 @@ function renderBagHtml(view: Array<Record<string, unknown>>, bagCap: number, bus
   });
   for (let i = view.length; i < total; i++) cells.push('<span class="bag-cell empty" aria-hidden="true"></span>');
 
+  const warn = str(sel.useWarning);
+  const descText = str(sel.desc);
+  const warnShow = warn && !descText.includes(warn) ? warn : '';
+  const hasUseWarning = warn.length > 0;
+  const isBreakthroughPill = /冲关|破境/.test(warn) || /冲关|破境/.test(descText);
+
   const acts = arr(sel.actions).map(rec).map(a => {
     const act = rec(a.action);
     const type = str(act.type);
     const dact = ACT_MAP[type];
     if (!dact) return '';
-    const cls = type === 'drop' ? 'btn tiny ghost' : type === 'unequip' ? 'btn tiny' : 'btn tiny good';
+    const cls = type === 'drop'
+      ? 'btn tiny ghost'
+      : type === 'unequip'
+        ? 'btn tiny'
+        : (type === 'use' && hasUseWarning)
+          ? 'btn tiny ghost'
+          : 'btn tiny good';
     const off = busy || a.disabled === true ? 'disabled' : '';
     return `<button class="${cls}" data-act="${dact}" data-name="${esc(str(act.name))}" ${off}>${esc(str(a.label))}</button>`;
-  }).join('');
+  }).join('') + (hasUseWarning && isBreakthroughPill
+    ? `<button class="btn tiny primary" data-act="breakthrough" ${busy ? 'disabled' : ''}>去冲关准备</button>`
+    : '');
   const gradeName = str(sel.gradeName);
   const custody = str(sel.custodyText);
   const chron = arr(sel.chronicle).map(rec).map(c => `${num(c.tick)}刻 ${str(c.reason)}`).join('；');
-  const warn = str(sel.useWarning);
-  const descText = str(sel.desc);
-  const warnShow = warn && !descText.includes(warn) ? warn : '';
   return `<div class="bag-grid" role="group" aria-label="行囊格子">${cells.join('')}</div>
     <div class="bag-detail">
       <div class="bag-detail-head">
@@ -337,21 +348,6 @@ export function renderLeftHtml(): string {
     </div>
     ${slots.length ? `<div class="chips" style="margin-top:6px">${slots.map(s => `<span class="chip good" title="当前穿戴于${esc(str(s.slotName))}">${esc(str(s.slotName))}：${esc(str(s.item))}</span>`).join('')}</div>` : ''}
 
-    <div class="fate-card">
-      <div class="fate-card-head">
-        <span>命格四维</span>
-        <span class="muted small">先天底色</span>
-      </div>
-      ${fateLine}
-      <details class="fold-block fate-fold" data-fold="left-details" ${state.leftDetailsOpen ? 'open' : ''}>
-        <summary>性情偏向</summary>
-        <div style="margin-top:6px">${weightRows}</div>
-      </details>
-    </div>
-
-    <div class="section-title">命格与词条<span class="muted small" style="float:right;font-weight:400">后天 ${acquiredCount}/${maxAcquired}</span></div>
-    <div class="trait-list">${traitsHtml}</div>
-
     <div class="section-title">行囊${bagCap > 0 ? `<span class="muted small" style="float:right;font-weight:400">${items.length} / ${bagCap}</span>` : ''}</div>
     ${itemsHtml}
 
@@ -359,6 +355,27 @@ export function renderLeftHtml(): string {
 
     <div class="section-title">委托与历练</div>
     ${tasksHtml}
+
+    <details class="fold-block left-fate-fold" data-fold="left:fate" ${state.leftFateOpen ? 'open' : ''}>
+      <summary>
+        <span>命格与词条</span>
+        <span class="muted small left-fate-meta">${Object.keys(fate).length ? `悟${num(fate.insight)} 道${num(fate.resolve)} 神${num(fate.sense)} 运${num(fate.luck)} · ` : ''}后天 ${acquiredCount}/${maxAcquired}</span>
+      </summary>
+      <div class="left-fate-body">
+        <div class="fate-card">
+          <div class="fate-card-head">
+            <span>命格四维</span>
+            <span class="muted small">先天底色</span>
+          </div>
+          ${fateLine}
+          <details class="fold-block fate-fold" data-fold="left-details" ${state.leftDetailsOpen ? 'open' : ''}>
+            <summary>性情偏向</summary>
+            <div style="margin-top:6px">${weightRows}</div>
+          </details>
+        </div>
+        <div class="trait-list" style="margin-top:8px">${traitsHtml}</div>
+      </div>
+    </details>
 
     <div class="section-title">周身气机</div>
     <div class="chips">${statusHtml}</div>

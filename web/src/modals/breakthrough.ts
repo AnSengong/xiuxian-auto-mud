@@ -196,28 +196,39 @@ export function renderBreakthroughModalHtml(): string {
     : '';
 
   const pillsHtml = (breakPills.length || protectPills.length || auxPills.length)
-    ? `<div class="section-title">丹药辅助（正式冲关时方消耗）</div>
+    ? `<div class="section-title">丹药辅助</div>
        <div class="bt-card">
-         ${breakPills.length ? `<div class="bt-pill-group">
+         ${(breakPills.length || protectPills.length) ? `<div class="small muted" style="margin-bottom:5px">冲关选用（仅勾选预备，正式发起冲关时方消耗）：</div>` : ''}
+         ${breakPills.length ? `<div class="bt-pill-group" role="radiogroup" aria-label="选用破境丹">
            <span class="small muted">破境丹：</span>
-           <button class="btn tiny ${validBreakPill === '' ? 'primary' : 'ghost'}" data-act="bt-pick-pill" data-slot="break" data-name="">不用</button>
-           ${breakPills.map(p => `<button class="btn tiny ${validBreakPill === str(p.name) ? 'primary' : ''}" data-act="bt-pick-pill" data-slot="break" data-name="${esc(str(p.name))}" title="${esc(str(p.desc))}">${esc(str(p.name))} ×${num(p.n)}</button>`).join('')}
+           <button class="btn tiny ${validBreakPill === '' ? 'primary' : 'ghost'}" role="radio" aria-checked="${validBreakPill === ''}" data-act="bt-pick-pill" data-slot="break" data-name="">${validBreakPill === '' ? '✓ ' : ''}不用</button>
+           ${breakPills.map(p => {
+             const pName = str(p.name);
+             const picked = validBreakPill === pName;
+             return `<button class="btn tiny ${picked ? 'primary' : ''}" role="radio" aria-checked="${picked}" data-act="bt-pick-pill" data-slot="break" data-name="${esc(pName)}" title="${esc(str(p.desc))}">${picked ? '✓ ' : ''}${esc(pName)} ×${num(p.n)}</button>`;
+           }).join('')}
          </div>` : ''}
-         ${protectPills.length ? `<div class="bt-pill-group">
+         ${protectPills.length ? `<div class="bt-pill-group" role="radiogroup" aria-label="选用护脉丹">
            <span class="small muted">护脉丹：</span>
-           <button class="btn tiny ${validProtectPill === '' ? 'primary' : 'ghost'}" data-act="bt-pick-pill" data-slot="protect" data-name="">不用</button>
-           ${protectPills.map(p => `<button class="btn tiny ${validProtectPill === str(p.name) ? 'primary' : ''}" data-act="bt-pick-pill" data-slot="protect" data-name="${esc(str(p.name))}" title="${esc(str(p.desc))}">${esc(str(p.name))} ×${num(p.n)}</button>`).join('')}
+           <button class="btn tiny ${validProtectPill === '' ? 'primary' : 'ghost'}" role="radio" aria-checked="${validProtectPill === ''}" data-act="bt-pick-pill" data-slot="protect" data-name="">${validProtectPill === '' ? '✓ ' : ''}不用</button>
+           ${protectPills.map(p => {
+             const pName = str(p.name);
+             const picked = validProtectPill === pName;
+             return `<button class="btn tiny ${picked ? 'primary' : ''}" role="radio" aria-checked="${picked}" data-act="bt-pick-pill" data-slot="protect" data-name="${esc(pName)}" title="${esc(str(p.desc))}">${picked ? '✓ ' : ''}${esc(pName)} ×${num(p.n)}</button>`;
+           }).join('')}
          </div>` : ''}
-         ${auxPills.length ? `<div class="bt-pill-group">
-           <span class="small muted">平时服用：</span>
+         ${auxPills.length ? `<div class="bt-pill-group bt-pill-consume">
+           <span class="small muted">立即服用（马上生效并消耗）：</span>
            ${auxPills.map(p => `<button class="btn tiny good" data-act="item-use" data-name="${esc(str(p.name))}" title="${esc(str(p.desc))}" ${state.busy ? 'disabled' : ''}>服用 ${esc(str(p.name))} ×${num(p.n)}</button>`).join('')}
          </div>` : ''}
        </div>`
     : '';
 
   const receiptHtml = str(receipt.text)
-    ? `<div class="section-title">上次冲关回执（第 ${num(receipt.seq)} 次）</div>
-       <div class="bio-fact" style="margin-top:4px">${esc(str(receipt.text))}</div>`
+    ? `<details class="fold-block bt-receipt-fold">
+         <summary>上次冲关回执（第 ${num(receipt.seq)} 次）</summary>
+         <div class="bio-fact" style="margin-top:6px">${esc(str(receipt.text))}</div>
+       </details>`
     : '';
 
   return `<div class="modal-mask" data-mask="breakthrough">

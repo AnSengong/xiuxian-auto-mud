@@ -72,7 +72,9 @@ export function renderWorldIncidentsSection(): string {
             const why = tip || `${label}：当前条件尚未满足。`;
             return `<button class="btn tiny is-unavail" data-act="unavail-hint" data-reason="${esc(why)}" aria-disabled="true" title="${esc(why)}">${esc(label)}</button>`;
           }
-          return `<button class="btn tiny good" data-act="world-incident-act" data-card="${cardIdx}" data-ctl="${ctlIdx}" ${confirmMsg ? `data-confirm="${esc(confirmMsg)}"` : ''} title="${esc(tip)}" ${state.busy ? 'disabled' : ''}>${esc(label)}</button>`;
+          const costMatch = str(ctl.hint).match(/消耗\s*\d+\s*(?:点)?(?:精力|灵力|气血|灵石)|消耗\s*[^，。；\s]{1,8}/);
+          const costTag = costMatch && !label.includes(costMatch[0]) ? ` · ${costMatch[0]}` : '';
+          return `<button class="btn tiny good" data-act="world-incident-act" data-card="${cardIdx}" data-ctl="${ctlIdx}" ${confirmMsg ? `data-confirm="${esc(confirmMsg)}"` : ''} title="${esc(tip)}" ${state.busy ? 'disabled' : ''}>${esc(label)}${costTag ? `<span class="btn-sub-cost">${esc(costTag)}</span>` : ''}</button>`;
         }).join('')}
       </div>` : ''}
     </div>`;
@@ -119,7 +121,9 @@ export function renderWorldIncidentsSection(): string {
             if (!enabled) {
               return `<button class="btn tiny is-unavail" data-act="unavail-hint" data-reason="${esc(why)}" aria-disabled="true" title="${esc(why)}">${esc(str(ctl.label))}</button>`;
             }
-            return `<button class="btn tiny primary" data-act="campaign-contribute" data-id="${esc(cid)}" data-kind="${esc(kind)}" title="${esc(why)}" ${state.busy ? 'disabled' : ''}>${esc(str(ctl.label))}</button>`;
+            const costMatch = str(ctl.hint).match(/消耗\s*\d+\s*(?:点)?(?:精力|灵力|气血|灵石)|消耗\s*[^，。；\s]{1,8}/);
+            const costTag = costMatch && !str(ctl.label).includes(costMatch[0]) ? ` · ${costMatch[0]}` : '';
+            return `<button class="btn tiny primary" data-act="campaign-contribute" data-id="${esc(cid)}" data-kind="${esc(kind)}" title="${esc(why)}" ${state.busy ? 'disabled' : ''}>${esc(str(ctl.label))}${costTag ? `<span class="btn-sub-cost">${esc(costTag)}</span>` : ''}</button>`;
           }).join('')}
         </div>` : ''}
       ` : ''}

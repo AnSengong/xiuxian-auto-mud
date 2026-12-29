@@ -239,6 +239,27 @@ function renderFairTab(fair: Record<string, unknown>, lots: Record<string, unkno
   const crowd = arr(fair.crowd).map(rec);
   const consignable = arr(fair.consignable).map(rec);
 
+  const curSeq = num(fair.currentSeq);
+  const currentLot = lots.find(l => num(l.seq) === curSeq);
+  const curProxy = rec(currentLot?.myProxy);
+  const curHasProxy = num(curProxy.ceiling) > 0;
+  const canProxyCurrent = Boolean(str(current.id))
+    && ['announced', 'opening', 'lot_active', 'lot_settled'].includes(phase)
+    && !bool(currentLot?.isMine)
+    && !curHasProxy;
+  const curMinCeiling = Math.max(1, num(current.minNextBid, num(current.startPrice, 1)));
+  const hasAnyListProxy = lots.some(lot => {
+    const seq = num(lot.seq);
+    const proxy = rec(lot.myProxy);
+    const lotStatus = str(lot.status);
+    const isCurrentActive = Boolean(str(current.id)) && lotStatus === 'active' && curSeq === seq;
+    return !isCurrentActive
+      && ['announced', 'opening', 'lot_active', 'lot_settled'].includes(phase)
+      && ['queued', 'active'].includes(lotStatus)
+      && !bool(lot.isMine)
+      && num(proxy.ceiling) <= 0;
+  });
+
   return `
     <div class="party-card">
       <div class="kv small">
@@ -254,41 +275,49 @@ function renderFairTab(fair: Record<string, unknown>, lots: Record<string, unkno
 
     ${str(current.id) ? `<div class="party-card campaign-card">
       <div class="kv small">
-        <strong>当前拍品 #${num(fair.currentSeq)} · ${esc(str(current.itemKey))} ×${num(current.count)}</strong>
+        <strong>当前拍品 #${curSeq} · ${esc(str(current.itemKey))} ×${num(current.count)}</strong>
         <span class="chip good">${current.highestBid !== null ? `现价 ${num(current.highestBid)}` : `起拍 ${num(current.startPrice)}`}</span>
       </div>
       <div class="small muted">${str(current.highestBidderLabel) ? `领先：${esc(str(current.highestBidderLabel))} · ` : ''}${esc(fmtTimeLeft(num(current.endsAtUtc)))}</div>
-      <div class="bag-acts" style="margin-top:4px">
+      <div class="bag-acts" style="margin-top:4px;flex-wrap:wrap">
         ${bool(current.iAmHighest)
           ? '<span class="small ok">你当前领先</span>'
           : (canBid
-            ? `<button class="btn tiny primary" data-act="auc-fair-bid" data-fair="${esc(fairId)}" data-seq="${num(fair.currentSeq)}" data-price="${num(current.minNextBid)}" data-rev="${num(current.revision)}" ${state.busy ? 'disabled' : ''}>举牌 ${num(current.minNextBid)} 灵石</button>`
+            ? `<button class="btn tiny primary" data-act="auc-fair-bid" data-fair="${esc(fairId)}" data-seq="${curSeq}" data-price="${num(current.minNextBid)}" data-rev="${num(current.revision)}" ${state.busy ? 'disabled' : ''}>举牌 ${num(current.minNextBid)} 灵石</button>`
             : `<button class="btn tiny primary is-unavail" data-act="unavail-hint" data-reason="${esc(entered ? '当前暂不可举牌（若已设委托代拍将由系统自动加价）。' : '请先前往云集大街并步入会场，方可现场举牌。')}" aria-disabled="true" title="暂不可举牌">举牌 ${num(current.minNextBid)} 灵石</button>`)}
       </div>
+      ${curHasProxy ? `<div class="small ok" style="margin-top:4px">已设委托代拍：上限 ${num(curProxy.ceiling)} 灵石${num(curProxy.deposit) > 0 ? `（预托押金 ${num(curProxy.deposit)}，落槌自动退余）` : ''}</div>` : ''}
+      ${canProxyCurrent ? `<form class="fair-proxy-form" novalidate data-form="auc-fair-proxy" data-fair="${esc(fairId)}" data-seq="${curSeq}" data-min="${curMinCeiling}">
+        <span class="small muted">自动代拍上限</span>
+        <input type="number" name="ceiling" min="${curMinCeiling}" max="999999" value="${curMinCeiling}" aria-label="当前拍品 #${curSeq} 委托代拍上限" />
+        <button class="btn tiny good" type="submit" title="预托押金由拍卖行按最小加价代拍，成交时才收代拍费（提交后不可撤销，落槌自动退余）" ${state.busy ? 'disabled' : ''}>设代拍</button>
+      </form>
+      <div class="small muted" style="margin-top:3px">预托押金由拍卖行按最小加价代拍；提交后不可撤销，落槌自动退余。</div>` : ''}
     </div>` : ''}
 
     <div class="party-card">
       <div class="small" style="font-weight:700;margin-bottom:4px">本场拍品名录（${lots.length}）</div>
+      ${hasAnyListProxy ? '<div class="small muted" style="margin-bottom:4px">委托代拍须预托押金，提交后不可撤销，落槌自动退余。</div>' : ''}
       ${lots.length ? lots.map(lot => {
         const seq = num(lot.seq);
         const proxy = rec(lot.myProxy);
         const lotStatus = str(lot.status);
-        const canProxyLot = ['announced', 'opening', 'lot_active', 'lot_settled'].includes(phase)
+        const isCurrentActive = Boolean(str(current.id)) && lotStatus === 'active' && curSeq === seq;
+        const canProxyLot = !isCurrentActive
+          && ['announced', 'opening', 'lot_active', 'lot_settled'].includes(phase)
           && ['queued', 'active'].includes(lotStatus)
           && !bool(lot.isMine)
           && num(proxy.ceiling) <= 0;
-        const minCeiling = lotStatus === 'active' && num(fair.currentSeq) === seq && num(current.minNextBid) > 0
-          ? num(current.minNextBid)
-          : Math.max(1, num(lot.startPrice, 1));
+        const minCeiling = Math.max(1, num(lot.startPrice, 1));
         return `<div class="party-cand-row">
           <div class="kv small">
             <span>#${seq} <strong>${esc(str(lot.itemKey))}</strong> ×${num(lot.count)}</span>
             <span class="muted">起拍 ${num(lot.startPrice)}${lot.amount !== null ? ` · 成交 ${num(lot.amount)}` : ''}</span>
           </div>
-          <div class="small muted">${esc(FAIR_LOT_STATUS_LABEL[lotStatus] ?? lotStatus)}${str(lot.winnerLabel) ? ` · 得主 ${esc(str(lot.winnerLabel))}` : ''}${num(proxy.ceiling) > 0 ? ` · <span class="ok">委托上限 ${num(proxy.ceiling)}</span>` : ''}</div>
+          <div class="small muted">${isCurrentActive ? '正在竞拍（见上方主控）' : esc(FAIR_LOT_STATUS_LABEL[lotStatus] ?? lotStatus)}${str(lot.winnerLabel) ? ` · 得主 ${esc(str(lot.winnerLabel))}` : ''}${num(proxy.ceiling) > 0 ? ` · <span class="ok">已设代拍上限 ${num(proxy.ceiling)}${num(proxy.deposit) > 0 ? `（押金 ${num(proxy.deposit)}）` : ''}</span>` : ''}</div>
           ${bool(lot.isMine) && canConsign ? `<div style="margin-top:2px"><button class="btn tiny ghost" data-act="auc-fair-withdraw" data-fair="${esc(fairId)}" data-seq="${seq}" ${state.busy ? 'disabled' : ''}>撤回送拍</button></div>` : ''}
           ${canProxyLot ? `<form class="fair-proxy-form" novalidate data-form="auc-fair-proxy" data-fair="${esc(fairId)}" data-seq="${seq}" data-min="${minCeiling}">
-            <span class="small muted">上限</span>
+            <span class="small muted">代拍上限</span>
             <input type="number" name="ceiling" min="${minCeiling}" max="999999" value="${minCeiling}" aria-label="拍品 #${seq} 委托代拍上限" />
             <button class="btn tiny good" type="submit" title="预托押金由拍卖行按最小加价代拍，成交时才收代拍费" ${state.busy ? 'disabled' : ''}>委托代拍</button>
           </form>` : ''}
