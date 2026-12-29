@@ -167,7 +167,17 @@ try {
   });
   check(claimC.statusCode === 400, '未参战玩家 C 领取战役功赏被拒 400');
 
-  // 10) 冷重启持久化验证
+  // 10) 世界主循环自动触发与冷却期验证（修复原孤儿函数漏接 Bug）
+  w.vars.qingyun_anomaly = 75;
+  const cdRes = campSvc.openClanCampaign({ force: false });
+  check(!cdRes.ok && cdRes.error === 'campaign_cooldown', '刚结算后处于冷却期内不立即连刷战役', !cdRes.ok ? cdRes.error : '');
+
+  w.tick += campSvc.CLAN_CAMPAIGN_COOLDOWN_TICKS + 1;
+  runtime.evolveWorldOnce();
+  const autoOpened = campSvc.listClanCampaignsForPlayer(idA).find(c => c.status === 'active' && c.campaignId !== campId);
+  check(!!autoOpened, '冷却期过后由 runtime.evolveWorldOnce() 世界主循环自动开启新一轮跨势力战役', autoOpened?.campaignId ?? '');
+
+  // 11) 冷重启持久化验证
   await app.close();
   app = undefined;
   driver.closeDb();

@@ -239,8 +239,11 @@ function pickTemplateForWorld(): ClanCampaignTemplate | null {
   return null;
 }
 
+/** 两场自然触发的跨势力战役之间至少间隔 12 世界刻（1 世界日），避免结算后下一拍立即连刷；force=true 不受此限。 */
+export const CLAN_CAMPAIGN_COOLDOWN_TICKS = 12;
+
 /**
- * 开启一场「破隐出世」跨势力大型战役（需当前无进行中战役；除非 force=true，否则仅在世界危机达阈值时触发）。
+ * 开启一场「破隐出世」跨势力大型战役（需当前无进行中战役；除非 force=true，否则仅在世界危机达阈值且过冷却期时触发）。
  * 事务内自动将该隐世家族置为 `revealed_globally = 1`，并发布全服公告。
  */
 export function openClanCampaign(opts: {
@@ -278,6 +281,17 @@ export function openClanCampaign(opts: {
     if (active?.campaign_id) return { ok: false as const, error: 'campaign_already_active' };
 
     const w = world();
+    if (!opts.force) {
+      const latestSettled = db.prepare(
+        "SELECT settled_tick FROM clan_campaigns WHERE status='settled' AND settled_tick IS NOT NULL ORDER BY settled_tick DESC LIMIT 1"
+      ).get() as { settled_tick?: number } | undefined;
+      if (latestSettled && Number.isFinite(Number(latestSettled.settled_tick))) {
+        const elapsedTicks = w.tick - Number(latestSettled.settled_tick);
+        if (elapsedTicks >= 0 && elapsedTicks < CLAN_CAMPAIGN_COOLDOWN_TICKS) {
+          return { ok: false as const, error: 'campaign_cooldown' };
+        }
+      }
+    }
     revealHiddenClanGloballyInTx(chosenClan.clanId);
 
     const campaignId = `cc_${randomUUID().slice(0, 12)}`;
@@ -307,10 +321,31 @@ export function openClanCampaign(opts: {
   }, true);
 }
 
-/** 自然巡检：若当前无活跃战役且世道危机达阈值则自动开启。 */
+/** 自然巡检：若当前无活跃战役且世道危机达阈值（且过冷却期）则自动开启。 */
 export function maybeTriggerClanCampaign(nowUtc = Date.now()): { triggered: boolean; campaignId?: string } {
   const res = openClanCampaign({ force: false, nowUtc });
   return res.ok ? { triggered: true, campaignId: res.campaignId } : { triggered: false };
+}
+
+/**
+ * 供 runtime 世界主循环与启动恢复统一调用：
+ * 1) 按 UTC 截止时间推进/结算已存在的活跃战役（即使空服冻结也如实推进时限）；
+ * 2) 仅在世界未冻结时，按危机阈值与冷却期尝试自然触发「破隐出世」跨势力战役。
+ * 内部兜底捕获异常，绝不阻塞世界时钟或服务启动。
+ */
+export function maintainClanCampaigns(
+  nowUtc = Date.now(),
+  worldFrozen = false,
+  windowScale = WORLD_INCIDENT_WINDOW_SCALE
+): { advanced: number; triggered: boolean; campaignId?: string } {
+  try {
+    const advanced = evaluateClanCampaigns(nowUtc, windowScale);
+    if (worldFrozen) return { advanced, triggered: false };
+    const res = maybeTriggerClanCampaign(nowUtc);
+    return { advanced, ...res };
+  } catch {
+    return { advanced: 0, triggered: false };
+  }
 }
 
 interface PendingWorldPatch {

@@ -21,6 +21,7 @@ import { worldIncidentUiView } from './world-incident-view.ts';
 import { chapter4View } from '../domain/chapter4-view.ts';
 import { asksIncident } from '../domain/world-incident/visibility.ts';
 import { maintainWorldIncidents, worldIncidentView, worldIncidentTalkContext, worldIncidentEnabled, openSectOffices } from './world-incident-runtime.ts';
+import { maintainClanCampaigns } from './clan-campaigns-service.ts';
 import { contributeToIncident, claimIncidentReward } from '../db/repositories/world-incident-repo.ts';
 import { CONTRIBUTION_MESSAGES } from '../domain/actions/world-incident.ts';
 import {chapter4DiplomacyTalkView} from '../domain/chapter4-diplomacy.ts';
@@ -1809,6 +1810,7 @@ export function bootstrap(): { offlineReset: number; worldResumed: boolean; ai: 
    * 失败静默（拍卖不是启动前置条件，绝不能因为寄售表异常而起不来）。
    */
   maintainWorldIncidents({world:WORLD,nowUtc:Date.now(),worldFrozen:worldIdleStatus().frozen},true);
+  maintainClanCampaigns(Date.now(), worldIdleStatus().frozen);
   sweepExpiredAuctions(WORLD, Date.now(), AUCTION_EXPIRY_BATCH);
   /* 启动时也让坊市散修看一眼（有界、受开关与预算约束）。 */
   runNpcAuctionShoppers(WORLD, Date.now());
@@ -2041,6 +2043,7 @@ function logNpcMoves(before: Record<string, string>, reason: string): void {
  */
 function commitWorldEvolution() {
   maintainWorldIncidents({world:WORLD,nowUtc:Date.now(),worldFrozen:worldIdleStatus().frozen},true);
+  maintainClanCampaigns(Date.now(), worldIdleStatus().frozen);
   syncPartyState();
   pruneChatHistory();
   syncEscortTravelers(WORLD, loadEscortTravelers());
