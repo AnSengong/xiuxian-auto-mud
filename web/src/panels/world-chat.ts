@@ -13,12 +13,12 @@ export function renderWorldChatSection(): string {
     ? state.chatChannels
     : [{ id: 'world', kind: 'world', label: '全服传音' }];
   const activeCh = state.chatChannel || 'world';
-  const msgs = state.chatMessages.slice(-24);
+  const msgs = state.chatMessages.slice(-40);
 
   return `<section class="world-chat">
     <div class="section-title" style="display:flex;justify-content:space-between;align-items:center">
       <span>传音玉简 · 多人互通</span>
-      <span class="small muted">${msgs.length} 条</span>
+      <span class="small muted">最近 ${msgs.length} 条</span>
     </div>
     <div class="chat-tabs">
       ${channels.map(ch => {

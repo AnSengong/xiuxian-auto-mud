@@ -58,7 +58,9 @@ export function renderWorldIncidentsSection(): string {
       ${aftermath ? `<div class="small muted" style="margin-top:2px">${esc(aftermath)}</div>` : ''}
       ${rewardText ? `<div class="small ${bool(reward.pending) ? 'ok' : 'muted'}" style="margin-top:3px">${esc(rewardText)}</div>` : ''}
       ${hasRewardCtl ? `<div class="bag-acts" style="margin-top:4px">
-        <button class="btn tiny good" data-act="world-incident-act" data-card="${cardIdx}" data-reward="1" title="${esc(str(rewardCtl.reason) || str(rewardCtl.hint) || str(rewardCtl.label))}" ${state.busy || !bool(rewardCtl.enabled) ? 'disabled' : ''}>${esc(str(rewardCtl.label, '领取功勋'))}</button>
+        ${bool(rewardCtl.enabled)
+          ? `<button class="btn tiny good" data-act="world-incident-act" data-card="${cardIdx}" data-reward="1" title="${esc(str(rewardCtl.reason) || str(rewardCtl.hint) || str(rewardCtl.label))}" ${state.busy ? 'disabled' : ''}>${esc(str(rewardCtl.label, '领取功勋'))}</button>`
+          : `<button class="btn tiny good is-unavail" data-act="unavail-hint" data-reason="${esc(str(rewardCtl.reason) || str(rewardCtl.hint) || '当前暂不可领取事件功勋。')}" aria-disabled="true" title="${esc(str(rewardCtl.reason) || str(rewardCtl.hint) || str(rewardCtl.label))}">${esc(str(rewardCtl.label, '领取功勋'))}</button>`}
       </div>` : ''}
       ${controls.length ? `<div class="bag-acts" style="margin-top:5px;flex-wrap:wrap">
         ${controls.map((ctl, ctlIdx) => {
@@ -66,7 +68,11 @@ export function renderWorldIncidentsSection(): string {
           const label = str(ctl.label, '行动');
           const tip = str(ctl.reason) || str(ctl.hint);
           const confirmMsg = str(ctl.confirm);
-          return `<button class="btn tiny ${enabled ? 'good' : ''}" data-act="world-incident-act" data-card="${cardIdx}" data-ctl="${ctlIdx}" ${confirmMsg ? `data-confirm="${esc(confirmMsg)}"` : ''} title="${esc(tip)}" ${state.busy || !enabled ? 'disabled' : ''}>${esc(label)}</button>`;
+          if (!enabled) {
+            const why = tip || `${label}：当前条件尚未满足。`;
+            return `<button class="btn tiny is-unavail" data-act="unavail-hint" data-reason="${esc(why)}" aria-disabled="true" title="${esc(why)}">${esc(label)}</button>`;
+          }
+          return `<button class="btn tiny good" data-act="world-incident-act" data-card="${cardIdx}" data-ctl="${ctlIdx}" ${confirmMsg ? `data-confirm="${esc(confirmMsg)}"` : ''} title="${esc(tip)}" ${state.busy ? 'disabled' : ''}>${esc(label)}</button>`;
         }).join('')}
       </div>` : ''}
     </div>`;
@@ -109,7 +115,11 @@ export function renderWorldIncidentsSection(): string {
           ${controls.map(ctl => {
             const enabled = bool(ctl.enabled);
             const kind = str(ctl.contribKind);
-            return `<button class="btn tiny ${enabled ? 'primary' : ''}" data-act="campaign-contribute" data-id="${esc(cid)}" data-kind="${esc(kind)}" title="${esc(str(ctl.reason) || str(ctl.hint))}" ${state.busy || !enabled ? 'disabled' : ''}>${esc(str(ctl.label))}</button>`;
+            const why = str(ctl.reason) || str(ctl.hint) || '当前暂不可提交此项战役贡献。';
+            if (!enabled) {
+              return `<button class="btn tiny is-unavail" data-act="unavail-hint" data-reason="${esc(why)}" aria-disabled="true" title="${esc(why)}">${esc(str(ctl.label))}</button>`;
+            }
+            return `<button class="btn tiny primary" data-act="campaign-contribute" data-id="${esc(cid)}" data-kind="${esc(kind)}" title="${esc(why)}" ${state.busy ? 'disabled' : ''}>${esc(str(ctl.label))}</button>`;
           }).join('')}
         </div>` : ''}
       ` : ''}

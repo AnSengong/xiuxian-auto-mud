@@ -44,14 +44,23 @@ export function renderSecretRealmHtml(): string {
     return `<div class="scene-life-strip secret-realm-box">
       <div class="kv" style="width:100%">
         <span><span class="chip world">秘境入口</span> <strong>${esc(str(ent.name))}</strong> <span class="small muted">${esc(str(ent.levelText))} · ${esc(str(ent.dangerText))}</span></span>
-        <button class="btn tiny ${ok ? 'primary' : ''}" data-act="secret-realm-act" data-sr="enter" title="${esc(str(ent.reason) || str(ent.costText))}" ${state.busy || !ok ? 'disabled' : ''}>进入秘境</button>
+        ${ok
+          ? `<button class="btn tiny primary" data-act="secret-realm-act" data-sr="enter" title="${esc(str(ent.costText))}" ${state.busy ? 'disabled' : ''}>进入秘境</button>`
+          : `<button class="btn tiny is-unavail" data-act="unavail-hint" data-reason="${esc(str(ent.reason) || '当前暂不可进入秘境。')}" aria-disabled="true" title="${esc(str(ent.reason) || str(ent.costText))}">进入秘境</button>`}
       </div>
       <div class="small muted">${esc(str(ent.lore))}</div>
       <div class="small muted">${esc(str(ent.openText))} · ${esc(str(ent.dailyText))} · ${esc(str(ent.tokenText))}</div>
       ${!ok && str(ent.reason) ? `<div class="small warn">${esc(str(ent.reason))}</div>` : ''}
       ${exchange.length ? `<div class="bag-acts" style="flex-wrap:wrap;margin-top:3px">
         <span class="small muted">守境台兑换：</span>
-        ${exchange.map((ex, idx) => `<button class="btn tiny ${bool(ex.ok) ? 'good' : 'ghost'}" data-act="secret-realm-act" data-sr="exchange:${idx}" title="${esc(str(ex.reason) || `${str(ex.desc)}（${str(ex.costText)}）`)}" ${state.busy || !bool(ex.ok) ? 'disabled' : ''}>${esc(str(ex.name))}（${esc(str(ex.costText))}）</button>`).join('')}
+        ${exchange.map((ex, idx) => {
+          const exOk = bool(ex.ok);
+          const exTip = str(ex.reason) || `${str(ex.desc)}（${str(ex.costText)}）`;
+          if (!exOk) {
+            return `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="${esc(exTip)}" aria-disabled="true" title="${esc(exTip)}">${esc(str(ex.name))}（${esc(str(ex.costText))}）</button>`;
+          }
+          return `<button class="btn tiny good" data-act="secret-realm-act" data-sr="exchange:${idx}" title="${esc(exTip)}" ${state.busy ? 'disabled' : ''}>${esc(str(ex.name))}（${esc(str(ex.costText))}）</button>`;
+        }).join('')}
       </div>` : ''}
     </div>`;
   }

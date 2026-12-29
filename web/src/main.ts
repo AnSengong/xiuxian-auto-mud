@@ -2,7 +2,7 @@ import './style.css';
 import { api, getToken, setToken, clearToken } from './api/client.ts';
 import {
   state, rec, arr, str, num, bool, esc,
-  pushLog, resetLogs, isAnyModalOpen, hasBlockingDecision,
+  pushLog, resetLogs, isAnyModalOpen, hasBlockingDecision, markChatChannelRead,
   type AccountTab, type AuctionSubTab, type BondsFilter, type CampaignSide,
   type FontScale, type LogFilter, type MobileTab, type Rec, type RightTab, type SettingsTab, type ThemeMode
 } from './state.ts';
@@ -208,7 +208,7 @@ function renderMobileNavHtml(): string {
   const pendingCount = arr(host.pendingRewards).length;
   const cultNeed = num(player.cultNeed);
   const cultFull = cultNeed > 0 && num(player.cult) >= cultNeed;
-  const sealedCount = arr(rec(host.worldEngine).entries).map(rec).filter(e => e.kind === 'letter' && !num(e.opened)).length;
+  const sealedCount = arr(rec(host.worldEngine).chronicle).map(rec).filter(e => e.kind === 'letter' && !num(e.opened)).length;
   const partyInvites = arr(rec(snap.partyUi).invitations).length;
   const worldAlerts = sealedCount + partyInvites;
 
@@ -356,7 +356,7 @@ function appendOutcomeEvents(data: Rec): void {
     } else if (t === 'move') {
       pushLog({ key, kind: 'ambient', tag: '行脚', text, compact: true });
     } else {
-      pushLog({ key, kind: 'fact', tag: '行历', text, compact: t === 'sys' && text.length < 44 });
+      pushLog({ key, kind: 'fact', tag: '行历', text, compact: (t === 'sys' && text.length < 44) || text.length < 28 });
     }
   }
   if (waitingNpcReply || typeof data.talkTurnId === 'string') {
@@ -426,7 +426,7 @@ async function syncNewEvents(playerId: string): Promise<void> {
     } else if (t === 'move') {
       pushLog({ key, kind: 'ambient', tag: '行脚', text, compact: true });
     } else {
-      pushLog({ key, kind: 'fact', tag: '世事动静', text, compact: t === 'sys' && text.length < 44 });
+      pushLog({ key, kind: 'fact', tag: '世事动静', text, compact: (t === 'sys' && text.length < 44) || text.length < 28 });
     }
   }
   const serverLast = num(r.data.last, 0);
@@ -469,20 +469,51 @@ async function fetchNpcActions(npcId: string): Promise<void> {
   }
 }
 
+function syncChatMessages(channel: string, msgs: Rec[]): void {
+  const ch = channel || 'world';
+  state.chatMessages = msgs;
+  if (state.rightTab === 'chat' || state.chatLastSeen[ch] === undefined) {
+    markChatChannelRead(ch, msgs);
+  }
+}
+
 async function fetchWorldChat(): Promise<void> {
   const r = await api.worldChatList(state.chatChannel, 0);
   if (r.ok && r.data) {
     const channels = arr(r.data.channels).map(rec);
     if (channels.length) state.chatChannels = channels;
-    state.chatMessages = arr(r.data.messages).map(rec);
+    syncChatMessages(state.chatChannel, arr(r.data.messages).map(rec));
   } else if (r.status === 403 && state.chatChannel !== 'world') {
     state.chatChannel = 'world';
     const fallback = await api.worldChatList('world', 0);
     if (fallback.ok && fallback.data) {
       state.chatChannels = arr(fallback.data.channels).map(rec);
-      state.chatMessages = arr(fallback.data.messages).map(rec);
+      syncChatMessages('world', arr(fallback.data.messages).map(rec));
     }
   }
+}
+
+function resetAccountUiState(): void {
+  resetLogs();
+  state.meInfo = {};
+  state.prevStats = null;
+  state.statDeltas = [];
+  state.ceremony = null;
+  state.talkTargetId = '';
+  state.talkDraft = '';
+  state.npcActionView = null;
+  state.npcActionSubTab = '';
+  state.bagSel = '';
+  state.readingEntry = '';
+  state.routeDraft = [];
+  state.routeDirty = false;
+  state.breakthroughOpen = false;
+  state.btBreakPill = '';
+  state.btProtectPill = '';
+  state.pauseBannerDismissed = false;
+  state.expandedTraits.clear();
+  state.chatChannel = 'world';
+  lastSlotHtml.clear();
 }
 
 async function refresh(includeAi = false): Promise<void> {
@@ -508,7 +539,7 @@ async function refresh(includeAi = false): Promise<void> {
 
   if (h.status === 401) {
     clearToken();
-    resetLogs();
+    resetAccountUiState();
     if (await ensureLogin()) return refresh(true);
     return;
   }
@@ -543,7 +574,7 @@ async function refresh(includeAi = false): Promise<void> {
   if (wc.ok && wc.data) {
     const chs = arr(wc.data.channels).map(rec);
     if (chs.length) state.chatChannels = chs;
-    state.chatMessages = arr(wc.data.messages).map(rec);
+    syncChatMessages(state.chatChannel, arr(wc.data.messages).map(rec));
   }
   if (state.talkTargetId) {
     const presentIds = arr(rec(state.status.snapshot).npcs).map(n => str(rec(n).id));
@@ -679,7 +710,7 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     patchSlot('slot-scene', renderSceneCardHtml());
   },
   'dyn-art-generate': (el) => {
-    const branchId = el.dataset.branch ?? '';
+    const branchId = el.dataset.id || el.dataset.branch || '';
     if (!branchId) return;
     void withBusy(async () => {
       const r = await api.dynamicMapGenerateArt(branchId);
@@ -914,11 +945,8 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
       const token = str(rec(r.data).token);
       if (!r.ok || !token) { showToast('注册失败：' + (str(rec(r.data).hint) || str(rec(r.data).error) || r.error || 'unknown'), true); return; }
       setToken(token);
-      resetLogs();
-      state.meInfo = {};
-      state.talkTargetId = '';
+      resetAccountUiState();
       state.accountOpen = false;
-      lastSlotHtml.clear();
       const me = await api.me();
       if (me.ok && me.data) state.meInfo = rec(rec(me.data).player);
       showToast('新账号注册成功，已切换至新角色');
@@ -933,12 +961,8 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
       const token = str(rec(r.data).token);
       if (!r.ok || !token) { showToast('登录失败：账号或口令有误', true); return; }
       setToken(token);
-      resetLogs();
-      state.meInfo = {};
-      state.talkTargetId = '';
-      state.chatChannel = 'world';
+      resetAccountUiState();
       state.accountOpen = false;
-      lastSlotHtml.clear();
       const me = await api.me();
       if (me.ok && me.data) state.meInfo = rec(rec(me.data).player);
       showToast('已切换至账号「' + str(rec(rec(r.data).player).name, email) + '」');
@@ -956,13 +980,12 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
       showToast('道号已更改为「' + name + '」');
     }, '修改道号中…');
   },
-  'world-chat-toggle': () => {
-    state.chatOpen = !state.chatOpen;
-    patchSlot('slot-right', renderRightHtml(), true);
-  },
   'right-tab': (el) => {
     const tab = (el.dataset.tab ?? 'life') as RightTab;
     state.rightTab = tab;
+    if (tab === 'chat') {
+      markChatChannelRead(state.chatChannel, state.chatMessages);
+    }
     patchSlot('slot-right', renderRightHtml(), false);
     const sb = document.querySelector('#slot-right .sidebar');
     if (sb) sb.scrollTop = 0;
@@ -1044,6 +1067,18 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
       if (!r.ok) showToast('入场未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
       else showToast('已步入专场拍卖会场');
     }, '步入会场中…');
+  },
+  'auc-fair-leave': (el) => {
+    const owner = str(rec(rec(state.status.snapshot).player).id);
+    const fairId = el.dataset.fair ?? '';
+    if (!owner || !fairId) return;
+    const proof = { owner, requestId: `ui_flve_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`, fairId };
+    void withBusy(async () => {
+      const r = await api.action({ type: 'fair_leave', text: JSON.stringify(proof) });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('离场未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+      else showToast('已离开拍卖会场（委托代拍继续有效）');
+    }, '离开会场中…');
   },
   'auc-fair-bid': (el) => {
     const owner = str(rec(rec(state.status.snapshot).player).id);
@@ -1271,14 +1306,9 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
   'restart-confirm': () => {
     void withBusy(async () => {
       clearToken();
-      resetLogs();
+      resetAccountUiState();
       state.settingsOpen = false;
       state.confirmRestart = false;
-      state.talkTargetId = '';
-      state.talkDraft = '';
-      state.readingEntry = '';
-      state.routeDirty = false;
-      lastSlotHtml.clear();
       await ensureLogin();
       await fetchAiStatus();
       showToast('已重新入世');
@@ -1879,6 +1909,12 @@ document.addEventListener('click', (ev) => {
 document.addEventListener('submit', (ev) => {
   const form = ev.target as HTMLFormElement | null;
   if (!form) return;
+  const fName = form.dataset.form ?? '';
+  if (['account-bind', 'account-register', 'account-login', 'account-rename', 'save-ai'].includes(fName)) {
+    ev.preventDefault();
+    handlers[fName]?.(form);
+    return;
+  }
   if (form.dataset.form === 'auc-list') {
     ev.preventDefault();
     const owner = str(rec(rec(state.status.snapshot).player).id);
@@ -1972,6 +2008,34 @@ document.addEventListener('submit', (ev) => {
       if (!r.ok) showToast('送拍失败：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
       else showToast(`已送拍 ${itemKey} ×${count}`);
     }, '送拍登记中…');
+    return;
+  }
+  if (form.dataset.form === 'auc-fair-proxy') {
+    ev.preventDefault();
+    const owner = str(rec(rec(state.status.snapshot).player).id);
+    const fairId = form.dataset.fair ?? '';
+    const seq = Number(form.dataset.seq ?? 0);
+    const minCeiling = Math.max(1, Number(form.dataset.min ?? 1));
+    const input = form.querySelector('input[name="ceiling"]') as HTMLInputElement | null;
+    const price = Math.trunc(Number(input?.value ?? 0));
+    if (!owner || !fairId || seq < 1) return;
+    if (!Number.isFinite(price) || price < minCeiling) {
+      showToast(`委托上限不能低于 ${minCeiling} 灵石`, true);
+      return;
+    }
+    const proof = {
+      owner,
+      requestId: `ui_fpx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      fairId,
+      seq,
+      price
+    };
+    void withBusy(async () => {
+      const r = await api.action({ type: 'fair_proxy', text: JSON.stringify(proof) });
+      appendOutcomeEvents(rec(r.data));
+      if (!r.ok) showToast('委托代拍未成：' + errorLabel(str(rec(r.data).error) || r.error || 'unknown'), true);
+      else showToast(`已提交 #${seq} 委托代拍（上限 ${price} 灵石）`);
+    }, '提交委托代拍中…');
     return;
   }
   if (form.dataset.form === 'world-chat') {
@@ -2159,7 +2223,7 @@ document.addEventListener('keydown', (ev) => {
   if (isAnyModalOpen() || state.busy) return;
 
   const k = ev.key.toLowerCase();
-  if (['1', '2', '3', '4'].includes(k)) {
+  if (['1', '2', '3', '4', '5'].includes(k)) {
     const choices = Array.from(document.querySelectorAll('#slot-dock .choice:not(:disabled)')) as HTMLElement[];
     const idx = Number(k) - 1;
     if (choices[idx]) {

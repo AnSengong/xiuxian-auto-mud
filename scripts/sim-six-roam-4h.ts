@@ -587,7 +587,7 @@ async function participateInCampaigns(a: AgentCtx): Promise<boolean> {
           log('CAMPAIGN', ev);
         }
       }
-    } else if (status === 'settled' && camp.rewardClaimed !== true && num(camp.myPoints) > 0) {
+    } else if (status === 'settled' && (camp.canClaimReward === true || (camp.rewardClaimed !== true && num(camp.myTotalPoints) > 0))) {
       const cl = await api(a, 'POST', '/host/campaigns/claim', { campaignId: cid }, [400]);
       if (cl.ok && cl.data.ok === true && cl.data.alreadyClaimed !== true) {
         a.campaignClaims++;
@@ -602,23 +602,31 @@ async function participateInCampaigns(a: AgentCtx): Promise<boolean> {
   return acted;
 }
 
-/** 定期大型拍卖会（auctionFair）全自动参与：announced 送拍+委托代拍；opening/lot_active 赶赴云集大街入场并举牌 */
+/** 定期大型拍卖会（auctionFair）全自动参与：announced 送拍+委托代拍；临开拍8分钟或 opening/lot_active 赶赴云集大街入场并举牌 */
 async function participateInAuctionFair(a: AgentCtx, snap: Rec): Promise<boolean> {
   const af = rec(snap.auctionFair);
   const fid = str(af.id);
   const phase = str(af.phase);
   if (!fid || !phase || phase === 'scheduled' || phase === 'closed') return false;
 
-  // 若拍卖会进入 announced / opening / lot_active，朝云集大街 (yj_jie) 赶去！
+  const lots = arr(af.lots).map(rec);
+  const hasUnproxiedLot = lots.some(l => l.isMine !== true && !l.myProxy && !a.fairProxiedKeys.has(`${fid}:${num(l.seq)}`));
+  const needsConsign = phase === 'announced' && af.canConsign === true && !a.fairConsignedIds.has(fid) && !lots.some(l => l.isMine === true);
+  const msUntilStart = num(af.startsAtUtc) > 0 ? num(af.startsAtUtc) - Date.now() : 0;
+  const urgentOpen = phase === 'opening' || phase === 'lot_active' || phase === 'lot_settled' || (phase === 'announced' && msUntilStart <= 8 * 60_000);
+
+  // 若还在预告期且距离开拍 > 8 分钟、且已送拍/设好委托，不白等，继续外出漫游！
+  if (!urgentOpen && !needsConsign && !hasUnproxiedLot) return false;
+
   if (a.loc !== 'yj_jie') {
     await stepToward(a, 'yj_jie');
     return true;
   }
 
   let acted = false;
-  // 1) announced 阶段：送拍一件闲置物品 + 给第一件非自己的拍品提交委托代拍
+  // 1) announced 阶段：送拍一件闲置物品 + 给非自己的拍品提交委托代拍
   if (phase === 'announced') {
-    if (af.canConsign === true && !a.fairConsignedIds.has(fid) && a.stones >= 5) {
+    if (needsConsign && a.stones >= 5) {
       const consignables = arr(af.consignable).map(rec).filter(i => num(i.count) >= 1);
       const pick = consignables.find(i => ['紫玉兰', '灵芝草', '妖血', '玄铁矿', '蛇卵', '兽皮'].includes(str(i.name))) ?? consignables[0];
       if (pick) {
@@ -644,7 +652,6 @@ async function participateInAuctionFair(a: AgentCtx, snap: Rec): Promise<boolean
         }
       }
     }
-    const lots = arr(af.lots).map(rec);
     const targetLot = lots.find(l => l.isMine !== true && !l.myProxy && !a.fairProxiedKeys.has(`${fid}:${num(l.seq)}`));
     if (targetLot) {
       const seq = num(targetLot.seq);
@@ -673,7 +680,7 @@ async function participateInAuctionFair(a: AgentCtx, snap: Rec): Promise<boolean
     }
   }
 
-  // 2) opening / lot_active 阶段：入场 + 现场举牌！
+  // 2) opening / lot_active 阶段：入场 + 现场举牌！（对无委托的系统/NPC珍品如养元丹也积极举牌！）
   if (af.entered !== true && af.canEnter === true) {
     const eRes = await api(a, 'POST', '/action', {
       type: 'fair_enter',
@@ -687,7 +694,7 @@ async function participateInAuctionFair(a: AgentCtx, snap: Rec): Promise<boolean
       a.fairEnteredIds.add(fid);
       report.auctionFair.entries++;
       acted = true;
-      const ev = `[${a.name}] 正式入场参加定期拍卖会 ${fid}！（在场宾客 ${arr(af.crowd).length} 人）`;
+      const ev = `[${a.name}] 正式入场参加定期拍卖会 ${fid}！（在场宾客 ${arr(af.crowd).length} 人，拍品 ${lots.length} 件）`;
       report.auctionFair.events.push(ev);
       log('FAIR', ev);
     }
@@ -696,11 +703,10 @@ async function participateInAuctionFair(a: AgentCtx, snap: Rec): Promise<boolean
   if (phase === 'lot_active' && af.canBid === true) {
     const cur = rec(af.current);
     const seq = num(af.currentSeq);
-    const lots = arr(af.lots).map(rec);
     const curLot = lots.find(l => num(l.seq) === seq);
     const minNext = num(cur.minNextBid, num(curLot?.startPrice, 10));
     const rev = num(cur.revision, 1);
-    const cap = Math.min(a.stones - 10, Math.max(40, Math.floor(a.stones * 0.45)));
+    const cap = Math.min(a.stones - 10, Math.max(40, Math.floor(a.stones * 0.55)));
     if (seq >= 1 && cur.iAmHighest !== true && curLot?.isMine !== true && !curLot?.myProxy && minNext <= cap && minNext >= 1) {
       const bRes = await api(a, 'POST', '/action', {
         type: 'fair_bid',
@@ -723,7 +729,8 @@ async function participateInAuctionFair(a: AgentCtx, snap: Rec): Promise<boolean
       }
     }
   }
-  return acted;
+  // 临开拍或拍卖进行中留在云集大街守候，避免误离开会场
+  return acted || urgentOpen;
 }
 
 /** 坊市常设真竞价（含 NPC 竞价员介入）与一口价交易（当角色漫游到云集大街 yj_jie 时自然参与） */

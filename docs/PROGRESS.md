@@ -690,6 +690,18 @@
   - `npm run verify` 120/120 仓内业务与防幻觉断言全部通过（仅外部只读源仓 `.code-graph/*.db-wal` 变动触发 1 条目录核对提示，与本仓无关）。
 - 遗留/备注：无。
 
+### 2026-12-29 · fix/feat(web): 修复前端隐蔽交互缺陷并打磨叙事去重、行囊格子、传音未读与多人拍卖/提示体验（本次提交）
+
+- 内容：
+  1. **修复 3 处交互与角标缺陷**（`web/src/main.ts`、`web/src/state.ts`、`web/src/panels/right.ts`、`web/src/panels/world-chat.ts`）：修复「挥毫绘景」按钮 `data-id` / `dataset.branch` 不匹配导致点击无响应的问题；修复移动端底部「江湖世事」误读 `worldEngine.entries`（应为 `chronicle`）导致未拆信红点恒为 0 的问题；传音红点改为按频道已读水位统计真实未读数（首次载入不将旧历史标红，进入「传音」即清零），面板展示与后端 40 条缓冲对齐。
+  2. **阅读与视觉交互打磨**（`web/src/state.ts`、`web/src/main.ts`、`web/src/panels/left.ts`、`web/src/panels/right.ts`、`web/src/style.css`）：`pushLog` 实时 6 秒窗口去重补齐 `prev.ruleFact` 与跨势力战役广播比对，消除奇遇融合卡与跨势力战役在叙事流中双卡复读，并压缩 28 字内短数值行避免撑大「当下实时」卡；行囊格子由首字单字改为两行短名便于一眼区分；左栏词条标题防挤压折行；右栏稀缺机缘将已归属/已过期且本人未参与的旧条目默认折叠至「近期已落定」。
+  3. **多人拍卖代拍/离场、统一原因提示、表单回车与切号状态收口**（`web/src/panels/auction.ts`、`web/src/panels/party.ts`、`web/src/panels/world-incidents.ts`、`web/src/panels/secret-realm.ts`、`web/src/panels/scene-card.ts`、`web/src/modals/account.ts`、`web/src/modals/settings.ts`、`web/src/modals/breakthrough.ts`、`web/src/modals/map.ts`、`web/src/modals/hotkeys.ts`、`web/src/i18n.ts`、`web/src/main.ts`）：专场拍卖会拍品名录补齐「委托代拍」上限提交表单、「离开会场」按钮及错误码汉化；全站规则不可用按钮（坊市、同行小队、天下大势、秘境、地界简图雇车/御剑、场景隐世宗门/家族/察微）统一为可聚焦点击弹中文原因的 `is-unavail` 伪禁用态；快捷键补齐数字键 `5`；新增 `resetAccountUiState()` 消除切号/重开残留假数值红字与旧 NPC 卡片；修复「设置 → 重开一世」确认框夜读刺眼亮底；账号弹窗与模型配置补齐 `<form>` 回车提交；冲关准备弹窗补齐 `role="dialog" aria-modal="true"`；清理未使用的 `'world-chat-toggle'` 死处理器；并同步收录 `scripts/sim-six-roam-4h.ts` 拍卖会临开拍留场优化。
+- 涉及文件：`web/src/state.ts`、`web/src/main.ts`、`web/src/i18n.ts`、`web/src/style.css`、`web/src/panels/left.ts`、`web/src/panels/right.ts`、`web/src/panels/world-chat.ts`、`web/src/panels/auction.ts`、`web/src/panels/party.ts`、`web/src/panels/world-incidents.ts`、`web/src/panels/secret-realm.ts`、`web/src/panels/scene-card.ts`、`web/src/modals/account.ts`、`web/src/modals/settings.ts`、`web/src/modals/breakthrough.ts`、`web/src/modals/map.ts`、`web/src/modals/hotkeys.ts`、`scripts/sim-six-roam-4h.ts`、`docs/PROGRESS.md`。
+- 验证：
+  - `npm run check`（server + web `tsc --noEmit`）与 `npm run build`（Vite 27 modules，434ms）均 0 错误通过；
+  - `http://127.0.0.1:3100/` 两轮真浏览器实机核验（桌面 `1440×900` 昼/夜读 + 移动端 `390×844`）：0 控制台报错、0 页面报错、0 个 HTTP 4xx/5xx；逐项确认行囊短名、传音真实未读与 `最近 40 条`、稀缺 `近期已落定` 折叠、全站 `is-unavail` 原因提示、快捷键 `1 – 5`、夜读重开确认框暗色样式、重开切号零假 `.stat-delta`、账号改名回车提交与移动端三页签均正常。
+- 遗留/备注：无。
+
 ## 进行中（未提交，不在主干）
 
 - 无。

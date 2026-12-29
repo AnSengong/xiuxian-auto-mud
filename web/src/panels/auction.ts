@@ -113,8 +113,12 @@ function renderFixedTab(
           <div class="kv small muted" style="margin-top:2px">
             <span>${esc(fmtTimeLeft(num(l.expiresAtUtc)))}</span>
             ${isMine
-              ? `<span class="bag-acts"><span class="chip fact">我的挂单</span><button class="btn tiny ghost" data-act="auc-cancel" data-id="${esc(lid)}" data-rev="${rev}" ${state.busy || !canTrade ? 'disabled' : ''}>撤单</button></span>`
-              : `<button class="btn tiny ${canTrade ? 'good' : ''}" data-act="auc-buy" data-id="${esc(lid)}" data-rev="${rev}" data-max="${num(l.remaining)}" ${state.busy || !canTrade ? 'disabled' : ''}>买 1 件</button>`}
+              ? `<span class="bag-acts"><span class="chip fact">我的挂单</span>${canTrade
+                ? `<button class="btn tiny ghost" data-act="auc-cancel" data-id="${esc(lid)}" data-rev="${rev}" ${state.busy ? 'disabled' : ''}>撤单</button>`
+                : `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="${esc(blocked || '需前往云集大街坊市方可撤单。')}" aria-disabled="true" title="${esc(blocked || '需前往云集大街坊市方可撤单。')}">撤单</button>`}</span>`
+              : (canTrade
+                ? `<button class="btn tiny good" data-act="auc-buy" data-id="${esc(lid)}" data-rev="${rev}" data-max="${num(l.remaining)}" ${state.busy ? 'disabled' : ''}>买 1 件</button>`
+                : `<button class="btn tiny is-unavail" data-act="unavail-hint" data-reason="${esc(blocked || '需前往云集大街坊市方可购买。')}" aria-disabled="true" title="${esc(blocked || '需前往云集大街坊市方可购买。')}">买 1 件</button>`)}
           </div>
         </div>`;
       }).join('') : '<div class="small muted">坊市柜台眼下尚无在售挂单。</div>'}
@@ -134,7 +138,9 @@ function renderFixedTab(
               <div class="auc-form-row">
                 <label class="auc-field"><span>数量</span><input id="auc-list-count" type="number" min="1" max="${firstMax}" value="1" aria-label="数量" /></label>
                 <label class="auc-field"><span>单价</span><input id="auc-list-price" type="number" min="1" max="999999" value="10" aria-label="单价" /></label>
-                <button class="btn tiny primary" type="submit" ${state.busy || !canTrade ? 'disabled' : ''}>上架</button>
+                ${canTrade
+                  ? `<button class="btn tiny primary" type="submit" ${state.busy ? 'disabled' : ''}>上架</button>`
+                  : `<button class="btn tiny primary is-unavail" type="button" data-act="unavail-hint" data-reason="${esc(blocked || '需前往云集大街坊市方可上架寄售。')}" aria-disabled="true" title="${esc(blocked || '需前往云集大街坊市方可上架寄售。')}">上架</button>`}
               </div>
               <div class="small muted">挂单时预扣手续费（总价 ${(num(fees.listingFeeBp, 200) / 100).toFixed(0)}%，最低 ${num(fees.minListingFee, 1)} 灵石，撤单不退）。</div>
             </form>`
@@ -147,7 +153,9 @@ function renderFixedTab(
         <div class="kv small">
           <span><strong>${esc(str(o.itemKey))}</strong> ${num(o.remaining)}/${num(o.totalCount)} · ${num(o.unitPrice)}灵石</span>
           ${str(o.status) === 'active'
-            ? `<button class="btn tiny ghost" data-act="auc-cancel" data-id="${esc(str(o.id))}" data-rev="${num(o.revision)}" ${state.busy || !canTrade ? 'disabled' : ''}>撤单</button>`
+            ? (canTrade
+              ? `<button class="btn tiny ghost" data-act="auc-cancel" data-id="${esc(str(o.id))}" data-rev="${num(o.revision)}" ${state.busy ? 'disabled' : ''}>撤单</button>`
+              : `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="${esc(blocked || '需前往云集大街坊市方可撤单。')}" aria-disabled="true" title="${esc(blocked || '需前往云集大街坊市方可撤单。')}">撤单</button>`)
             : `<span class="chip">${esc(str(o.status) === 'sold' ? '已售罄' : str(o.status) === 'cancelled' ? '已撤单' : '已到期')}</span>`}
         </div>
       </div>`).join('')}
@@ -188,7 +196,9 @@ function renderBidTab(
               ? '<span class="small muted">这是你的拍品</span>'
               : iAmHighest
                 ? '<span class="small ok">你当前领先</span>'
-                : `<button class="btn tiny ${canTrade ? 'primary' : ''}" data-act="auc-bid-place" data-id="${esc(lid)}" data-rev="${rev}" data-amount="${minBid}" ${state.busy || !canTrade ? 'disabled' : ''}>出价 ${minBid} 灵石</button>`}
+                : (canTrade
+                  ? `<button class="btn tiny primary" data-act="auc-bid-place" data-id="${esc(lid)}" data-rev="${rev}" data-amount="${minBid}" ${state.busy ? 'disabled' : ''}>出价 ${minBid} 灵石</button>`
+                  : `<button class="btn tiny is-unavail" data-act="unavail-hint" data-reason="${esc(blocked || '需前往云集大街坊市方可参与竞价。')}" aria-disabled="true" title="${esc(blocked || '需前往云集大街坊市方可参与竞价。')}">出价 ${minBid} 灵石</button>`)}
           </div>
         </div>`;
       }).join('') : '<div class="small muted">当前没有正在进行的竞价拍品。</div>'}
@@ -206,7 +216,9 @@ function renderBidTab(
             <div class="auc-form-row">
               <label class="auc-field"><span>数量</span><input id="auc-bid-count" type="number" min="1" max="${Math.max(1, num(tradeableItems[0]?.count, 1))}" value="1" aria-label="数量" /></label>
               <label class="auc-field"><span>起拍</span><input id="auc-bid-start" type="number" min="1" max="999999" value="15" aria-label="起拍价" /></label>
-              <button class="btn tiny primary" type="submit" ${state.busy || !canTrade ? 'disabled' : ''}>开拍(1时)</button>
+              ${canTrade
+                ? `<button class="btn tiny primary" type="submit" ${state.busy ? 'disabled' : ''}>开拍(1时)</button>`
+                : `<button class="btn tiny primary is-unavail" type="button" data-act="unavail-hint" data-reason="${esc(blocked || '需前往云集大街坊市方可发起竞价开拍。')}" aria-disabled="true" title="${esc(blocked || '需前往云集大街坊市方可发起竞价开拍。')}">开拍(1时)</button>`}
             </div>
             <div class="small muted">开拍预扣最低 1 灵石挂单费，满 1 小时自动落槌（场内散修/NPC 亦会参与竞拍）。</div>
           </form>`
@@ -237,7 +249,7 @@ function renderFairTab(fair: Record<string, unknown>, lots: Record<string, unkno
       <div class="small muted">开场：第 ${num(fair.startDay)} 日 · ${crowd.length} 位场内散修/宾客</div>
       ${phase === 'scheduled' ? `<div class="small muted" style="margin-top:2px">指引：第 ${num(fair.startDay)} 日将在云集大街开场，届时可提前送拍或步入会场举牌竞价。</div>` : ''}
       ${!entered && canEnter ? `<div style="margin-top:4px"><button class="btn tiny primary" data-act="auc-fair-enter" data-fair="${esc(fairId)}" ${state.busy ? 'disabled' : ''}>步入会场</button></div>` : ''}
-      ${entered ? '<div class="small ok" style="margin-top:3px">已入场就座</div>' : ''}
+      ${entered ? `<div class="kv small" style="margin-top:4px"><span class="ok">已入场就座</span><button class="btn tiny ghost" data-act="auc-fair-leave" data-fair="${esc(fairId)}" title="离开专场拍卖会场（已提交的委托代拍继续有效）" ${state.busy ? 'disabled' : ''}>离开会场</button></div>` : ''}
     </div>
 
     ${str(current.id) ? `<div class="party-card campaign-card">
@@ -249,7 +261,9 @@ function renderFairTab(fair: Record<string, unknown>, lots: Record<string, unkno
       <div class="bag-acts" style="margin-top:4px">
         ${bool(current.iAmHighest)
           ? '<span class="small ok">你当前领先</span>'
-          : `<button class="btn tiny primary" data-act="auc-fair-bid" data-fair="${esc(fairId)}" data-seq="${num(fair.currentSeq)}" data-price="${num(current.minNextBid)}" data-rev="${num(current.revision)}" ${state.busy || !canBid ? 'disabled' : ''}>举牌 ${num(current.minNextBid)} 灵石</button>`}
+          : (canBid
+            ? `<button class="btn tiny primary" data-act="auc-fair-bid" data-fair="${esc(fairId)}" data-seq="${num(fair.currentSeq)}" data-price="${num(current.minNextBid)}" data-rev="${num(current.revision)}" ${state.busy ? 'disabled' : ''}>举牌 ${num(current.minNextBid)} 灵石</button>`
+            : `<button class="btn tiny primary is-unavail" data-act="unavail-hint" data-reason="${esc(entered ? '当前暂不可举牌（若已设委托代拍将由系统自动加价）。' : '请先前往云集大街并步入会场，方可现场举牌。')}" aria-disabled="true" title="暂不可举牌">举牌 ${num(current.minNextBid)} 灵石</button>`)}
       </div>
     </div>` : ''}
 
@@ -258,13 +272,26 @@ function renderFairTab(fair: Record<string, unknown>, lots: Record<string, unkno
       ${lots.length ? lots.map(lot => {
         const seq = num(lot.seq);
         const proxy = rec(lot.myProxy);
+        const lotStatus = str(lot.status);
+        const canProxyLot = ['announced', 'opening', 'lot_active', 'lot_settled'].includes(phase)
+          && ['queued', 'active'].includes(lotStatus)
+          && !bool(lot.isMine)
+          && num(proxy.ceiling) <= 0;
+        const minCeiling = lotStatus === 'active' && num(fair.currentSeq) === seq && num(current.minNextBid) > 0
+          ? num(current.minNextBid)
+          : Math.max(1, num(lot.startPrice, 1));
         return `<div class="party-cand-row">
           <div class="kv small">
             <span>#${seq} <strong>${esc(str(lot.itemKey))}</strong> ×${num(lot.count)}</span>
             <span class="muted">起拍 ${num(lot.startPrice)}${lot.amount !== null ? ` · 成交 ${num(lot.amount)}` : ''}</span>
           </div>
-          <div class="small muted">${esc(FAIR_LOT_STATUS_LABEL[str(lot.status)] ?? str(lot.status))}${str(lot.winnerLabel) ? ` · 得主 ${esc(str(lot.winnerLabel))}` : ''}${num(proxy.ceiling) > 0 ? ` · 委托上限 ${num(proxy.ceiling)}` : ''}</div>
+          <div class="small muted">${esc(FAIR_LOT_STATUS_LABEL[lotStatus] ?? lotStatus)}${str(lot.winnerLabel) ? ` · 得主 ${esc(str(lot.winnerLabel))}` : ''}${num(proxy.ceiling) > 0 ? ` · <span class="ok">委托上限 ${num(proxy.ceiling)}</span>` : ''}</div>
           ${bool(lot.isMine) && canConsign ? `<div style="margin-top:2px"><button class="btn tiny ghost" data-act="auc-fair-withdraw" data-fair="${esc(fairId)}" data-seq="${seq}" ${state.busy ? 'disabled' : ''}>撤回送拍</button></div>` : ''}
+          ${canProxyLot ? `<form class="fair-proxy-form" novalidate data-form="auc-fair-proxy" data-fair="${esc(fairId)}" data-seq="${seq}" data-min="${minCeiling}">
+            <span class="small muted">上限</span>
+            <input type="number" name="ceiling" min="${minCeiling}" max="999999" value="${minCeiling}" aria-label="拍品 #${seq} 委托代拍上限" />
+            <button class="btn tiny good" type="submit" title="预托押金由拍卖行按最小加价代拍，成交时才收代拍费" ${state.busy ? 'disabled' : ''}>委托代拍</button>
+          </form>` : ''}
         </div>`;
       }).join('') : '<div class="small muted">本场暂未公布拍品。</div>'}
     </div>

@@ -43,7 +43,7 @@ function renderBagHtml(view: Array<Record<string, unknown>>, bagCap: number, bus
     const grade = GRADE_CLS[str(v.grade)] ?? 'g-mortal';
     const qty = num(v.n, 1);
     return `<button class="bag-cell ${grade}${keyOf(v) === selKey ? ' sel' : ''}${v.equipped === true ? ' worn' : ''}" data-act="bag-select" data-key="${esc(keyOf(v))}" title="${esc(name)}" aria-label="${esc(name)} ×${qty}" aria-pressed="${keyOf(v) === selKey}">
-      <span class="bag-glyph">${esc(name.slice(0, 1))}</span>
+      <span class="bag-label">${esc(name)}</span>
       ${qty > 1 ? `<span class="bag-qty">${qty}</span>` : ''}
       ${v.equipped === true ? '<span class="bag-worn">佩</span>' : ''}
       ${v.quest ? '<span class="bag-quest">任</span>' : ''}
@@ -218,7 +218,7 @@ export function renderLeftHtml(): string {
         return `<div class="trait-card ${isExpanded ? 'is-expanded' : ''}" title="${esc(fullTip)}">
           <div class="trait-head">
             <span class="trait-name"><span class="chip ${isInnate ? 'fact' : 'good'}">${esc(str(t.kindLabel))}</span> <strong>${esc(str(t.name))}</strong></span>
-            <span class="bag-acts">
+            <span class="bag-acts trait-acts">
               ${hasExpandable ? `<button class="btn tiny ghost" data-act="toggle-trait" data-id="${esc(tid)}" aria-expanded="${isExpanded}" title="${isExpanded ? '收起命格全文' : '展开查看完整批注与伏笔'}">${isExpanded ? '收起' : '详情'}</button>` : ''}
               ${isRule ? `<button class="btn tiny ghost" data-act="trait-forge" data-id="${esc(tid)}" title="以大模型深化此条批注与伏笔（不改数值）" ${state.busy ? 'disabled' : ''}>演命</button>` : ''}
               ${!isInnate ? `<button class="btn tiny ghost" data-act="trait-dismiss" data-id="${esc(tid)}" title="遗忘此后天词条以腾出槽位" ${state.busy ? 'disabled' : ''}>忘</button>` : ''}

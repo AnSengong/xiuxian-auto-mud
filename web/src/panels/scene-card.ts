@@ -70,9 +70,13 @@ export function renderSceneCardHtml(): string {
         <div class="small muted">${esc(str(localSect.intro))}</div>
         <div class="small muted">宗风：${esc(str(localSect.creed))} · 门主：${esc(str(localSect.leaderTitle))}${esc(str(localSect.leaderName))} · 招牌秘传：${esc(str(localSect.signatureArt))}</div>
         <div class="bag-acts" style="margin-top:2px">
-          <button class="btn tiny good" data-act="dyn-sect-visit" data-id="${esc(localSectId)}" data-kind="visit" ${state.busy || !canVisitSect ? 'disabled' : ''}>${canVisitSect ? '拜山论道' : '今日已访'}</button>
-          <button class="btn tiny" data-act="dyn-sect-visit" data-id="${esc(localSectId)}" data-kind="exchange" ${state.busy || !canVisitSect ? 'disabled' : ''}>以礼相交</button>
-          <button class="btn tiny ghost" data-act="dyn-sect-visit" data-id="${esc(localSectId)}" data-kind="challenge" ${state.busy || !canVisitSect ? 'disabled' : ''}>登门切磋</button>
+          ${canVisitSect
+            ? `<button class="btn tiny good" data-act="dyn-sect-visit" data-id="${esc(localSectId)}" data-kind="visit" ${state.busy ? 'disabled' : ''}>拜山论道</button>
+               <button class="btn tiny" data-act="dyn-sect-visit" data-id="${esc(localSectId)}" data-kind="exchange" ${state.busy ? 'disabled' : ''}>以礼相交</button>
+               <button class="btn tiny ghost" data-act="dyn-sect-visit" data-id="${esc(localSectId)}" data-kind="challenge" ${state.busy ? 'disabled' : ''}>登门切磋</button>`
+            : `<button class="btn tiny good is-unavail" data-act="unavail-hint" data-reason="今日已拜访过该隐世宗门，明日再来。" aria-disabled="true" title="今日已访">今日已访</button>
+               <button class="btn tiny is-unavail" data-act="unavail-hint" data-reason="今日已拜访过该隐世宗门，明日再来。" aria-disabled="true" title="今日已访">以礼相交</button>
+               <button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="今日已拜访过该隐世宗门，明日再来。" aria-disabled="true" title="今日已访">登门切磋</button>`}
         </div>
       </div>`
     : '';
@@ -101,9 +105,13 @@ export function renderSceneCardHtml(): string {
           <div class="small muted">${esc(str(localClan.secretIntro))}</div>
           <div class="small muted">家规：${esc(str(localClan.creed))} · 家主：${esc(str(localClan.patriarchName))} · 长老：${esc(str(localClan.elderName))} · 秘传：${esc(str(localClan.heirloomArt))}</div>
           <div class="bag-acts" style="margin-top:2px;flex-wrap:wrap">
-            <button class="btn tiny good" data-act="clan-interact" data-id="${esc(clanId)}" data-kind="pay_respect" title="${canAct ? '每日每族限访 1 次，论道可获修为与世家声望' : '今日已拜会过该世家，明日再来'}" ${state.busy || !canAct ? 'disabled' : ''}>${canAct ? '拜会论道' : '今日已访'}</button>
-            <button class="btn tiny" data-act="clan-interact" data-id="${esc(clanId)}" data-kind="secret_errand" title="${canAct ? `需携「${esc(str(localClan.errandItem))}」1份，交付可大幅提升声望并获灵石` : '今日已拜会过该世家，明日再来'}" ${state.busy || !canAct ? 'disabled' : ''}>交付密托（${esc(str(localClan.errandItem))}）</button>
-            <button class="btn tiny ghost" data-act="clan-interact" data-id="${esc(clanId)}" data-kind="consult_lore" title="${canAct ? '向世家请教古籍秘闻（每日每族限 1 次，与拜会共用次数）' : '今日已拜会过该世家，明日再来'}" ${state.busy || !canAct ? 'disabled' : ''}>请教古录</button>
+            ${canAct
+              ? `<button class="btn tiny good" data-act="clan-interact" data-id="${esc(clanId)}" data-kind="pay_respect" title="每日每族限访 1 次，论道可获修为与世家声望" ${state.busy ? 'disabled' : ''}>拜会论道</button>
+                 <button class="btn tiny" data-act="clan-interact" data-id="${esc(clanId)}" data-kind="secret_errand" title="需携「${esc(str(localClan.errandItem))}」1份，交付可大幅提升声望并获灵石" ${state.busy ? 'disabled' : ''}>交付密托（${esc(str(localClan.errandItem))}）</button>
+                 <button class="btn tiny ghost" data-act="clan-interact" data-id="${esc(clanId)}" data-kind="consult_lore" title="向世家请教古籍秘闻（每日每族限 1 次，与拜会共用次数）" ${state.busy ? 'disabled' : ''}>请教古录</button>`
+              : `<button class="btn tiny good is-unavail" data-act="unavail-hint" data-reason="今日已拜会过该隐世世家，明日再来。" aria-disabled="true" title="今日已拜会过该世家，明日再来">今日已访</button>
+                 <button class="btn tiny is-unavail" data-act="unavail-hint" data-reason="今日已拜会过该隐世世家，明日再来。" aria-disabled="true" title="今日已拜会过该世家，明日再来">交付密托（${esc(str(localClan.errandItem))}）</button>
+                 <button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="今日已拜会过该隐世世家，明日再来。" aria-disabled="true" title="今日已拜会过该世家，明日再来">请教古录</button>`}
           </div>
           ${referBtns}
         </div>`;
@@ -111,7 +119,9 @@ export function renderSceneCardHtml(): string {
     : hasClanProbe
       ? `<div class="scene-life-strip" style="justify-content:space-between;align-items:center;gap:8px;margin-top:6px">
           <span class="small"><span class="chip host">隐阵波动</span> ${esc(str(clanProbe.hint))}</span>
-          <button class="btn tiny primary" data-act="clan-probe" ${state.busy || !bool(clanProbe.canProbe) ? 'disabled' : ''}>神识察微</button>
+          ${bool(clanProbe.canProbe)
+            ? `<button class="btn tiny primary" data-act="clan-probe" ${state.busy ? 'disabled' : ''}>神识察微</button>`
+            : `<button class="btn tiny primary is-unavail" data-act="unavail-hint" data-reason="${esc(str(clanProbe.reason) || str(clanProbe.hint) || '当前神识或时机未足，暂不可察微。')}" aria-disabled="true" title="${esc(str(clanProbe.reason) || '暂不可察微')}">神识察微</button>`}
         </div>`
       : '';
 

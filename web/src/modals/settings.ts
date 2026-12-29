@@ -56,15 +56,15 @@ export function renderSettingsModalHtml(): string {
 
       <details class="fold-block dev-fold" data-fold="settings-dev" ${state.settingsDevOpen ? 'open' : ''}>
         <summary>开发者 · 模型接口配置<span class="muted small" style="float:right;font-weight:400">${s.keyMasked || str(s.endpoint) ? '已配置接口' : '未配置'}</span></summary>
-        <div class="dev-fold-body">
+        <form class="dev-fold-body" data-form="save-ai">
           <div class="muted small" style="margin-bottom:8px">API Key 只发送到服务端并只写不读（页面永不回显明文）。未填写的项保持不变。</div>
           <div class="row"><span>接口地址</span><input id="cfg-endpoint" value="${esc(str(s.endpoint))}" placeholder="https://api.deepseek.com/v1/chat/completions" /></div>
           <div class="row"><span>API Key</span><input id="cfg-key" type="password" autocomplete="off" placeholder="${s.keyMasked ? '已配置 ' + esc(str(s.keyMasked)) + '，留空不改' : '仅写不读，留空不改'}" /></div>
           <div class="row"><span>默认模型</span><input id="cfg-model" value="${esc(str(s.model))}" placeholder="例如 deepseek-chat / gemini-2.5-flash" /></div>
           <div style="display:flex;justify-content:flex-end;margin-top:8px">
-            <button class="btn small primary" data-act="save-ai">保存模型设置</button>
+            <button type="submit" class="btn small primary" data-act="save-ai">保存模型设置</button>
           </div>
-        </div>
+        </form>
       </details>
       <div class="foot">
         <button class="btn primary" data-act="close-settings">完成</button>
@@ -103,7 +103,7 @@ export function renderSettingsModalHtml(): string {
       <div class="section-title" style="margin-top:12px">重开一世</div>
       <p class="muted small">清除当前浏览器本地凭证并重新掷命入世（新建一位匿名游客角色，开启新的修仙人生；原角色数据仍留在服务器数据库中，只是本浏览器不再关联）。</p>
       ${state.confirmRestart
-        ? `<div class="bio-fact" style="border-left-color:var(--bad);background:#fbeeea;color:#6e211a">
+        ? `<div class="bio-fact bt-warn-box">
             确定要放弃当前浏览器中的「${esc(str(player.name, '此角色'))}」并重新入世吗？
             <div style="margin-top:8px;display:flex;gap:8px">
               <button class="btn danger small" data-act="restart-confirm">确认重开一世</button>

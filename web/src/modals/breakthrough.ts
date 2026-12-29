@@ -80,7 +80,7 @@ export function renderBreakthroughModalHtml(): string {
          <div class="kv"><span class="k">当前修为</span><span>${cultCur} / ${cultNeed}</span></div>`;
 
     return `<div class="modal-mask" data-mask="breakthrough">
-      <div class="modal bt-modal">
+      <div class="modal bt-modal" role="dialog" aria-modal="true" aria-label="${realm < 1 ? '入道指引 · 凡人破境' : `破境准备 · ${esc(realmName)}`}">
         <div class="modal-head">
           <h2>${realm < 1 ? '入道指引 · 凡人破境' : `破境准备 · ${esc(realmName)}`}</h2>
           <button class="modal-x" data-act="close-breakthrough" aria-label="关闭">×</button>
@@ -221,7 +221,7 @@ export function renderBreakthroughModalHtml(): string {
     : '';
 
   return `<div class="modal-mask" data-mask="breakthrough">
-    <div class="modal bt-modal">
+    <div class="modal bt-modal" role="dialog" aria-modal="true" aria-label="冲关准备 · ${esc(realmName)}">
       <div class="modal-head">
         <h2>冲关准备 · ${esc(realmName)}</h2>
         <button class="modal-x" data-act="close-breakthrough" aria-label="关闭">×</button>

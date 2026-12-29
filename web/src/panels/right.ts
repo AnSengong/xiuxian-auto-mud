@@ -1,4 +1,4 @@
-import { state, rec, arr, str, num, bool, esc, pct } from '../state.ts';
+import { state, rec, arr, str, num, bool, esc, pct, unreadChatCount } from '../state.ts';
 import {
   chronicleTag, eventTypeLabel, locNameOf, pauseReasonLabel,
   ROUTE_CANDIDATE_LOCS, strategyLabel, verbosityLabel
@@ -69,30 +69,41 @@ function renderLifeSection(engine: Record<string, unknown>): string {
   </section>`;
 }
 
+function renderScarceCard(it: Record<string, unknown>): string {
+  const open = it.status === 'open';
+  const claimed = it.status === 'claimed';
+  const mine = rec(it.myClaim);
+  const mineLabel = mine.status === 'won' ? '已夺得' : mine.status === 'lost' ? '竞夺失利' : mine.status === 'missed' ? '来迟错过' : mine.status === 'pending' ? '已报名待裁定' : '';
+  const modeLabel = it.mode === 'instant' ? '先到先得' : '竞夺裁定';
+  const btn = open && !mine.status
+    ? (bool(it.isAtLocation)
+      ? `<button class="btn small good" data-act="scarce-bid" data-id="${esc(str(it.resourceId))}">${it.mode === 'instant' ? '先手夺取' : '参与竞夺'}</button>`
+      : `<button class="btn small is-unavail" data-act="unavail-hint" data-reason="当前不在「${esc(str(it.locName))}」，请先前往该地界再参与争锋。" aria-disabled="true" title="需前往${esc(str(it.locName))}方可参与">需至${esc(str(it.locName))}</button>`)
+    : '';
+  return `<div class="scarce-card ${open ? '' : 'closed'}">
+    <div class="kv"><strong>${esc(str(it.title))}</strong><span class="chip ${open ? 'world' : claimed ? 'fact' : 'host'}">${open ? modeLabel : claimed ? '已归属' : '已过期'}</span></div>
+    <div class="small muted">${esc(str(it.locName))} · ${esc(str(it.rewardSummary))}${open ? ` · 第 ${num(it.expiresTick)} 刻截止 · ${num(it.bidCount)} 人参与` : ''}</div>
+    ${mineLabel ? `<div class="small ${mine.status === 'won' ? 'ok' : 'warn'}">${esc(mineLabel)}</div>` : ''}
+    ${!open && str(it.resolutionReason) ? `<div class="small">${esc(str(it.resolutionReason))}</div>` : ''}
+    ${!bool(it.isWinner) && str(it.fallbackHint) ? `<div class="small muted">替代去处 · ${esc(str(it.fallbackLocName))}：${esc(str(it.fallbackHint))}</div>` : ''}
+    ${btn ? `<div style="margin-top:4px">${btn}</div>` : ''}
+  </div>`;
+}
+
 function renderScarceSection(): string {
   if (!state.scarceItems.length) return '';
+  const activeItems = state.scarceItems.filter(it => it.status === 'open' || Boolean(str(rec(it.myClaim).status)));
+  const closedItems = state.scarceItems.filter(it => it.status !== 'open' && !str(rec(it.myClaim).status));
+  const historyOpen = state.rightFolds['scarce-history'] ?? false;
   return `<section class="scarce">
     <div class="section-title">稀缺机缘 · 争锋</div>
-    ${state.scarceItems.slice(0, 4).map(it => {
-      const open = it.status === 'open';
-      const claimed = it.status === 'claimed';
-      const mine = rec(it.myClaim);
-      const mineLabel = mine.status === 'won' ? '已夺得' : mine.status === 'lost' ? '竞夺失利' : mine.status === 'missed' ? '来迟错过' : mine.status === 'pending' ? '已报名待裁定' : '';
-      const modeLabel = it.mode === 'instant' ? '先到先得' : '竞夺裁定';
-      const btn = open && !mine.status
-        ? (bool(it.isAtLocation)
-          ? `<button class="btn small good" data-act="scarce-bid" data-id="${esc(str(it.resourceId))}">${it.mode === 'instant' ? '先手夺取' : '参与竞夺'}</button>`
-          : `<button class="btn small is-unavail" data-act="unavail-hint" data-reason="当前不在「${esc(str(it.locName))}」，请先前往该地界再参与争锋。" aria-disabled="true" title="需前往${esc(str(it.locName))}方可参与">需至${esc(str(it.locName))}</button>`)
-        : '';
-      return `<div class="scarce-card ${open ? '' : 'closed'}">
-        <div class="kv"><strong>${esc(str(it.title))}</strong><span class="chip ${open ? 'world' : claimed ? 'fact' : 'host'}">${open ? modeLabel : claimed ? '已归属' : '已过期'}</span></div>
-        <div class="small muted">${esc(str(it.locName))} · ${esc(str(it.rewardSummary))}${open ? ` · 第 ${num(it.expiresTick)} 刻截止 · ${num(it.bidCount)} 人参与` : ''}</div>
-        ${mineLabel ? `<div class="small ${mine.status === 'won' ? 'ok' : 'warn'}">${esc(mineLabel)}</div>` : ''}
-        ${!open && str(it.resolutionReason) ? `<div class="small">${esc(str(it.resolutionReason))}</div>` : ''}
-        ${!bool(it.isWinner) && str(it.fallbackHint) ? `<div class="small muted">替代去处 · ${esc(str(it.fallbackLocName))}：${esc(str(it.fallbackHint))}</div>` : ''}
-        ${btn ? `<div style="margin-top:4px">${btn}</div>` : ''}
-      </div>`;
-    }).join('')}
+    ${activeItems.length
+      ? activeItems.slice(0, 4).map(renderScarceCard).join('')
+      : '<div class="small muted" style="margin-bottom:6px">眼下暂无正在争锋的稀缺机缘。</div>'}
+    ${closedItems.length ? `<details class="fold-block scarce-history-fold" data-fold="right:scarce-history" ${historyOpen ? 'open' : ''}>
+      <summary>近期已落定<span class="muted small" style="float:right;font-weight:400">${closedItems.length} 桩</span></summary>
+      <div style="margin-top:6px">${closedItems.slice(0, 4).map(renderScarceCard).join('')}</div>
+    </details>` : ''}
   </section>`;
 }
 
@@ -135,7 +146,7 @@ export function renderRightHtml(): string {
   const partyInvites = arr(rec(snap.partyUi).invitations).length;
   const partyBadge = partyInvites > 0 ? partyInvites : partyMembers;
   const aucBadge = arr(rec(snap.auction).listings).length + arr(rec(snap.auctionBids).listings).length;
-  const chatBadge = state.chatMessages.length;
+  const chatBadge = unreadChatCount();
 
   const lifePaneHtml = `
     ${renderLifeSection(rec(host.worldEngine))}

@@ -6,7 +6,11 @@ function renderPartyBtn(ctl: Record<string, unknown>, pathKey: string, extraCls 
   const label = labelOverride ?? fullLabel;
   const reason = str(ctl.reason);
   const confirmMsg = str(ctl.confirm);
-  return `<button class="btn tiny ${extraCls}" data-act="party-act" data-path="${esc(pathKey)}" ${confirmMsg ? `data-confirm="${esc(confirmMsg)}"` : ''} title="${esc(reason || fullLabel)}" ${state.busy || !enabled ? 'disabled' : ''}>${esc(label)}</button>`;
+  if (!enabled) {
+    const why = reason || `${fullLabel}：当前条件尚未满足。`;
+    return `<button class="btn tiny ${extraCls} is-unavail" data-act="unavail-hint" data-reason="${esc(why)}" aria-disabled="true" title="${esc(why)}">${esc(label)}</button>`;
+  }
+  return `<button class="btn tiny ${extraCls}" data-act="party-act" data-path="${esc(pathKey)}" ${confirmMsg ? `data-confirm="${esc(confirmMsg)}"` : ''} title="${esc(reason || fullLabel)}" ${state.busy ? 'disabled' : ''}>${esc(label)}</button>`;
 }
 
 /** 正在进行中的同行试炼回合战（放在场景头卡正下方，方便直接操作出招）。 */

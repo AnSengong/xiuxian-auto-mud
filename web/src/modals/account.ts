@@ -26,32 +26,38 @@ export function renderAccountModalHtml(): string {
       </div>
 
       ${tab === 'bind' ? `
-        <p class="small muted">${isBound
-          ? '当前角色已绑定邮箱。若想另建一位新角色与好友同服历练，可在此注册新账号（原账号存档仍完整保留）。'
-          : '将当前游客角色的修为、行囊、故人与奇遇存档原封不动绑定到邮箱，此后可在任意浏览器登录续玩。'}</p>
-        <div class="row"><label for="acc-bind-email">邮箱</label><input id="acc-bind-email" type="email" placeholder="dao@example.com" autocomplete="username" /></div>
-        <div class="row"><label for="acc-bind-pwd">口令（≥6位）</label><input id="acc-bind-pwd" type="password" placeholder="至少 6 位字符" autocomplete="new-password" /></div>
-        <div class="foot">
-          <button class="btn" data-act="close-account">关闭</button>
-          ${isBound
-            ? `<button class="btn primary" data-act="account-register" ${state.busy ? 'disabled' : ''}>注册并切换新角色</button>`
-            : `<button class="btn primary" data-act="account-bind" ${state.busy ? 'disabled' : ''}>绑定当前存档</button>`}
-        </div>
+        <form data-form="${isBound ? 'account-register' : 'account-bind'}">
+          <p class="small muted">${isBound
+            ? '当前角色已绑定邮箱。若想另建一位新角色与好友同服历练，可在此注册新账号（原账号存档仍完整保留）。'
+            : '将当前游客角色的修为、行囊、故人与奇遇存档原封不动绑定到邮箱，此后可在任意浏览器登录续玩。'}</p>
+          <div class="row"><label for="acc-bind-email">邮箱</label><input id="acc-bind-email" type="email" placeholder="dao@example.com" autocomplete="username" /></div>
+          <div class="row"><label for="acc-bind-pwd">口令（≥6位）</label><input id="acc-bind-pwd" type="password" placeholder="至少 6 位字符" autocomplete="new-password" /></div>
+          <div class="foot">
+            <button type="button" class="btn" data-act="close-account">关闭</button>
+            ${isBound
+              ? `<button type="submit" class="btn primary" data-act="account-register" ${state.busy ? 'disabled' : ''}>注册并切换新角色</button>`
+              : `<button type="submit" class="btn primary" data-act="account-bind" ${state.busy ? 'disabled' : ''}>绑定当前存档</button>`}
+          </div>
+        </form>
       ` : tab === 'login' ? `
-        <p class="small muted">输入已绑定的邮箱与口令，切换到该账号的角色继续游历（可与同服好友在同一世界相遇、互荐世家与协同战役）。</p>
-        <div class="row"><label for="acc-login-email">邮箱</label><input id="acc-login-email" type="email" placeholder="dao@example.com" autocomplete="username" /></div>
-        <div class="row"><label for="acc-login-pwd">口令</label><input id="acc-login-pwd" type="password" placeholder="输入登录口令" autocomplete="current-password" /></div>
-        <div class="foot">
-          <button class="btn" data-act="close-account">关闭</button>
-          <button class="btn primary" data-act="account-login" ${state.busy ? 'disabled' : ''}>登录并切换</button>
-        </div>
+        <form data-form="account-login">
+          <p class="small muted">输入已绑定的邮箱与口令，切换到该账号的角色继续游历（可与同服好友在同一世界相遇、互荐世家与协同战役）。</p>
+          <div class="row"><label for="acc-login-email">邮箱</label><input id="acc-login-email" type="email" placeholder="dao@example.com" autocomplete="username" /></div>
+          <div class="row"><label for="acc-login-pwd">口令</label><input id="acc-login-pwd" type="password" placeholder="输入登录口令" autocomplete="current-password" /></div>
+          <div class="foot">
+            <button type="button" class="btn" data-act="close-account">关闭</button>
+            <button type="submit" class="btn primary" data-act="account-login" ${state.busy ? 'disabled' : ''}>登录并切换</button>
+          </div>
+        </form>
       ` : `
-        <p class="small muted">更改当前角色在同服玩家与世间碑铭中显示的道号（2~12 字）。</p>
-        <div class="row"><label for="acc-rename-input">新道号</label><input id="acc-rename-input" type="text" value="${esc(name)}" maxlength="12" placeholder="输入新道号" /></div>
-        <div class="foot">
-          <button class="btn" data-act="close-account">关闭</button>
-          <button class="btn primary" data-act="account-rename" ${state.busy ? 'disabled' : ''}>确认改名</button>
-        </div>
+        <form data-form="account-rename">
+          <p class="small muted">更改当前角色在同服玩家与世间碑铭中显示的道号（2~12 字）。</p>
+          <div class="row"><label for="acc-rename-input">新道号</label><input id="acc-rename-input" type="text" value="${esc(name)}" maxlength="12" placeholder="输入新道号" /></div>
+          <div class="foot">
+            <button type="button" class="btn" data-act="close-account">关闭</button>
+            <button type="submit" class="btn primary" data-act="account-rename" ${state.busy ? 'disabled' : ''}>确认改名</button>
+          </div>
+        </form>
       `}
     </div>
   </div>`;

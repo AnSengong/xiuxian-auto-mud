@@ -253,8 +253,16 @@ export function renderMapModalHtml(): string {
                   </div>
                   <div class="bag-acts" style="margin-top:4px;flex-wrap:wrap">
                     ${canGo ? `<button class="btn tiny primary" data-act="travel-to" data-loc="${esc(n.id)}" ${state.busy ? 'disabled' : ''}>${n.near ? '步往此地' : `赶路（${n.hops}段）`}</button>` : ''}
-                    ${!n.here && !inJourney && Object.keys(carriage).length ? `<button class="btn tiny ${bool(carriage.ok) ? 'good' : 'ghost'}" data-act="travel-carriage" data-loc="${esc(n.id)}" title="${esc(str(carriage.reason) || `雇车 ${num(carriage.cost)} 灵石，约 ${num(carriage.seconds)} 秒`)}" ${state.busy || !bool(carriage.ok) ? 'disabled' : ''}>雇车（${num(carriage.cost)}灵石）</button>` : ''}
-                    ${!n.here && !inJourney && Object.keys(sword).length ? `<button class="btn tiny ${bool(sword.ok) ? 'good' : 'ghost'}" data-act="travel-sword" data-loc="${esc(n.id)}" title="${esc(str(sword.reason) || `御剑约 ${num(sword.seconds)} 秒`)}" ${state.busy || !bool(sword.ok) ? 'disabled' : ''}>御剑</button>` : ''}
+                    ${!n.here && !inJourney && Object.keys(carriage).length
+                      ? (bool(carriage.ok)
+                        ? `<button class="btn tiny good" data-act="travel-carriage" data-loc="${esc(n.id)}" title="${esc(`雇车 ${num(carriage.cost)} 灵石，约 ${num(carriage.seconds)} 秒`)}" ${state.busy ? 'disabled' : ''}>雇车（${num(carriage.cost)}灵石）</button>`
+                        : `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="${esc(str(carriage.reason) || '当前暂不可雇车前往此地。')}" aria-disabled="true" title="${esc(str(carriage.reason) || '当前暂不可雇车')}">雇车（${num(carriage.cost)}灵石）</button>`)
+                      : ''}
+                    ${!n.here && !inJourney && Object.keys(sword).length
+                      ? (bool(sword.ok)
+                        ? `<button class="btn tiny good" data-act="travel-sword" data-loc="${esc(n.id)}" title="${esc(`御剑约 ${num(sword.seconds)} 秒`)}" ${state.busy ? 'disabled' : ''}>御剑</button>`
+                        : `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="${esc(str(sword.reason) || '当前暂不可御剑前往此地。')}" aria-disabled="true" title="${esc(str(sword.reason) || '当前暂不可御剑')}">御剑</button>`)
+                      : ''}
                     ${!n.here && !canGo ? '<span class="small muted">需先沿途走通</span>' : ''}
                   </div>
                 </div>`;

@@ -71,6 +71,59 @@ function loadBoolPref(key: string, fallback = false): boolean {
   return fallback;
 }
 
+function loadSeenMap(key: string): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const out: Record<string, number> = {};
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+      }
+      return out;
+    }
+  } catch { /* ignore */ }
+  return {};
+}
+
+export function saveChatSeenMap(map: Record<string, number>): void {
+  try {
+    localStorage.setItem('xiuxian_chat_seen', JSON.stringify(map));
+  } catch { /* ignore */ }
+}
+
+export function chatMsgWatermark(m: Rec): number {
+  const id = num(m.id, 0);
+  const at = num(m.at, 0);
+  return id > 0 ? id : at;
+}
+
+export function markChatChannelRead(channel: string, msgs: Rec[]): void {
+  const ch = channel || 'world';
+  let maxWm = state.chatLastSeen[ch] ?? 0;
+  for (const m of msgs) {
+    const wm = chatMsgWatermark(m);
+    if (wm > maxWm) maxWm = wm;
+  }
+  state.chatLastSeen[ch] = maxWm;
+  saveChatSeenMap(state.chatLastSeen);
+}
+
+export function unreadChatCount(): number {
+  if (state.rightTab === 'chat') return 0;
+  const ch = state.chatChannel || 'world';
+  const seen = state.chatLastSeen[ch];
+  if (seen === undefined) return 0;
+  const myId = str(rec(rec(state.status.snapshot).player).id);
+  let count = 0;
+  for (const m of state.chatMessages) {
+    const wm = chatMsgWatermark(m);
+    if (wm > seen && (!myId || str(m.playerId) !== myId)) count++;
+  }
+  return count;
+}
+
 export function rec(v: unknown): Rec {
   return v && typeof v === 'object' && !Array.isArray(v) ? v as Rec : {};
 }
@@ -159,6 +212,7 @@ export interface AppState {
   chatChannel: string;
   chatChannels: Rec[];
   chatMessages: Rec[];
+  chatLastSeen: Record<string, number>;
   chatDraft: string;
   campaignSide: CampaignSide;
 
@@ -243,6 +297,7 @@ export const state: AppState = {
   chatChannel: 'world',
   chatChannels: [{ id: 'world', kind: 'world', label: '全服传音' }],
   chatMessages: [],
+  chatLastSeen: loadSeenMap('xiuxian_chat_seen'),
   chatDraft: '',
   campaignSide: 'neutral',
 
@@ -282,13 +337,13 @@ export function pushLog(entry: Omit<LogEntry, 'time'> & { time?: string }): bool
   const key = entry.key || `${entry.kind}:${state.logs.length}:${entry.text.slice(0, 28)}`;
   if (state.seenLogKeys.has(key)) return false;
 
-  // 实时日志 3.5 秒窗口去重：避免 /events 轮询（世事动静/行脚）与动作直返（行历/游历）把同一句话双写或截断合写两遍
+  // 实时日志 6 秒窗口去重：避免 /events 轮询（世事动静/行脚/奇遇记事）与动作直返（奇遇演绎/跨势力战役/行历）双写或截断合写
   const isHistorical = typeof entry.time === 'string' && (entry.time.startsWith('刻 ') || entry.time === '往日');
   const now = Date.now();
   const normText = normLogText(entry.text);
   const coreText = normText.replace(/(?:…|\.{3})$/, '').trim();
   if (!isHistorical && coreText.length > 0 && !entry.ruleFact && !(entry.badges && entry.badges.length)) {
-    const recent = state.logs.slice(-8).filter(l => typeof l.ts === 'number' && (now - l.ts) <= 3500);
+    const recent = state.logs.slice(-10).filter(l => typeof l.ts === 'number' && (now - l.ts) <= 6000);
     for (const prev of recent) {
       const prevNorm = normLogText(prev.text);
       if (prevNorm === normText) {
@@ -298,6 +353,22 @@ export function pushLog(entry: Omit<LogEntry, 'time'> & { time?: string }): bool
       if (coreText.length >= 8 && (prevNorm.includes(coreText) || prevNorm.startsWith(coreText))) {
         state.seenLogKeys.add(key);
         return false;
+      }
+      // 奇遇融合卡已内置折叠 ruleFact 时，拦截 /events 紧随其后补推的同一段原始规则原文
+      if (prev.ruleFact) {
+        const factNorm = normLogText(prev.ruleFact);
+        if (factNorm === normText || (coreText.length >= 12 && (factNorm.includes(coreText) || coreText.includes(factNorm)))) {
+          state.seenLogKeys.add(key);
+          return false;
+        }
+      }
+      // 跨势力战役提交已有个人完整回执卡（含同袍策应），拦截 /events 紧随其后的同场全服广播复述
+      if (prev.tag === '跨势力战役' && entry.tag === '世事动静') {
+        const campTitleMatch = normText.match(/^【([^】]+)】/);
+        if (campTitleMatch && prevNorm.includes(`「${campTitleMatch[1]}」`)) {
+          state.seenLogKeys.add(key);
+          return false;
+        }
       }
     }
     // 若新条目是前多条实时短日志的拼接复述（即使末尾被“…”截断），抑制冗余合写
