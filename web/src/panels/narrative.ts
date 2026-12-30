@@ -63,6 +63,17 @@ export function isNarrativeNearBottom(nav: HTMLElement): boolean {
   return nav.scrollHeight - nav.scrollTop - nav.clientHeight <= 68;
 }
 
+export function updateJumpBottomButton(nav: HTMLElement, jumpBtn: HTMLElement | null): void {
+  if (!jumpBtn) return;
+  const canScroll = nav.scrollHeight > nav.clientHeight + 80;
+  const near = isNarrativeNearBottom(nav);
+  jumpBtn.hidden = !canScroll || near;
+  jumpBtn.textContent = state.hasUnreadLogs ? '有新游历动态 ↓' : '回到底部 ↓';
+  jumpBtn.classList.toggle('has-unread', state.hasUnreadLogs && !near);
+}
+
+let lastRenderedFilter: LogFilter = 'all';
+
 /** 增量同步叙事区 DOM：支持多通道分频过滤与 AI 情境等待微演绎占位卡，绝不强拽历史滚动位置。 */
 export function syncNarrativeDom(nav: HTMLElement, jumpBtn: HTMLElement | null): void {
   const wasNearBottom = isNarrativeNearBottom(nav);
@@ -70,7 +81,17 @@ export function syncNarrativeDom(nav: HTMLElement, jumpBtn: HTMLElement | null):
   const visibleLogs = state.logs.filter(l => matchesLogFilter(l, filter));
   const waitFlavor = state.aiWaitFlavor;
 
-  // 若切换了分频过滤，清理不匹配节点
+  // 切换分频时清空重排，避免切回「全部」时旧条目被追加到末尾导致时间轴乱序
+  if (filter !== lastRenderedFilter) {
+    for (const child of Array.from(nav.children)) {
+      const el = child as HTMLElement;
+      if (el.dataset.logKey) el.remove();
+    }
+    state.renderedLogKeys.clear();
+    lastRenderedFilter = filter;
+  }
+
+  // 若旧条目被淘汰或不再匹配当前分频，清理对应节点
   const liveKeys = new Set(visibleLogs.map(l => l.key));
   for (const child of Array.from(nav.children)) {
     const el = child as HTMLElement;
@@ -152,7 +173,5 @@ export function syncNarrativeDom(nav: HTMLElement, jumpBtn: HTMLElement | null):
     }
   }
 
-  if (jumpBtn) {
-    jumpBtn.hidden = !state.hasUnreadLogs || isNarrativeNearBottom(nav);
-  }
+  updateJumpBottomButton(nav, jumpBtn);
 }

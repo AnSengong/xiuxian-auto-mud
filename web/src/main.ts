@@ -12,7 +12,7 @@ import {
 import { renderTopbarHtml } from './panels/topbar.ts';
 import { renderLeftHtml } from './panels/left.ts';
 import { renderSceneCardHtml } from './panels/scene-card.ts';
-import { isNarrativeNearBottom, syncNarrativeDom } from './panels/narrative.ts';
+import { isNarrativeNearBottom, syncNarrativeDom, updateJumpBottomButton } from './panels/narrative.ts';
 import { renderDockHtml } from './panels/dock.ts';
 import { renderRightHtml } from './panels/right.ts';
 import { resolvePartyControl } from './panels/party.ts';
@@ -150,16 +150,14 @@ function mountShell(): void {
     nav.addEventListener('scroll', () => {
       const near = isNarrativeNearBottom(nav);
       narrativePinned = near;
-      if (near) {
-        state.hasUnreadLogs = false;
-        jumpBtn.hidden = true;
-      }
+      if (near) state.hasUnreadLogs = false;
+      updateJumpBottomButton(nav, jumpBtn);
     });
     jumpBtn.addEventListener('click', () => {
       nav.scrollTop = nav.scrollHeight;
       narrativePinned = true;
       state.hasUnreadLogs = false;
-      jumpBtn.hidden = true;
+      updateJumpBottomButton(nav, jumpBtn);
     });
   }
 }
@@ -731,7 +729,8 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
       syncNarrativeDom(nav, jumpBtn);
       nav.scrollTop = nav.scrollHeight;
       narrativePinned = true;
-      if (jumpBtn) jumpBtn.hidden = true;
+      state.hasUnreadLogs = false;
+      updateJumpBottomButton(nav, jumpBtn);
     }
   },
   'toggle-gazette': () => {
