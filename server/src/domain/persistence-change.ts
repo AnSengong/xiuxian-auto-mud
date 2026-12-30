@@ -143,7 +143,8 @@ export type WorldMetaPart =
   | 'npcRealmBaselines'
   | 'sectPeerGrowth'
   | 'livingNpcEntities'
-  | 'livingNpcStage2';
+  | 'livingNpcStage2'
+  | 'livingNpcStage3';
 
 /**
  * **一轮持久化要写哪些东西。**

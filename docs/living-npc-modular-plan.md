@@ -85,7 +85,15 @@
 | **10** | `npc_rivalry` | `npc-rivalry.ts` | **NPC 间恩怨冲突与调停站队**：依据 `npc-ties` 负信任与市集压力，同地清醒 NPC 产生可目击纠纷（全服上限 4 桩、存续 3 世界日）；玩家可经 `POST /api/host/living-npc/mediate` 居中劝和（悟性检定，双增交情与双方 `ties.trust`）或选边站队（偏方大增好感、对立方结怨）。 |
 | **11** | `npc_succession` | `npc-succession.ts` | **寿终衣钵承接与旧物托付**：紧随 `lifecycle_metabolism`（order 55），每当持久 NPC 寿终或远游离境时，按 `npc-ties` 亲疏选出存活继承人，移交标志旧物（`notableItems`）与随身灵石，把逝者遗志写入继承人 `currentGoals` 并广播 `world` 级传承事件。 |
 | **12** | `npc_craft_service` | `npc-craft-service.ts` | **实体缺料悬赏与带料定制**：依 `entity_ledger` 低库存/伤势自动发布缺料收料悬赏（`POST /api/host/living-npc/bounty/fulfill`，原子扣料付酬并回升库存）；支持向药师/铁匠/道士带料定制权威丹药/兵甲/符箓（`POST /api/host/living-npc/craft`，享熟客/心绪工费折扣，每日限 2 次）。 |
-| **13** | `living_npc_voice` | `living-npc-voice.ts` | **AI 叙事润色插件（`WORLD_MOD_LIVING_NPC_VOICE_AI`）**：严格遵守「规则先落库，AI 事后异步润色」，走 `fast` 槽位关思考 + 双防幻觉闸门（风格禁词 + 数字/人名保真），润色动态续信、纠纷争执与调停、寿终衣钵与挚交宿敌台词，超时/关闭/拒收零风险保留规则原文。 |
+| **13** | `living_npc_voice` | `living-npc-voice.ts` | **AI 叙事润色插件（`WORLD_MOD_LIVING_NPC_VOICE_AI`）**：严格遵守「规则先落库，AI 事后异步润色」，走 `fast` 槽位关思考 + 双防幻觉闸门（风格禁词 + 数字/人名保真），润色动态续信、纠纷争执与调停、寿终衣钵、挚交宿敌及三期雅集/指点/风闻台词，超时/关闭/拒收零风险保留规则原文。 |
+
+### 阶段 D · 三期江湖社会与红尘烟火插件（`domain/living-npc/plugins/` + `game/living-npc/stage3-services.ts`）
+
+| 序号 | 插件 ID | 文件 | 解决的痛点与核心规则 |
+| :---: | :--- | :--- | :--- |
+| **14** | `npc_gathering` | `npc-gathering.ts` | **节令集市 / 论道雅集 / 回春义诊**：每 3 世界日确定性开启 1 场持续 2 日的集体聚会（青石/云集大集、悦来论道茶话、回春堂义诊药会）；白昼（hour 3..9）经 `proposeDestination` 牵引契合游方/带伤活人赴约共聚；玩家可经 `POST /api/host/living-npc/gathering/attend` 赴会获灵石、修为或助治在场伤者（每场幂等不重领）。 |
+| **15** | `npc_mentorship` | `npc-mentorship.ts` | **名师指点与师徒传承脉络**：识别镇中匠师/前辈与高境持久活人所擅科目（丹道/锻器/符阵/吐纳/剑意）；NPC 间可自发结成有界师徒脉络（全服上限 6 对），并在 `npc_succession` 寿终托付时享有衣钵第一顺位；玩家可经 `POST /api/host/living-npc/guidance` 请益得修为（经 `grantInTransaction` 守界发奖、挚交免礼、每日限 1 次、累计 3 次授「记名受业」）。 |
+| **16** | `npc_rumor_network` | `npc-rumor-network.ts` | **市井风闻与熟人打听网**：自动采撷全服公开活世界事实（聚会/纠纷/悬赏/衣钵/师承/破境）并在同地清醒活人间口耳相传（货郎、王掌柜、茶博士、乞儿传播更快）；玩家可经 `POST /api/host/living-npc/rumor` 向在场活人打听风闻与已相识故人去处（零剧透陌生人与玩家隐私、每 NPC 每日限 2 次）。 |
 
 ---
 

@@ -238,6 +238,26 @@ export function renderSceneCardHtml(): string {
     : '';
 
   const livingWorld = rec(state.status.livingNpcWorld);
+  const localGatherings = arr(livingWorld.localGatherings).map(rec);
+  const localGatheringHtml = localGatherings.length
+    ? localGatherings.slice(0, 1).map(g => {
+      const gid = str(g.id);
+      const attended = bool(g.attended);
+      const canAttend = bool(g.canAttend);
+      return `<div class="scene-life-strip" style="flex-direction:column;align-items:flex-start;gap:4px;margin-top:6px">
+        <div style="display:flex;justify-content:space-between;width:100%;align-items:center;gap:6px;flex-wrap:wrap">
+          <span><span class="chip good">节令雅集</span> <strong>${esc(str(g.title))}</strong> <span class="small muted">主事：${esc(str(g.hostName))} · 到场 ${num(g.attendeeCount)} 人</span></span>
+          <span class="bag-acts">
+            ${canAttend
+              ? `<button class="btn tiny primary" data-act="npc-gathering-attend" data-id="${esc(gid)}" ${state.busy ? 'disabled' : ''}>赴会参与</button>`
+              : `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="${attended ? '你已赴过此场雅集盛会。' : '暂不可参与此场聚会。'}" aria-disabled="true">${attended ? '已赴此会' : '暂不可赴'}</button>`}
+          </span>
+        </div>
+        <div class="small muted">${esc(str(g.summary))}</div>
+      </div>`;
+    }).join('')
+    : '';
+
   const localConflicts = arr(livingWorld.localConflicts).map(rec);
   const localConflictHtml = localConflicts.length
     ? localConflicts.slice(0, 2).map(c => {
@@ -276,6 +296,7 @@ export function renderSceneCardHtml(): string {
       ${!blockingDecision ? localSectHtml : ''}
       ${!blockingDecision ? localClanHtml : ''}
       ${!blockingDecision ? dynFeatHtml : ''}
+      ${!blockingDecision ? localGatheringHtml : ''}
       ${!blockingDecision ? localConflictHtml : ''}
       ${renderSecretRealmHtml()}
       ${renderActivePartyBattleHtml()}

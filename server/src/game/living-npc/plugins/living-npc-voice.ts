@@ -29,7 +29,10 @@ export type LivingNpcVoiceScene =
   | 'conflict_resolve'
   | 'succession'
   | 'ally_visit'
-  | 'rival_act';
+  | 'rival_act'
+  | 'gathering'
+  | 'guidance'
+  | 'rumor';
 
 export interface LivingNpcVoiceRequest {
   readonly scene: LivingNpcVoiceScene;
@@ -219,8 +222,16 @@ export function schedulePolishLivingWorldEvents(
     if (!id || id <= 0 || ev.knowledgeSource !== 'world_daily' || !ev.loc || !ev.npcId) continue;
     const isSuccession = ev.t === 'epic' && /临终前将旧物|远行前将随身旧物|寿终正寝|安然坐化/.test(ev.text);
     const isConflictOpen = ev.t === 'sys' && /争执不下|话赶话顶了起来|起了口角|抢了先手|狭路相逢|反唇相讥/.test(ev.text);
-    if (!isSuccession && !isConflictOpen) continue;
-    const scene: LivingNpcVoiceScene = isSuccession ? 'succession' : 'conflict_open';
+    const isGathering = ev.t === 'epic' && /【.+】/.test(ev.text) && /开集|义诊药会|论道茶话/.test(ev.text);
+    const isLineage = ev.t === 'epic' && /收.+为记名弟子/.test(ev.text);
+    if (!isSuccession && !isConflictOpen && !isGathering && !isLineage) continue;
+    const scene: LivingNpcVoiceScene = isSuccession
+      ? 'succession'
+      : isGathering
+        ? 'gathering'
+        : isLineage
+          ? 'guidance'
+          : 'conflict_open';
     const npcName = world.npcDefs?.[ev.npcId]?.identity?.name ?? ev.npcId;
     dispatched++;
     void polishLivingNpcCopy({

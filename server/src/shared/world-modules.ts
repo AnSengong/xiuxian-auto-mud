@@ -285,11 +285,32 @@ export const LIVING_NPC_PLUGIN_REGISTRY: readonly LivingNpcPluginDescriptor[] = 
     description: '依据实体账本缺料/伤势自动发悬赏，并支持向药师/铁匠/道士带料定制丹器符箓'
   }),
   Object.freeze({
+    id: 'npc_gathering',
+    layer: 'domain',
+    label: '节令集市与论道雅集',
+    envFlag: 'LIVING_NPC_MOD_NPC_GATHERING',
+    description: '按世界节律开启坊市大集、茶话雅集与回春义诊，吸引游方活人白昼共聚并支持玩家赴会互动'
+  }),
+  Object.freeze({
+    id: 'npc_mentorship',
+    layer: 'domain',
+    label: '名师指点与师徒传承脉络',
+    envFlag: 'LIVING_NPC_MOD_NPC_MENTORSHIP',
+    description: '在资深匠师与后辈活人间结成师徒脉络（衣钵优先承接），并支持玩家当面请益获修为与师承印记'
+  }),
+  Object.freeze({
+    id: 'npc_rumor_network',
+    layer: 'domain',
+    label: '市井风闻与熟人打听网',
+    envFlag: 'LIVING_NPC_MOD_NPC_RUMOR_NETWORK',
+    description: '采撷公开活世界事实并在同地活人间口耳相传，玩家可向在场镇民打听江湖风闻与故人动向'
+  }),
+  Object.freeze({
     id: 'living_npc_voice',
     layer: 'game',
     label: '活世界 NPC 事件 AI 润色层',
     envFlag: 'WORLD_MOD_LIVING_NPC_VOICE_AI',
-    description: '按需对动态续信、纠纷调停、寿终衣钵与挚交宿敌台词做防幻觉快模型润色（失败回退规则原文）'
+    description: '按需对动态续信、纠纷调停、寿终衣钵、挚交宿敌及雅集/指点/风闻台词做防幻觉快模型润色（失败回退规则原文）'
   })
 ]);
 

@@ -127,6 +127,12 @@ export const api = {
     request<Record<string, unknown>>('POST', '/host/living-npc/bounty/fulfill', { bountyId }),
   livingNpcCraft: (npcId: string, recipeId: string) =>
     request<Record<string, unknown>>('POST', '/host/living-npc/craft', { npcId, recipeId }),
+  livingNpcAttendGathering: (gatheringId: string) =>
+    request<Record<string, unknown>>('POST', '/host/living-npc/gathering/attend', { gatheringId }),
+  livingNpcGuidance: (npcId: string) =>
+    request<Record<string, unknown>>('POST', '/host/living-npc/guidance', { npcId }),
+  livingNpcRumor: (npcId: string) =>
+    request<Record<string, unknown>>('POST', '/host/living-npc/rumor', { npcId }, true, 12000),
   dynamicMapGenerateArt: (branchId: string) =>
     request<Record<string, unknown>>('POST', `/dynamic-map/art/${encodeURIComponent(branchId)}/generate`, {}, true, 30000),
   freeDiscard: (event_id?: string) => request<Record<string, unknown>>('POST', '/host/free-encounter/discard', { event_id }),

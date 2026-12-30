@@ -1681,6 +1681,39 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
       showToast(msg, !(r.ok && d.ok));
     }, '开炉定制中…');
   },
+  'npc-gathering-attend': (el) => {
+    const gatheringId = el.dataset.id ?? '';
+    if (!gatheringId) return;
+    void withBusy(async () => {
+      const r = await api.livingNpcAttendGathering(gatheringId);
+      const d = rec(r.data);
+      const msg = str(d.text) || (r.ok && d.ok ? '已赴雅集盛会' : '赴会未成：' + (str(d.error) || r.error || 'unknown'));
+      if (r.ok && d.ok) pushLog({ key: `gath:${gatheringId}:${Date.now()}`, kind: 'fact', tag: '节令雅集', text: msg });
+      showToast(msg, !(r.ok && d.ok));
+    }, '步入会场中…');
+  },
+  'npc-guidance': (el) => {
+    const npcId = el.dataset.id ?? '';
+    if (!npcId) return;
+    void withBusy(async () => {
+      const r = await api.livingNpcGuidance(npcId);
+      const d = rec(r.data);
+      const msg = str(d.text) || (r.ok && d.ok ? '已得前辈指点' : '请益未成：' + (str(d.error) || r.error || 'unknown'));
+      if (r.ok && d.ok) pushLog({ key: `guide:${npcId}:${Date.now()}`, kind: 'fact', tag: '名师指点', text: msg });
+      showToast(msg, !(r.ok && d.ok));
+    }, '拱手请益中…');
+  },
+  'npc-rumor-inquire': (el) => {
+    const npcId = el.dataset.id ?? '';
+    if (!npcId) return;
+    void withBusy(async () => {
+      const r = await api.livingNpcRumor(npcId);
+      const d = rec(r.data);
+      const msg = str(d.text) || (r.ok && d.ok ? '打听得几则风闻' : '打听未成：' + (str(d.error) || r.error || 'unknown'));
+      if (r.ok && d.ok) pushLog({ key: `rumor:${npcId}:${Date.now()}`, kind: 'dialogue', tag: '市井风闻', text: msg });
+      showToast(msg, !(r.ok && d.ok));
+    }, '打听市井风闻中…');
+  },
   'npc-gift-send': (el) => {
     const npcId = el.dataset.id ?? '';
     const itemName = el.dataset.item ?? '';

@@ -20,6 +20,9 @@ export type LivingNpcPluginId =
   | 'npc_rivalry'
   | 'npc_succession'
   | 'npc_craft_service'
+  | 'npc_gathering'
+  | 'npc_mentorship'
+  | 'npc_rumor_network'
   | (string & {});
 
 /** NPC 间恩怨/冲突记录（支持玩家介入调停或站队）。 */
@@ -74,6 +77,53 @@ export interface LivingNpcStage2State {
   conflicts: NpcConflictRecord[];
   successions: NpcSuccessionRecord[];
   bounties: NpcCraftBounty[];
+}
+
+/** 节令集市 / 论道雅集 / 回春义诊聚会记录。 */
+export interface NpcGatheringRecord {
+  readonly id: string;
+  readonly kind: 'market_fair' | 'tea_salon' | 'medicine_clinic';
+  readonly title: string;
+  readonly loc: string;
+  readonly hostNpcId: string;
+  readonly summary: string;
+  status: 'open' | 'ended';
+  readonly startDay: number;
+  readonly endDay: number;
+  attendeeNpcIds: string[];
+  attendedPlayerIds: string[];
+}
+
+/** NPC 间师徒传承脉络记录。 */
+export interface NpcLineageRecord {
+  readonly id: string;
+  readonly masterNpcId: string;
+  readonly masterName: string;
+  readonly apprenticeNpcId: string;
+  readonly apprenticeName: string;
+  readonly discipline: 'alchemy' | 'forge' | 'talisman' | 'cultivation' | 'martial';
+  readonly loc: string;
+  readonly day: number;
+  active: boolean;
+}
+
+/** 活世界真实市井风闻包（仅承载公开活世界事实，严禁混入玩家隐私）。 */
+export interface NpcRumorPacket {
+  readonly id: string;
+  readonly kind: 'conflict' | 'bounty' | 'gathering' | 'succession' | 'lineage' | 'breakthrough';
+  readonly loc: string;
+  readonly text: string;
+  readonly subjectNpcId: string;
+  readonly day: number;
+  readonly expiresDay: number;
+  knownByNpcIds: string[];
+}
+
+/** 第三阶段活世界生态状态（惰性存放在 world_meta['living_npc_stage3']，零 DDL 迁移）。 */
+export interface LivingNpcStage3State {
+  gatherings: NpcGatheringRecord[];
+  lineages: NpcLineageRecord[];
+  rumors: NpcRumorPacket[];
 }
 
 /** 轻量 NPC 实体账本单条记录（惰性存放在 world_meta['living_npc_entities']）。 */

@@ -85,7 +85,7 @@ async function main() {
     const modJson = (await call('host/modules', 'GET')).json() as {
       ok: boolean; livingNpcPlugins: Array<{ id: string; enabled: boolean }>; modules: Array<{ id: string; aiEnabled: boolean }>;
     };
-    assert(modJson.ok && modJson.livingNpcPlugins.length === 13, 'GET /api/host/modules 透出全部 13 个活世界 NPC 插件', String(modJson.livingNpcPlugins?.length));
+    assert(modJson.ok && modJson.livingNpcPlugins.length >= 13, 'GET /api/host/modules 透出全部活世界 NPC 插件（含二期与润色）', String(modJson.livingNpcPlugins?.length));
     assert(['npc_rivalry', 'npc_succession', 'npc_craft_service'].every(id => modJson.livingNpcPlugins.some(p => p.id === id && p.enabled)),
       '二期 3 大纯域插件默认全部开启并可见');
     assert(modJson.modules.some(m => m.id === 'living_npc_voice' && !m.aiEnabled),

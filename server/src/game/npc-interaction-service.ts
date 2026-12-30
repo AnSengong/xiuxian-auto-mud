@@ -15,9 +15,12 @@ import { npcAgeProfileOf } from '../domain/age-lifespan.ts';
 import { describeLivingNpc, type NpcLivingStateSummary } from '../domain/living-npc/index.ts';
 import {
   npcCraftAndBountyViewFor,
+  npcStage3ViewFor,
   runLivingNpcGiftHooks,
   type LivingNpcBountyView,
-  type LivingNpcCraftRecipeView
+  type LivingNpcCraftRecipeView,
+  type LivingNpcGuidanceView,
+  type LivingNpcRumorView
 } from './living-npc/index.ts';
 import { saveWorldDelta } from '../db/repositories/world-repo.ts';
 import { checkAttr } from '../domain/check.ts';
@@ -89,6 +92,9 @@ export interface NpcInteractionView {
   livingState?: NpcLivingStateSummary;
   bounty?: LivingNpcBountyView | null;
   craft?: { usedToday: number; limitToday: number; recipes: LivingNpcCraftRecipeView[] };
+  guidance?: LivingNpcGuidanceView;
+  rumor?: LivingNpcRumorView;
+  lineageLabel?: string;
   relation: {
     score: number;
     trust: number;
@@ -236,6 +242,7 @@ export function inspectNpcInteraction(playerId: string, npcId: string):
 
   const frontierQuest = npcFrontierQuestAvailability(w, p, npcId);
   const craftAndBounty = npcCraftAndBountyViewFor(w, p, npcId);
+  const stage3View = npcStage3ViewFor(w, p, npcId);
 
   return {
     ok: true,
@@ -249,6 +256,9 @@ export function inspectNpcInteraction(playerId: string, npcId: string):
       ...(describeLivingNpc(w, npcId, def, p) ? { livingState: describeLivingNpc(w, npcId, def, p)! } : {}),
       bounty: craftAndBounty.bounty,
       craft: craftAndBounty.craft,
+      guidance: stage3View.guidance,
+      rumor: stage3View.rumor,
+      ...(stage3View.lineageLabel ? { lineageLabel: stage3View.lineageLabel } : {}),
       relation: {
         score: rel.score,
         trust: rel.trust,

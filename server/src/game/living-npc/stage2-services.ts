@@ -50,6 +50,7 @@ import { recordBondLedgerInTx } from '../npc-bonds.ts';
 import { grantInTransaction } from '../reward-service.ts';
 import { world } from '../runtime.ts';
 import { schedulePolishChronicleAndEvent } from './plugins/living-npc-voice.ts';
+import { livingNpcStage3WorldViewOf } from './stage3-services.ts';
 
 export const DAILY_CRAFT_LIMIT_PER_NPC = 2;
 
@@ -511,7 +512,12 @@ export function npcCraftAndBountyViewFor(w: WorldState, p: Player, npcId: string
 
 export function livingNpcWorldViewOf(playerId: string) {
   const p = loadPlayerById(playerId);
-  if (!p) return { localConflicts: [], openBounties: [], recentSuccessions: [] };
+  if (!p) {
+    return {
+      localConflicts: [], openBounties: [], recentSuccessions: [],
+      localGatherings: [], worldGatherings: [], recentLineages: [], activeRumorCount: 0
+    };
+  }
   const w = world();
   const localConflicts: LivingNpcConflictView[] = openConflictsOf(w, p.loc).map(c => ({
     id: c.id,
@@ -546,5 +552,6 @@ export function livingNpcWorldViewOf(playerId: string) {
     };
   });
   const recentSuccessions = successionsOf(w).slice(-5).reverse();
-  return { localConflicts, openBounties, recentSuccessions };
+  const s3 = livingNpcStage3WorldViewOf(w, p);
+  return { localConflicts, openBounties, recentSuccessions, ...s3 };
 }

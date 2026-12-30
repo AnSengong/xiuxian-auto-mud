@@ -18,6 +18,7 @@ import { markNpcChanged } from '../../persistence-change.ts';
 import { mutateNpcEntity, npcEntityOf, recordNpcNotableItem } from './entity-ledger.ts';
 import { shiftNpcMood } from './mood-and-goals.ts';
 import { stage2StateOf, touchStage2State } from '../stage2-store.ts';
+import { apprenticesOfMaster } from './npc-mentorship.ts';
 import type { LivingNpcPlugin, NpcSuccessionRecord } from '../contracts.ts';
 
 export function successionsOf(world: WorldState): readonly NpcSuccessionRecord[] {
@@ -40,9 +41,10 @@ function pickHeirFor(world: WorldState, fromNpcId: string, fromLoc: string): str
     });
 
   if (!candidates.length) return null;
+  const apprenticeIds = new Set(apprenticesOfMaster(world, fromNpcId).map(l => l.apprenticeNpcId));
   candidates.sort((a, b) => {
-    const scoreA = famOf(world, fromNpcId, a) * 3 + trustOf(world, fromNpcId, a) * 2 + (world.npc[a]!.loc === fromLoc ? 4 : 0);
-    const scoreB = famOf(world, fromNpcId, b) * 3 + trustOf(world, fromNpcId, b) * 2 + (world.npc[b]!.loc === fromLoc ? 4 : 0);
+    const scoreA = (apprenticeIds.has(a) ? 25 : 0) + famOf(world, fromNpcId, a) * 3 + trustOf(world, fromNpcId, a) * 2 + (world.npc[a]!.loc === fromLoc ? 4 : 0);
+    const scoreB = (apprenticeIds.has(b) ? 25 : 0) + famOf(world, fromNpcId, b) * 3 + trustOf(world, fromNpcId, b) * 2 + (world.npc[b]!.loc === fromLoc ? 4 : 0);
     return (scoreB - scoreA) || (a < b ? -1 : a > b ? 1 : 0);
   });
   return candidates[0] ?? null;

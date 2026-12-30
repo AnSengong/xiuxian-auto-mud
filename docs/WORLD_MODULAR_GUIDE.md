@@ -191,10 +191,13 @@ npm run verify:traits   # 阶段二：角色命格词条 + 模块化风格闸门
 npm run verify:town     # 阶段三：周期小镇风貌与流言（12 项）
 npm run verify:sects    # 阶段四：核心宗门风波 + 江湖随机小宗门（15 项）
 npm run verify:clans    # 阶段五：隐世家族半隐匿、引荐拜帖与 AI 深化（25 项）
-npm run verify:map      # 阶段六：固定主干 + 随机任务动态长图（31 项）
-npm run verify:world    # 世界引擎 + 故事线 + 羁绊全量校验
+npm run verify:map        # 阶段六：固定主干 + 随机任务动态长图（31 项）
+npm run verify:living-eco # 活世界 NPC 模块化插件生态·一期（35 项）
+npm run verify:living-s2  # 活世界 NPC 二期插件 + living_npc_voice AI 润色（41 项）
+npm run verify:living-s3  # 活世界 NPC 三期插件：节令雅集/名师传承/市井风闻（37 项）
+npm run verify:world      # 世界引擎 + 故事线 + 羁绊全量校验
 
-# 3. 22 项全特性回归汇总
+# 3. 26 项全特性回归汇总
 npm run verify:features
 
 # 4. 真实大模型端到端演练（读取 .env 中模型，使用临时库自动清理）

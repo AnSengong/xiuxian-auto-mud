@@ -13,7 +13,7 @@
 | 服务端 / 前端类型检查 | 主干通过（`npx tsc --noEmit`） |
 | 全量自动验收 | `scripts/verify-all.ts` 126/126 通过（无外部源目录或仅业务断言时以实际报告为准，见 `docs/verify-report.json`） |
 | 世界引擎专项 | `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）52/52 通过 |
-| 专项验收（合计） | `npm run verify:features` 25 套专项全绿通过（新增 `verify:living-s2` 41/41） |
+| 专项验收（合计） | `npm run verify:features` 26 套专项全绿通过（新增 `verify:living-s3` 37/37） |
 | 进行中（未提交） | 无 |
 
 ## 变更记录
@@ -775,7 +775,23 @@
   - `npm run verify:living-eco`：**35/35 全绿通过**；
   - `npm run verify:traits`：**21/21 全绿通过**；
   - `npm run verify:npc-interact`（16/16）、`verify:bonds`（10/10）、`verify:chronicle`（17/17）、`verify:living`（全通过）与 `npm run verify`（`verify-all.ts` 全部 123 项业务与世界引擎断言全绿；末段本机旧源目录 `D:\weixin-mud\.code-graph\*.db-wal` 受本机外部索引进程实时写入影响，不涉及本仓库改动）。
-- 遗留/备注：第一阶段已提交为 `5733289`；二期三插件与 `living_npc_voice` 随本次一并提交。
+- 遗留/备注：第一阶段已提交为 `5733289`；二期三插件与 `living_npc_voice` 随本次一并提交（`b52a7a8`）。
+
+### 2026-12-30 · feat: 活世界 NPC 三期三大江湖社会插件（节令雅集 + 名师传承 + 市井风闻网）（本次提交）
+
+- 内容：
+  1. **零侵入扩容至 16 大活世界插件**：仍未改动 `world-tick.ts` / `npc-move.ts` / `npc-schedule.ts` / `npc-intent.ts` 一行代码，直接向纯域总线注册 3 个三期插件（`npc_gathering` / `npc_mentorship` / `npc_rumor_network`），共享零 DDL 惰性存储 `world_meta['living_npc_stage3']`（`stage3-store.ts` + `world-repo.ts`），`newWorld()` 保持 parity 零漂移。
+  2. **三期 3 大纯域插件与联动闭环**：
+     - **`npc_gathering`（节令集市 / 论道雅集 / 回春义诊）**：`server/src/domain/living-npc/plugins/npc-gathering.ts`（order 22）按 3 日周期开启持续 2 日的公开聚会（青石/云集大集、悦来论道茶话、回春堂义诊药会），白昼经 `proposeDestination` 牵引游方/带伤活人奔赴会场；业务层 `attendNpcGathering` 支持当场赴会获灵石、论道获修为或助治在场伤者（治愈实体伤势并加交情），每场幂等不重领；
+     - **`npc_mentorship`（名师指点与师徒传承脉络）**：`server/src/domain/living-npc/plugins/npc-mentorship.ts`（order 48）识别镇中匠师/宗师与高境持久活人所擅科目（丹道/锻器/符阵/吐纳/剑意），NPC 间可自发结成有界师徒脉络（全服上限 6 对），并在 `npc_succession` 寿终托付时赋予徒弟衣钵第一顺位；业务层 `seekNpcGuidance` 校验交情门槛与每日 1 次上限，经 `grantInTransaction` 守界授予修为（挚交免茶仪、累计受教 3 次正式授「记名受业」）；
+     - **`npc_rumor_network`（市井风闻与熟人打听网）**：`server/src/domain/living-npc/plugins/npc-rumor-network.ts`（order 60）自动采撷公开活世界事件（聚会/纠纷/悬赏/衣钵/师承/破境）并在同地清醒活人间口耳相传（货郎/王掌柜/茶博士/乞儿等耳目传播更快）；业务层 `inquireNpcRumor` 严格零剧透，仅返公开风闻与玩家已相识故人去处（每 NPC 每日限 2 次）。
+  3. **AI 润色层扩展、REST 接口与前端界面**：`living-npc-voice.ts` 新增 `'gathering' | 'guidance' | 'rumor'` 三类润色场景并继续严守双防幻觉闸门；`routes/host.ts` 新增 `POST /host/living-npc/{gathering/attend,guidance,rumor}`；`stage2-services.ts` 将三期 `localGatherings / worldGatherings / recentLineages / activeRumorCount` 聚合进 `/host/living-npc/world`；前端 `scene-card.ts` 展示同地节令雅集一键赴会条，`npc-actions.ts` 接入「请益 · 科目」「打听风闻」与「记名受业 / 师承」展示。
+- 涉及文件：新增 `server/src/domain/living-npc/stage3-store.ts`、`server/src/domain/living-npc/plugins/npc-gathering.ts`、`npc-mentorship.ts`、`npc-rumor-network.ts`、`server/src/game/living-npc/stage3-services.ts`、`scripts/verify-living-npc-stage3.ts`；修改 `.env.example`、`package.json`、`docs/living-npc-modular-plan.md`、`docs/WORLD_MODULAR_GUIDE.md`、`docs/PROGRESS.md`、`scripts/README.md`、`server/src/domain/living-npc/contracts.ts`、`index.ts`、`plugins/npc-succession.ts`、`server/src/domain/types.ts`、`persistence-change.ts`、`server/src/db/repositories/world-repo.ts`、`llm-world-state-repo.ts`、`server/src/shared/world-modules.ts`、`server/src/game/living-npc/index.ts`、`stage2-services.ts`、`plugins/living-npc-voice.ts`、`server/src/game/npc-interaction-service.ts`、`server/src/routes/host.ts`、`web/src/api/client.ts`、`i18n.ts`、`panels/scene-card.ts`、`panels/npc-actions.ts`、`main.ts`、`scripts/verify-living-npc-stage2.ts`。
+- 验证：
+  - `npm run check`（`server` + `web` `tsc --noEmit`）与 `npm run build`（Vite 457ms）：全部 0 错误通过；
+  - `npm run verify:living-s3`：**37/37 全绿通过**；
+  - `npm run verify:living-s2`（41/41）、`verify:living-eco`（35/35）、`verify:npc-interact`（17/17）、`verify:bonds`（10/10）、`verify:chronicle`（17/17）、`verify:living`（18/18）、`verify:traits`（21/21）、`verify:consistency`（35/35）：**全部 100% 全绿通过**。
+- 遗留/备注：一/二/三期活世界插件生态（16 大插件）均已提交本地 `master`，未推送远端。
 
 ## 进行中（未提交，不在主干）
 

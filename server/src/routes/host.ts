@@ -10,10 +10,13 @@ import {
 import { buildReturnSummary, acknowledgeReturnSummary } from '../game/return-summary.ts';
 import { listNpcBonds } from '../game/npc-bonds.ts';
 import {
+  attendNpcGathering,
   fulfillNpcBounty,
+  inquireNpcRumor,
   livingNpcWorldViewOf,
   mediateNpcConflict,
   orderNpcCraft,
+  seekNpcGuidance,
   type ConflictStance
 } from '../game/living-npc/index.ts';
 import {
@@ -359,6 +362,35 @@ export function registerHost(app: FastifyInstance): void {
     const recipeId = typeof b.recipeId === 'string' ? b.recipeId.trim() : '';
     if (!npcId || !recipeId) { reply.code(400); return { ok: false, error: 'bad_craft_params' }; }
     const res = orderNpcCraft(p.id, npcId, recipeId);
+    if (!res.ok) reply.code(400);
+    const fresh = loadPlayerById(p.id);
+    return { ...res, ...(fresh ? { snapshot: buildSnapshot(fresh) } : {}) };
+  });
+
+  /* ===== 活世界 NPC 三期互动（节令雅集赴会 · 名师请益指点 · 打听市井风闻） ===== */
+  app.post('/host/living-npc/gathering/attend', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const gatheringId = typeof bodyObj(req).gatheringId === 'string' ? String(bodyObj(req).gatheringId).trim() : '';
+    if (!gatheringId) { reply.code(400); return { ok: false, error: 'bad_gathering_id' }; }
+    const res = attendNpcGathering(p.id, gatheringId);
+    if (!res.ok) reply.code(400);
+    const fresh = loadPlayerById(p.id);
+    return { ...res, ...(fresh ? { snapshot: buildSnapshot(fresh) } : {}) };
+  });
+  app.post('/host/living-npc/guidance', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const npcId = typeof bodyObj(req).npcId === 'string' ? String(bodyObj(req).npcId).trim() : '';
+    if (!npcId) { reply.code(400); return { ok: false, error: 'bad_npc_id' }; }
+    const res = seekNpcGuidance(p.id, npcId);
+    if (!res.ok) reply.code(400);
+    const fresh = loadPlayerById(p.id);
+    return { ...res, ...(fresh ? { snapshot: buildSnapshot(fresh) } : {}) };
+  });
+  app.post('/host/living-npc/rumor', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const npcId = typeof bodyObj(req).npcId === 'string' ? String(bodyObj(req).npcId).trim() : '';
+    if (!npcId) { reply.code(400); return { ok: false, error: 'bad_npc_id' }; }
+    const res = await inquireNpcRumor(p.id, npcId);
     if (!res.ok) reply.code(400);
     const fresh = loadPlayerById(p.id);
     return { ...res, ...(fresh ? { snapshot: buildSnapshot(fresh) } : {}) };

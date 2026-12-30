@@ -2735,6 +2735,8 @@ export interface WorldState {
   livingNpcEntities?: Record<string, import('./living-npc/contracts.ts').NpcEntityRecord>;
   /** 活世界二期生态状态（NPC 间冲突调停 / 寿终衣钵承接 / 缺料悬赏，落盘于 world_meta['living_npc_stage2']，惰性写入）。 */
   livingNpcStage2?: import('./living-npc/contracts.ts').LivingNpcStage2State;
+  /** 活世界三期生态状态（节令雅集 / 师徒脉络 / 市井风闻网，落盘于 world_meta['living_npc_stage3']，惰性写入）。 */
+  livingNpcStage3?: import('./living-npc/contracts.ts').LivingNpcStage3State;
   /** Runtime assembly enables peer life on every boot; pure unassembled worlds remain inert. Not persisted. */
   sectPeerLife?: boolean;
   /**

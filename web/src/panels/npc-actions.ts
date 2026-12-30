@@ -19,6 +19,19 @@ export function renderNpcActionCardHtml(): string {
   const craftRecipes = arr(craft.recipes).map(rec);
   const craftUsed = num(craft.usedToday);
   const craftLimit = num(craft.limitToday, 2);
+  const guidance = rec(view.guidance);
+  const isMentor = bool(guidance.isMentor);
+  const guideCan = bool(guidance.canSeek);
+  const guideFee = num(guidance.fee);
+  const guideSessions = num(guidance.sessions);
+  const guideRec = bool(guidance.recognized);
+  const rumor = rec(view.rumor);
+  const rumorOn = bool(rumor.enabled);
+  const rumorCan = bool(rumor.canInquire);
+  const rumorUsed = num(rumor.usedToday);
+  const rumorLimit = num(rumor.limitToday, 2);
+  const rumorKnown = num(rumor.knownCount);
+  const lineageLabel = str(view.lineageLabel);
   const fqCan = bool(frontierQuest.canRequest);
   const fqMode = str(frontierQuest.mode);
   const fqTip = str(frontierQuest.hint) || str(frontierQuest.reason) || '向此人打听边地秘地委托';
@@ -57,7 +70,8 @@ export function renderNpcActionCardHtml(): string {
         <strong>${esc(str(view.name))}</strong>
         <span class="chip fact">${esc(str(rel.tierLabel, '萍水相逢'))}</span>
         ${inMyParty ? '<span class="chip good">已在队中</span>' : ''}
-        <span class="small muted">交情 ${num(rel.score)} · 信任 ${num(rel.trust)}${str(view.ageLabel) ? ` · ${esc(str(view.ageLabel))}` : ''}</span>
+        ${guideRec ? '<span class="chip good">记名受业</span>' : ''}
+        <span class="small muted">交情 ${num(rel.score)} · 信任 ${num(rel.trust)}${str(view.ageLabel) ? ` · ${esc(str(view.ageLabel))}` : ''}${lineageLabel ? ` · ${esc(lineageLabel)}` : ''}</span>
       </span>
       <button class="btn tiny ghost" data-act="npc-close-card" title="收起人物交互">收起</button>
     </div>
@@ -80,6 +94,12 @@ export function renderNpcActionCardHtml(): string {
       ${bounty ? (bool(bounty.canFulfill)
         ? `<button class="btn tiny good" data-act="npc-bounty-fulfill" data-id="${esc(str(bounty.id))}" title="${esc(str(bounty.reason))}" ${state.busy ? 'disabled' : ''}>交悬赏：${esc(str(bounty.itemName))}×${num(bounty.count)}（+${num(bounty.rewardStones)}灵石）</button>`
         : `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="悬赏急收「${esc(str(bounty.itemName))}」×${num(bounty.count)}（当前持有 ${num(bounty.owned)}，酬劳 ${num(bounty.rewardStones)} 灵石）：${esc(str(bounty.reason))}" aria-disabled="true" title="${esc(str(bounty.reason))}">悬赏：${esc(str(bounty.itemName))} ${num(bounty.owned)}/${num(bounty.count)}</button>`) : ''}
+      ${isMentor ? (guideCan
+        ? `<button class="btn tiny good" data-act="npc-guidance" data-id="${esc(npcId)}" title="向对方请益「${esc(str(guidance.teachingTitle, '修行点拨'))}」（${guideFee > 0 ? `茶仪 ${guideFee} 灵石` : '挚交免礼'}，累计受教 ${guideSessions} 次）" ${state.busy ? 'disabled' : ''}>请益 · ${esc(str(guidance.disciplineLabel, '指点'))}${guideFee > 0 ? `（${guideFee}灵石）` : '（免礼）'}</button>`
+        : `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="${esc(str(guidance.reason, '暂不可请益'))}" aria-disabled="true" title="${esc(str(guidance.reason, '暂不可请益'))}">请益 · ${esc(str(guidance.disciplineLabel, '指点'))}</button>`) : ''}
+      ${rumorOn ? (rumorCan
+        ? `<button class="btn tiny" data-act="npc-rumor-inquire" data-id="${esc(npcId)}" title="向对方打听近来市井风闻与已知故人动向（今日 ${rumorUsed}/${rumorLimit}）" ${state.busy ? 'disabled' : ''}>打听风闻${rumorKnown > 0 ? `（${rumorKnown}则）` : ''}</button>`
+        : `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="${esc(str(rumor.reason, '今日已打听满'))}" aria-disabled="true" title="${esc(str(rumor.reason, '今日已打听满'))}">今日已打听</button>`) : ''}
       ${inMyParty
         ? `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="对方已加入你的同行小队。" aria-disabled="true" title="对方已加入你的同行小队">已在队中（${esc(roleLabel)}）</button>`
         : canCreateAndInvite

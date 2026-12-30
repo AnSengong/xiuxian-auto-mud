@@ -15,6 +15,9 @@ import { lifecycleMetabolismPlugin } from './plugins/lifecycle-metabolism.ts';
 import { npcRivalryPlugin } from './plugins/npc-rivalry.ts';
 import { npcSuccessionPlugin } from './plugins/npc-succession.ts';
 import { npcCraftServicePlugin } from './plugins/npc-craft-service.ts';
+import { npcGatheringPlugin } from './plugins/npc-gathering.ts';
+import { npcMentorshipPlugin } from './plugins/npc-mentorship.ts';
+import { npcRumorNetworkPlugin } from './plugins/npc-rumor-network.ts';
 
 let installed = false;
 
@@ -31,6 +34,9 @@ export function ensureBuiltinLivingNpcPlugins(): void {
   registerLivingNpcPlugin(npcRivalryPlugin);
   registerLivingNpcPlugin(npcSuccessionPlugin);
   registerLivingNpcPlugin(npcCraftServicePlugin);
+  registerLivingNpcPlugin(npcGatheringPlugin);
+  registerLivingNpcPlugin(npcMentorshipPlugin);
+  registerLivingNpcPlugin(npcRumorNetworkPlugin);
 }
 
 // 模块加载时即自动注册内置插件（零副作用、零 IO、受 world.livingNpcEcosystem 门控）
@@ -95,3 +101,37 @@ export {
   postCraftBountyForNpc,
   type CraftRecipeSpec
 } from './plugins/npc-craft-service.ts';
+export {
+  LIVING_NPC_STAGE3_META_KEY,
+  ensureStage3State,
+  parseLivingNpcStage3,
+  serializeLivingNpcStage3,
+  stage3StateOf,
+  touchStage3State
+} from './stage3-store.ts';
+export {
+  GATHERING_CYCLE_DAYS,
+  GATHERING_DURATION_DAYS,
+  openGatheringsOf,
+  startNpcGathering
+} from './plugins/npc-gathering.ts';
+export {
+  DISCIPLINE_LABELS,
+  MAX_ACTIVE_LINEAGES,
+  activeLineagesOf,
+  apprenticesOfMaster,
+  establishNpcLineage,
+  masterOfApprentice,
+  mentorProfileFor,
+  type MentorDiscipline,
+  type MentorProfile
+} from './plugins/npc-mentorship.ts';
+export {
+  MAX_ACTIVE_RUMORS,
+  RUMOR_DURATION_DAYS,
+  activeRumorsOf,
+  harvestLivingRumors,
+  propagateLivingRumors,
+  recordLivingRumor,
+  rumorsKnownByNpc
+} from './plugins/npc-rumor-network.ts';
