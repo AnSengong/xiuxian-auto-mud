@@ -38,7 +38,7 @@ export const AI_CALL_LIMITS = Object.freeze({
   dynamic_sect_forge: 12,
   hidden_clan_forge: 12,
   dynamic_place_forge: 16,
-  living_npc_voice: 36
+  living_npc_voice: 200
 });
 /** Preserve the original closed planning table; the separately reviewed quota has its own policy. */
 export type AiBudgetKind = keyof typeof AI_CALL_LIMITS | 'npc_chat_adjudication';
