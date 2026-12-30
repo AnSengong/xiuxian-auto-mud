@@ -160,7 +160,7 @@ export function renderDockHtml(): string {
       <option value="" ${validTarget === '' ? 'selected' : ''}>对附近人说</option>
       ${awakeNpcs.map(n => `<option value="${esc(str(n.id))}" ${validTarget === str(n.id) ? 'selected' : ''}>对 ${esc(str(n.name))} 说</option>`).join('')}
     </select>
-    <input id="talk-input" type="text" maxlength="120" value="${esc(state.talkDraft)}" placeholder="${validTarget ? '向对方开口搭话，或留空直接寒暄…' : '向身旁说一句话，或选定在场人物交谈…'}" />
+    <input id="talk-input" type="text" maxlength="120" value="${esc(state.talkDraft)}" placeholder="${validTarget ? '向对方搭话，留空直接寒暄…' : '说句话，或选人交谈…'}" />
     <button type="submit" class="btn small primary" ${state.busy ? 'disabled' : ''}>${validTarget ? '交谈' : '开口'}</button>
   </form>` : '';
 

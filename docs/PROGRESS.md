@@ -714,6 +714,15 @@
   - Google Stitch 5 屏真实 DOM 复审通过（桌面端 `~75 → 88/100`，移动端与子流程 `~55 → 82/100`，0 个 P0/P1 遗留），并顺带落地复审提出的全部 3 项 P2 微打磨。
 - 遗留/备注：无。
 
+### 2026-12-30 · fix(web): 修复实机巡检发现的左栏命格折叠折行截断并收紧移动端底栏（本次提交）
+
+- 内容：
+  - `web/src/style.css`：将 `.left-fate-fold > summary` 改为 `flex-wrap: wrap` 且标题 `white-space: nowrap`，摘要四维数据独立排在次行完整展示，消除 `264px / 224px` 左栏下「命格与词 / 条」折行与末尾截断；`<=640px` 收紧 `.dock` / `.quick-row` / `.quick-btn` / `.talk-bar` 间距，为移动端游历区留出更多阅读视野。
+  - `web/src/panels/dock.ts`：精简 `#talk-input` 占位文案，避免 390px 窄屏截断。
+- 涉及文件：`web/src/style.css`、`web/src/panels/dock.ts`、`docs/PROGRESS.md`。
+- 验证：`web` `tsc --noEmit` + Vite `build` 通过；同步推送 `origin/master` 并热更 `192.168.2.44:3100`。
+- 遗留/备注：无。
+
 ## 进行中（未提交，不在主干）
 
 - 无。

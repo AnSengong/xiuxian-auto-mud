@@ -1044,9 +1044,14 @@ button { cursor: pointer; }
   .narrative { min-height: 0; }
 }
 .left-fate-fold > summary {
-  display: flex; justify-content: space-between; align-items: center; gap: 6px;
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px;
 }
-.left-fate-meta { font-weight: 400; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.left-fate-fold > summary > span:first-child { white-space: nowrap; flex-shrink: 0; }
+.left-fate-meta {
+  font-weight: 400; letter-spacing: 0; flex: 1 0 100%;
+  padding-left: 12px; font-size: 11px; line-height: 1.4;
+  white-space: normal;
+}
 .left-fate-body { margin-top: 6px; }
 .left-fate-body .fate-card { margin-top: 0; }
 
@@ -1182,11 +1187,13 @@ button { cursor: pointer; }
 @media (max-width: 640px) {
   .choice-grid.choice-3 { grid-template-columns: 1fr; }
   .choice-kbd { display: none; }
-  .dock-bottom-grid { flex-direction: column; align-items: stretch; gap: 6px; }
+  .dock { padding: 6px 10px 7px; }
+  .dock-bottom-grid { flex-direction: column; align-items: stretch; gap: 5px; }
   .mini-compass { display: none; }
-  .talk-bar { gap: 5px; }
+  .quick-row { gap: 5px; }
+  .quick-btn { padding: 5px 10px; min-height: 30px; font-size: 12px; }
+  .talk-bar { gap: 5px; margin: 5px 0 4px; }
   .talk-bar select { max-width: 102px; flex-shrink: 0; font-size: 12px; padding: 5px 5px; }
   .talk-bar input { min-width: 0; padding: 5px 8px; }
   .talk-bar .btn { flex-shrink: 0; }
-  .quick-btn { padding: 6px 12px; font-size: 12.5px; }
 }
