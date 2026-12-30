@@ -103,6 +103,7 @@ Object.assign(process.env, {
   RED_EDGE_PARTY_RELATION_ENABLED: '1',
   SITUATION: '1',
   LIVING_NPC_ECOSYSTEM: '1',
+  WORLD_MOD_LIVING_NPC_VOICE_AI: '1',
   WORLD_MOD_DYNAMIC_MAP: '1',
   WORLD_MOD_DYNAMIC_MAP_AI: '1',
   WORLD_MOD_DYNAMIC_MAP_IMAGE_AI: '0',
@@ -148,7 +149,31 @@ const npcInteract = await import('../server/src/game/npc-interaction-service.ts'
 const dynMapReg = await import('../server/src/domain/dynamic-map-registry.ts');
 const { playerAgeViewOf, npcAgeProfileOf } = await import('../server/src/domain/age-lifespan.ts');
 const { npcDefOf } = await import('../server/src/domain/npc-registry.ts');
+const { isNpcAliveAt } = await import('../server/src/domain/personality.ts');
 const { LOCATIONS } = await import('../server/src/domain/world-data.ts');
+const {
+  MAX_STORED_BOUNTIES,
+  MAX_STORED_CONFLICTS,
+  MAX_STORED_FACTION_OPS,
+  MAX_STORED_GATHERINGS,
+  MAX_STORED_RUMORS,
+  MAX_STORED_TROUPES,
+  activeTroupesOf,
+  formNpcTroupe,
+  harvestLivingRumors,
+  mutateNpcEntity,
+  openBountiesOf,
+  openConflictsOf,
+  openFactionOpsOf,
+  openGatheringsOf,
+  openNpcConflict,
+  openNpcFactionOp,
+  postCraftBountyForNpc,
+  stage2StateOf,
+  stage3StateOf,
+  startNpcGathering
+} = await import('../server/src/domain/living-npc/index.ts');
+const { polishLivingNpcCopy } = await import('../server/src/game/living-npc/index.ts');
 
 const HALLUCINATION_SCAN_RE = /系统|玩家|面板|好感度|存档|读档|冷却|概率|AI|大模型|内耗|情绪价值|原生家庭|边界感|心理创伤|太古神|鸿蒙神|无敌神剑/;
 
@@ -305,6 +330,16 @@ function installMockAiProvider(): void {
         };
         return { ...reply, json, text: JSON.stringify(json) };
       }
+      if (req.kind === 'living_npc_voice') {
+        let ruleFacts = '青石镇街市风物依旧，往来人物各自忙碌。';
+        try {
+          const p = JSON.parse(req.view.ruleText ?? '{}') as { rule_facts?: string };
+          if (p.rule_facts) ruleFacts = p.rule_facts;
+        } catch { /* ignore */ }
+        const text = ruleFacts.length >= 18 ? ruleFacts.slice(0, 160) : `${ruleFacts}，四下行人听罢皆略作停留。`;
+        const json = { text };
+        return { ...reply, json, text: JSON.stringify(json) };
+      }
       return { ...reply, text: '清风徐来，山道复归宁静。' };
     }
   });
@@ -348,6 +383,11 @@ const metrics = {
   dynamicFrontierQuests: 0,
   dynamicFeatureClaims: 0,
   dynamicArtChecks: 0,
+  livingTicksEvolved: 0,
+  livingActionsDone: 0,
+  livingVoiceTried: 0,
+  livingVoiceUpgraded: 0,
+  livingVoiceFallback: 0,
   hostStepsRun: 0,
   peakHeapMb: 0,
   peakRssMb: 0,
@@ -378,6 +418,88 @@ function updateTelemetry(): void {
   }
 }
 
+interface AiUsageKindSummary {
+  kind: string;
+  total: number;
+  ok: number;
+  failed: number;
+  fallback: number;
+  avgMs: number;
+  maxMs: number;
+  inputTokens: number;
+  outputTokens: number;
+}
+
+function queryAiUsageSummary(): {
+  totalCalls: number;
+  okCalls: number;
+  failedCalls: number;
+  fallbackCalls: number;
+  avgLatencyMs: number;
+  maxLatencyMs: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  byKind: AiUsageKindSummary[];
+} {
+  try {
+    const db = driver.getDb();
+    const rows = db.prepare(`
+      SELECT kind,
+             COUNT(*) AS total,
+             SUM(CASE WHEN ok = 1 THEN 1 ELSE 0 END) AS ok_cnt,
+             SUM(CASE WHEN ok = 0 THEN 1 ELSE 0 END) AS fail_cnt,
+             SUM(CASE WHEN fallback = 1 THEN 1 ELSE 0 END) AS fb_cnt,
+             ROUND(AVG(COALESCE(latency, 0))) AS avg_ms,
+             MAX(COALESCE(latency, 0)) AS max_ms,
+             SUM(COALESCE(input_tokens, 0)) AS in_tok,
+             SUM(COALESCE(output_tokens, 0)) AS out_tok
+      FROM ai_usage
+      WHERE source != 'rule'
+      GROUP BY kind
+      ORDER BY total DESC
+    `).all() as Array<Record<string, unknown>>;
+    const byKind: AiUsageKindSummary[] = rows.map(r => ({
+      kind: String(r.kind ?? 'unknown'),
+      total: Number(r.total ?? 0),
+      ok: Number(r.ok_cnt ?? 0),
+      failed: Number(r.fail_cnt ?? 0),
+      fallback: Number(r.fb_cnt ?? 0),
+      avgMs: Number(r.avg_ms ?? 0),
+      maxMs: Number(r.max_ms ?? 0),
+      inputTokens: Number(r.in_tok ?? 0),
+      outputTokens: Number(r.out_tok ?? 0)
+    }));
+    const totRow = db.prepare(`
+      SELECT COUNT(*) AS total,
+             SUM(CASE WHEN ok = 1 THEN 1 ELSE 0 END) AS ok_cnt,
+             SUM(CASE WHEN ok = 0 THEN 1 ELSE 0 END) AS fail_cnt,
+             SUM(CASE WHEN fallback = 1 THEN 1 ELSE 0 END) AS fb_cnt,
+             ROUND(AVG(COALESCE(latency, 0))) AS avg_ms,
+             MAX(COALESCE(latency, 0)) AS max_ms,
+             SUM(COALESCE(input_tokens, 0)) AS in_tok,
+             SUM(COALESCE(output_tokens, 0)) AS out_tok
+      FROM ai_usage
+      WHERE source != 'rule'
+    `).get() as Record<string, unknown> | undefined;
+    return {
+      totalCalls: Number(totRow?.total ?? 0),
+      okCalls: Number(totRow?.ok_cnt ?? 0),
+      failedCalls: Number(totRow?.fail_cnt ?? 0),
+      fallbackCalls: Number(totRow?.fb_cnt ?? 0),
+      avgLatencyMs: Number(totRow?.avg_ms ?? 0),
+      maxLatencyMs: Number(totRow?.max_ms ?? 0),
+      totalInputTokens: Number(totRow?.in_tok ?? 0),
+      totalOutputTokens: Number(totRow?.out_tok ?? 0),
+      byKind
+    };
+  } catch {
+    return {
+      totalCalls: 0, okCalls: 0, failedCalls: 0, fallbackCalls: 0,
+      avgLatencyMs: 0, maxLatencyMs: 0, totalInputTokens: 0, totalOutputTokens: 0, byKind: []
+    };
+  }
+}
+
 function writeReport(status: 'running' | 'completed' | 'interrupted' | 'failed'): void {
   updateTelemetry();
   const elapsedMin = Math.round(((Date.now() - START_MS) / 60_000) * 100) / 100;
@@ -385,6 +507,7 @@ function writeReport(status: 'running' | 'completed' | 'interrupted' | 'failed')
   const warnCount = findings.filter(f => f.severity === 'warn').length;
   const totalChecks = Object.values(moduleStats).reduce((s, m) => s + m.runs, 0);
   const passedChecks = Object.values(moduleStats).reduce((s, m) => s + m.passed, 0);
+  const aiUsage = queryAiUsageSummary();
   const report = {
     status,
     startedAt: new Date(START_MS).toISOString(),
@@ -392,6 +515,7 @@ function writeReport(status: 'running' | 'completed' | 'interrupted' | 'failed')
     targetDurationMin: DURATION_MIN,
     elapsedMin,
     aiMode: MOCK_AI ? 'mock' : hasRealAiKey ? 'real_llm' : 'rule_only',
+    aiModel: MOCK_AI ? 'mock' : (process.env.AI_MODEL ?? 'unknown'),
     cycles,
     coldRestarts,
     aiTriggerCount,
@@ -403,6 +527,7 @@ function writeReport(status: 'running' | 'completed' | 'interrupted' | 'failed')
       warnCount,
       passRatePct: totalChecks > 0 ? Math.round((passedChecks / totalChecks) * 10000) / 100 : 100
     },
+    aiUsage,
     metrics,
     modules: moduleStats,
     recentFindings: findings.slice(-40),
@@ -496,20 +621,26 @@ try {
     }
     const w0 = runtime.world();
     if (!w0.situation) w0.situation = initialSituation(w0.day);
-    w0.hour = 10;
+    w0.hour = 5;
     worldRepo.saveWorld(w0);
   }
 
   writeReport('running');
 
-  // 主长程循环（持续到 12 小时到期或人工中断）
+  // 主长程循环（持续到目标时长到期或人工中断）
   while (!stopRequested && Date.now() < DEADLINE_MS) {
     cycles++;
+    // 走真实世界演化引擎（worldTick + 全部 14 个活世界 NPC 领域插件 + 异步 AI 润色/认知派发）
+    // 每轮推进 4 刻，若落入深夜（0/1/2）则顺延至卯/辰时，确保每 2~3 轮稳定跨子时触发 onWorldDay 且白天交互顺畅
+    for (let t = 0; t < 4; t++) {
+      runtime.evolveWorldOnce();
+      metrics.livingTicksEvolved++;
+    }
+    while (runtime.world().hour < 3) {
+      runtime.evolveWorldOnce();
+      metrics.livingTicksEvolved++;
+    }
     const w = runtime.world();
-    // 每轮稳步推进世界刻与世界日（白天 9..16 时段轮转，覆盖跨日周期、镇志、宗门风波与寿命推进）
-    w.tick += 7;
-    w.hour = 9 + (cycles % 8);
-    if (cycles % 3 === 0) w.day += 1;
 
     // 补充测试物资与气血，保证 12 小时内不断流（不破坏任何真实扣减断言）
     for (const pid of [idA, idB]) {
@@ -853,7 +984,7 @@ try {
         curW.npc.wangzhanggui.departed = false;
       }
       const prevHour = curW.hour;
-      if (curW.hour < 6 || curW.hour > 19) curW.hour = 9;
+      if (curW.hour < 3) curW.hour = 5;
 
       if (dynMapReg.listDynamicBranches().length === 0) {
         const pA0 = players.loadPlayerById(idA)!;
@@ -922,12 +1053,193 @@ try {
       recordModule('dynamic_map_frontier', false, e instanceof Error ? e.message : String(e));
     }
 
-    // ── 模块 15：活世界 NPC 18 插件生态与众生世相巡检 ──
+    // ── 模块 15：活世界 NPC 18 插件全生态交互 + 真实大模型 living_npc_voice 润色 + 边界与隐私守卫 ──
     try {
+      const curW = runtime.world();
+      // 周期性补齐生态事件种子，确保长程期间全部 18 插件均有活跃交互样本
+      if (cycles % 3 === 1) {
+        if (!openConflictsOf(curW).length && curW.npc['wangzhanggui'] && curW.npc['xuanqingzi']) {
+          curW.npc['wangzhanggui']!.loc = 'jiushi';
+          curW.npc['xuanqingzi']!.loc = 'jiushi';
+          openNpcConflict(curW, 'wangzhanggui', 'xuanqingzi', 'jiushi', 'feud');
+        }
+        if (!openBountiesOf(curW).length && isNpcAliveAt(curW, 'chenyaoshi')) {
+          mutateNpcEntity(curW, 'chenyaoshi', r => { r.shopStock = 30; });
+          postCraftBountyForNpc(curW, 'chenyaoshi');
+        }
+        if (!openGatheringsOf(curW).length) {
+          const gkinds = ['market_fair', 'tea_salon', 'medicine_clinic'] as const;
+          startNpcGathering(curW, gkinds[cycles % 3]!);
+        }
+      }
+      if (cycles % 4 === 2) {
+        if (!activeTroupesOf(curW).length) {
+          const tkinds = ['caravan', 'herb_hunt', 'patrol', 'pilgrimage'] as const;
+          formNpcTroupe(curW, tkinds[cycles % 4]!);
+        }
+        if (!openFactionOpsOf(curW).length) {
+          const fkinds = ['bandit_raid', 'escort_pact', 'market_accord', 'sect_patrol'] as const;
+          openNpcFactionOp(curW, fkinds[cycles % 4]!);
+        }
+      }
+      harvestLivingRumors(curW);
+
+      let livingOk = true;
+      const moveA = (loc: string) => {
+        const pl = players.loadPlayerById(idA)!;
+        pl.loc = loc;
+        players.savePlayer(pl);
+      };
+
+      // 轮转执行真实活世界 REST 动作（纠纷调停 / 悬赏交付 / 雅集 / 请益 / 风闻 / 结伴护持 / 帮派交涉）
+      const slot = cycles % 7;
+      if (slot === 0) {
+        const cfl = openConflictsOf(curW)[0];
+        if (cfl) {
+          moveA(cfl.loc);
+          const r = await app.inject({
+            method: 'POST', url: '/api/host/living-npc/mediate', headers: { 'x-token': tokenA },
+            payload: { conflictId: cfl.id, stance: cycles % 2 === 0 ? 'mediate' : 'side_a' }
+          });
+          if (r.statusCode >= 500) livingOk = false;
+          else if (r.statusCode === 200 && (r.json() as { ok?: boolean }).ok) {
+            metrics.livingActionsDone++;
+            scanText('living_npc_ecosystem', String((r.json() as { text?: string }).text ?? ''));
+          }
+        }
+      } else if (slot === 1) {
+        const bty = openBountiesOf(curW)[0];
+        if (bty) {
+          moveA(bty.loc);
+          const pl = players.loadPlayerById(idA)!;
+          store.addItem(pl, bty.itemName, bty.count);
+          players.savePlayer(pl);
+          const r = await app.inject({
+            method: 'POST', url: '/api/host/living-npc/bounty/fulfill', headers: { 'x-token': tokenA },
+            payload: { bountyId: bty.id }
+          });
+          if (r.statusCode >= 500) livingOk = false;
+          else if (r.statusCode === 200 && (r.json() as { ok?: boolean }).ok) {
+            metrics.livingActionsDone++;
+            scanText('living_npc_ecosystem', String((r.json() as { text?: string }).text ?? ''));
+          }
+        }
+      } else if (slot === 2) {
+        const gath = openGatheringsOf(curW)[0];
+        if (gath && !gath.attendedPlayerIds.includes(idA)) {
+          moveA(gath.loc);
+          const r = await app.inject({
+            method: 'POST', url: '/api/host/living-npc/gathering/attend', headers: { 'x-token': tokenA },
+            payload: { gatheringId: gath.id }
+          });
+          if (r.statusCode >= 500) livingOk = false;
+          else if (r.statusCode === 200 && (r.json() as { ok?: boolean }).ok) {
+            metrics.livingActionsDone++;
+            scanText('living_npc_ecosystem', String((r.json() as { text?: string }).text ?? ''));
+          }
+        }
+      } else if (slot === 3 && isNpcAliveAt(curW, 'chenyaoshi')) {
+        moveA(curW.npc['chenyaoshi']!.loc);
+        const r = await app.inject({
+          method: 'POST', url: '/api/host/living-npc/guidance', headers: { 'x-token': tokenA },
+          payload: { npcId: 'chenyaoshi' }
+        });
+        if (r.statusCode >= 500) livingOk = false;
+        else if (r.statusCode === 200 && (r.json() as { ok?: boolean }).ok) {
+          metrics.livingActionsDone++;
+          scanText('living_npc_ecosystem', String((r.json() as { text?: string }).text ?? ''));
+        }
+      } else if (slot === 4 && isNpcAliveAt(curW, 'huolang')) {
+        moveA(curW.npc['huolang']!.loc);
+        const r = await app.inject({
+          method: 'POST', url: '/api/host/living-npc/rumor', headers: { 'x-token': tokenA },
+          payload: { npcId: 'huolang' }
+        });
+        if (r.statusCode >= 500) livingOk = false;
+        else if (r.statusCode === 200 && (r.json() as { ok?: boolean }).ok) {
+          metrics.livingActionsDone++;
+          scanText('living_npc_ecosystem', String((r.json() as { text?: string }).text ?? ''));
+        }
+      } else if (slot === 5) {
+        const trp = activeTroupesOf(curW).find(t => !t.assistedPlayerIds.includes(idA));
+        if (trp) {
+          moveA(curW.npc[trp.leaderNpcId]?.loc ?? trp.currentLoc);
+          const r = await app.inject({
+            method: 'POST', url: '/api/host/living-npc/troupe/assist', headers: { 'x-token': tokenA },
+            payload: { troupeId: trp.id }
+          });
+          if (r.statusCode >= 500) livingOk = false;
+          else if (r.statusCode === 200 && (r.json() as { ok?: boolean }).ok) {
+            metrics.livingActionsDone++;
+            scanText('living_npc_ecosystem', String((r.json() as { text?: string }).text ?? ''));
+          }
+        }
+      } else if (slot === 6) {
+        const fop = openFactionOpsOf(curW)[0];
+        if (fop) {
+          moveA(fop.loc);
+          const choices = ['support', 'broker', 'oppose'] as const;
+          const r = await app.inject({
+            method: 'POST', url: '/api/host/living-npc/faction/intervene', headers: { 'x-token': tokenA },
+            payload: { opId: fop.id, choice: choices[cycles % 3]! }
+          });
+          if (r.statusCode >= 500) livingOk = false;
+          else if (r.statusCode === 200 && (r.json() as { ok?: boolean }).ok) {
+            metrics.livingActionsDone++;
+            scanText('living_npc_ecosystem', String((r.json() as { text?: string }).text ?? ''));
+          }
+        }
+      }
+
+      // 周期实测真实大模型 living_npc_voice 润色 + 防幻觉闸门（回落保留原文不判错，仅判幻觉或篡改）
+      if (canRunAiNow()) {
+        const scenes = ['conflict_resolve', 'letter', 'gathering', 'guidance', 'troupe', 'faction', 'succession'] as const;
+        const sc = scenes[cycles % scenes.length]!;
+        const ruleFacts = '你在青石镇街口与陈药师相遇，他提起近来山道多雾，叮嘱你行路小心。';
+        const vRes = await polishLivingNpcCopy({
+          scene: sc,
+          loc: 'zhenzhong',
+          npcName: '陈药师',
+          ruleFacts,
+          mustMention: '陈药师'
+        });
+        metrics.livingVoiceTried++;
+        markAiUsed();
+        if (vRes.upgraded) {
+          metrics.livingVoiceUpgraded++;
+          scanText('living_npc_voice', vRes.text);
+        } else {
+          metrics.livingVoiceFallback++;
+          if (vRes.text !== ruleFacts) {
+            livingOk = false;
+            recordModule('living_npc_voice', false, '润色降级回落时破坏了规则原文', vRes.text);
+          }
+        }
+      }
+
+      // 校验「众生世相」视图 + 有界存储上限 + 陌生人 C 零姓名泄漏
       const lwRes = await app.inject({ method: 'GET', url: '/api/host/living-npc/world', headers: { 'x-token': tokenA } });
       const lw = lwRes.json() as { ok?: boolean; pluginSummary?: { total?: number; enabled?: number } };
-      const lwOk = lwRes.statusCode === 200 && lw.ok === true && Number(lw.pluginSummary?.total ?? 0) >= 18;
-      recordModule('living_npc_ecosystem', lwOk, `活世界 NPC 生态视图或插件诊断异常 status=${lwRes.statusCode} plugins=${lw.pluginSummary?.total}`);
+      const lwCRes = await app.inject({ method: 'GET', url: '/api/host/living-npc/world', headers: { 'x-token': tokenC } });
+      const lwC = lwCRes.json() as { ok?: boolean; worldConflicts?: Array<{ summary: string }> };
+      const strangerClean = (lwC.worldConflicts ?? []).every(c => !c.summary.includes('王掌柜') && !c.summary.includes('玄清子'));
+      const s2 = stage2StateOf(curW);
+      const s3 = stage3StateOf(curW);
+      const boundedOk = s2.conflicts.length <= MAX_STORED_CONFLICTS
+        && s2.bounties.length <= MAX_STORED_BOUNTIES
+        && s3.gatherings.length <= MAX_STORED_GATHERINGS
+        && s3.rumors.length <= MAX_STORED_RUMORS
+        && (curW.livingStage5?.troupes.length ?? 0) <= MAX_STORED_TROUPES
+        && (curW.livingStage5?.factionOps.length ?? 0) <= MAX_STORED_FACTION_OPS;
+      const lwOk = livingOk && lwRes.statusCode === 200 && lw.ok === true
+        && Number(lw.pluginSummary?.total ?? 0) >= 18
+        && lwCRes.statusCode === 200 && lwC.ok === true
+        && strangerClean && boundedOk;
+      recordModule(
+        'living_npc_ecosystem',
+        lwOk,
+        `活世界 NPC 生态异常 status=${lwRes.statusCode} plugins=${lw.pluginSummary?.total} strangerClean=${strangerClean} bounded=${boundedOk}`
+      );
     } catch (e) {
       recordModule('living_npc_ecosystem', false, e instanceof Error ? e.message : String(e));
     }
@@ -939,6 +1251,8 @@ try {
         const stonesSnap = players.loadPlayerById(idA)!.stones;
         const bondSnap = bonds.listNpcBonds(idA).find(b => b.npcId === 'chenyaoshi')?.score ?? 0;
         const dynBranchesSnap = dynMapReg.listDynamicBranches().length;
+        const livingConflictsSnap = stage2StateOf(runtime.world()).conflicts.length;
+        const livingTroupesSnap = runtime.world().livingStage5?.troupes.length ?? 0;
         worldRepo.saveWorld(runtime.world());
         await app.close();
         driver.closeDb();
@@ -950,12 +1264,15 @@ try {
         const stonesReload = players.loadPlayerById(idA)!.stones;
         const bondReload = bonds.listNpcBonds(idA).find(b => b.npcId === 'chenyaoshi')?.score ?? 0;
         const dynBranchesReload = dynMapReg.listDynamicBranches().length;
+        const livingConflictsReload = stage2StateOf(runtime.world()).conflicts.length;
+        const livingTroupesReload = runtime.world().livingStage5?.troupes.length ?? 0;
         recordModule(
           'cold_restart',
-          stonesReload === stonesSnap && bondReload === bondSnap && dynBranchesReload === dynBranchesSnap,
-          `冷重启数据漂移 stones:${stonesSnap}->${stonesReload} bond:${bondSnap}->${bondReload} dynBranches:${dynBranchesSnap}->${dynBranchesReload}`
+          stonesReload === stonesSnap && bondReload === bondSnap && dynBranchesReload === dynBranchesSnap
+            && livingConflictsReload === livingConflictsSnap && livingTroupesReload === livingTroupesSnap,
+          `冷重启数据漂移 stones:${stonesSnap}->${stonesReload} bond:${bondSnap}->${bondReload} dynBranches:${dynBranchesSnap}->${dynBranchesReload} conflicts:${livingConflictsSnap}->${livingConflictsReload} troupes:${livingTroupesSnap}->${livingTroupesReload}`
         );
-        log('RESTART', `完成第 ${coldRestarts} 次冷重启持久化校验`, { stonesReload, bondReload, dynBranchesReload, cycles });
+        log('RESTART', `完成第 ${coldRestarts} 次冷重启持久化校验`, { stonesReload, bondReload, dynBranchesReload, livingConflictsReload, livingTroupesReload, cycles });
       } catch (e) {
         recordModule('cold_restart', false, e instanceof Error ? e.message : String(e));
       }
@@ -967,9 +1284,12 @@ try {
       writeReport('running');
       const elapsedMin = Math.round(((Date.now() - START_MS) / 60_000) * 10) / 10;
       const errCnt = findings.filter(f => f.severity === 'error').length;
+      const aiStat = queryAiUsageSummary();
       log('CYCLE', `进度报告 ${elapsedMin}/${DURATION_MIN} min`, {
-        cycles, errCnt, aiTriggerCount, coldRestarts,
-        heapMb: metrics.peakHeapMb, dbSizeKb: metrics.dbSizeKb
+        cycles, errCnt, aiTriggerCount,
+        llmCalls: aiStat.totalCalls, llmOk: aiStat.okCalls, llmAvgMs: aiStat.avgLatencyMs,
+        livingActions: metrics.livingActionsDone, livingVoiceUpgraded: metrics.livingVoiceUpgraded,
+        coldRestarts, heapMb: metrics.peakHeapMb, dbSizeKb: metrics.dbSizeKb
       });
     }
 
