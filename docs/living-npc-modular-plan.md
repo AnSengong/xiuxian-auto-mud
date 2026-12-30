@@ -99,7 +99,15 @@
 
 - **全局脉搏反哺 6 大核心系统**：`server/src/game/world-pulse.ts` 汇总 `livingHighlights`（严格认人脱敏、零玩家隐私、至多 3 条），统一喂给随机奇遇（`free-encounter.ts`）、周期镇志（`town-gazette-service.ts`）、NPC 自由对话（`dialogue-context.ts`）、久别回归摘要（`return-summary.ts` 的 `kind: 'living'` 播报）与托管日常（`host-daily-ai.ts`）。
 - **托管日常安全感知**：`host-daily-ai.ts` 在 `travel` + `dailyAi` 模式下，优先把相邻地界的公开雅集推荐为安全绕道目标（绝不越权消费资源），在雅集/纠纷现场温和提升搭话权重并把 `living_world_highlights` 写入 `host_daily_intent` 载荷。
-- **「众生世相」全服活世界生态总览弹窗**：扩展 `GET /api/host/living-npc/world` 输出全服 `worldConflicts` / `recentRumors`（均按认人规则脱敏）/ `worldGatherings` / `openBounties` / `recentLineages` / `recentSuccessions` / `pluginSummary`（16 插件实时运行态）；前端新增 `web/src/modals/living-world.ts` 与右栏快捷入口，支持同地一键赴会/调停/交料、异地一键「赶路前往」。
+- **「众生世相」全服活世界生态总览弹窗**：扩展 `GET /api/host/living-npc/world` 输出全服 `worldConflicts` / `recentRumors`（均按认人规则脱敏）/ `worldGatherings` / `openBounties` / `recentLineages` / `recentSuccessions` / `activeTroupes` / `worldFactionOps` / `pluginSummary`（18 插件实时运行态）；前端新增 `web/src/modals/living-world.ts` 与右栏快捷入口，支持同地一键赴会/护持/帮派介入/调停/交料、异地一键「赶路前往」。
+
+### 阶段 F · 五期 NPC 结伴出行、帮派势力互动与多轮长程压测 Soak 校验（17–18 插件）
+
+| 序号 | 插件 ID | 文件 | 解决的痛点与核心规则 |
+| :---: | :--- | :--- | :--- |
+| **17** | `npc_companion_travel` | `npc-companion-travel.ts` | **NPC 结伴出行与同行漫游**：游方非坐镇活人结成商旅/采药/巡防/访道结伴小队（全服上限 2 支，每队 2–3 人），白昼领队按合法路径推进、同伴自动向领队靠拢形成真实结伴出行，抵埠完结互增 `ties` 并播报；玩家可经 `POST /api/host/living-npc/troupe/assist` 沿途护持获酬、结交全队并提升商路安全。 |
+| **18** | `npc_faction_dynamics` | `npc-faction-dynamics.ts` | **帮派势力互动与江湖立契**：正式联动 `domain/data/factions.ts`（郡府/坊市/黑风寨/青云宗/散修）与 `world.vars` / `world.situation` 演化剿匪护商令、联防保商契、灵材共市议与山门协查；无人协防的匪患到期恶化商路安全；玩家可经 `POST /api/host/living-npc/faction/intervene` 助阵/说合/反制，真实撬动世界变量、局势关系与使者交情。 |
+| **Soak** | `soak:living` + `soak:12h` | `scripts/soak-living-npc.ts` | **18 插件多轮长程压测校验**：3 名并发角色跨越 48+ 世界日 / 576+ 刻与多次真实 SQLite 冷重启，连续校验有界存储上限（杜绝长程膨胀）、`world.vars` 与实体账本守界、对抗式幻觉注入 0 漏网、陌生人脱敏 0 泄漏及冷重启零漂移；并作为模块 15 接入 `soak-all-12h.ts`。 |
 
 ---
 

@@ -259,6 +259,43 @@ export function renderSceneCardHtml(): string {
     : '';
 
   const localConflicts = arr(livingWorld.localConflicts).map(rec);
+  const localTroupes = arr(livingWorld.localTroupes).map(rec);
+  const localTroupeHtml = localTroupes.length
+    ? localTroupes.slice(0, 1).map(t => {
+      const tid = str(t.id);
+      const canAssist = bool(t.canAssist);
+      const assisted = bool(t.assisted);
+      const members = arr(t.memberNames).map(x => str(x)).join('、');
+      return `<div class="scene-life-strip" style="flex-direction:column;align-items:flex-start;gap:4px;margin-top:6px">
+        <div style="display:flex;justify-content:space-between;width:100%;align-items:center;gap:6px;flex-wrap:wrap">
+          <span><span class="chip good">结伴出行</span> <strong>${esc(str(t.title))}</strong> <span class="small muted">同行：${esc(members)} · 往${esc(str(t.nextLocName))}</span></span>
+          <span class="bag-acts">
+            ${canAssist
+              ? `<button class="btn tiny good" data-act="npc-troupe-assist" data-id="${esc(tid)}" ${state.busy ? 'disabled' : ''}>沿途护持</button>`
+              : `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="${assisted ? '你已护持过本次结伴队伍。' : '暂不可护持。'}" aria-disabled="true">${assisted ? '已护持' : '暂不可护'}</button>`}
+          </span>
+        </div>
+      </div>`;
+    }).join('')
+    : '';
+
+  const localFactionOps = arr(livingWorld.localFactionOps).map(rec);
+  const localFactionOpHtml = localFactionOps.length
+    ? localFactionOps.slice(0, 1).map(op => {
+      const oid = str(op.id);
+      return `<div class="scene-life-strip" style="flex-direction:column;align-items:flex-start;gap:4px;margin-top:6px">
+        <div style="display:flex;justify-content:space-between;width:100%;align-items:center;gap:6px;flex-wrap:wrap">
+          <span><span class="chip world">帮派交涉</span> <strong>${esc(str(op.title))}</strong> <span class="small muted">${esc(str(op.factionName))} × ${esc(str(op.targetFactionName))}</span></span>
+          <span class="bag-acts">
+            <button class="btn tiny primary" data-act="npc-faction-intervene" data-id="${esc(oid)}" data-choice="support" ${state.busy ? 'disabled' : ''}>助阵${esc(str(op.factionName))}</button>
+            <button class="btn tiny good" data-act="npc-faction-intervene" data-id="${esc(oid)}" data-choice="broker" ${state.busy ? 'disabled' : ''}>居中说合</button>
+            <button class="btn tiny ghost" data-act="npc-faction-intervene" data-id="${esc(oid)}" data-choice="oppose" ${state.busy ? 'disabled' : ''}>暗中反制</button>
+          </span>
+        </div>
+        <div class="small muted">${esc(str(op.summary))}</div>
+      </div>`;
+    }).join('')
+    : '';
   const localConflictHtml = localConflicts.length
     ? localConflicts.slice(0, 2).map(c => {
       const cid = str(c.id);
@@ -297,6 +334,8 @@ export function renderSceneCardHtml(): string {
       ${!blockingDecision ? localClanHtml : ''}
       ${!blockingDecision ? dynFeatHtml : ''}
       ${!blockingDecision ? localGatheringHtml : ''}
+      ${!blockingDecision ? localTroupeHtml : ''}
+      ${!blockingDecision ? localFactionOpHtml : ''}
       ${!blockingDecision ? localConflictHtml : ''}
       ${renderSecretRealmHtml()}
       ${renderActivePartyBattleHtml()}

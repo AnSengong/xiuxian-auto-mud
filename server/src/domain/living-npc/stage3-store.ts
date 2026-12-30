@@ -10,27 +10,42 @@ import type { WorldState } from '../types.ts';
 import { markMetaChanged } from '../persistence-change.ts';
 import type {
   LivingNpcStage3State,
+  NpcFactionOpRecord,
   NpcGatheringRecord,
   NpcLineageRecord,
-  NpcRumorPacket
+  NpcRumorPacket,
+  NpcTroupeRecord
 } from './contracts.ts';
 
 export const LIVING_NPC_STAGE3_META_KEY = 'living_npc_stage3';
 export const MAX_STORED_GATHERINGS = 8;
 export const MAX_STORED_LINEAGES = 12;
 export const MAX_STORED_RUMORS = 16;
+export const MAX_STORED_TROUPES = 8;
+export const MAX_STORED_FACTION_OPS = 8;
 
 function emptyStage3(): LivingNpcStage3State {
-  return { gatherings: [], lineages: [], rumors: [] };
+  return { gatherings: [], lineages: [], rumors: [], troupes: [], factionOps: [] };
 }
 
 export function stage3StateOf(world: WorldState): LivingNpcStage3State {
-  return world.livingNpcStage3 ?? emptyStage3();
+  const st = world.livingNpcStage3;
+  if (!st) return emptyStage3();
+  return {
+    gatherings: st.gatherings,
+    lineages: st.lineages,
+    rumors: st.rumors,
+    troupes: st.troupes ?? [],
+    factionOps: st.factionOps ?? []
+  };
 }
 
 export function ensureStage3State(world: WorldState): LivingNpcStage3State {
   if (!world.livingNpcStage3) {
     world.livingNpcStage3 = emptyStage3();
+  } else {
+    if (!world.livingNpcStage3.troupes) world.livingNpcStage3.troupes = [];
+    if (!world.livingNpcStage3.factionOps) world.livingNpcStage3.factionOps = [];
   }
   return world.livingNpcStage3;
 }
@@ -45,6 +60,12 @@ export function touchStage3State(world: WorldState): LivingNpcStage3State {
   }
   if (st.rumors.length > MAX_STORED_RUMORS) {
     st.rumors = st.rumors.slice(-MAX_STORED_RUMORS);
+  }
+  if (st.troupes && st.troupes.length > MAX_STORED_TROUPES) {
+    st.troupes = st.troupes.slice(-MAX_STORED_TROUPES);
+  }
+  if (st.factionOps && st.factionOps.length > MAX_STORED_FACTION_OPS) {
+    st.factionOps = st.factionOps.slice(-MAX_STORED_FACTION_OPS);
   }
   markMetaChanged(world, 'livingNpcStage3');
   return st;
@@ -135,6 +156,7 @@ export function parseLivingNpcStage3(raw: string | undefined): LivingNpcStage3St
       if (!id || !loc || !text || !subjectNpcId) continue;
       const kind = r.kind === 'conflict' || r.kind === 'bounty' || r.kind === 'gathering'
         || r.kind === 'succession' || r.kind === 'lineage' || r.kind === 'breakthrough'
+        || r.kind === 'troupe' || r.kind === 'faction'
         ? r.kind : 'gathering';
       rumors.push({
         id,
@@ -149,15 +171,80 @@ export function parseLivingNpcStage3(raw: string | undefined): LivingNpcStage3St
     }
   }
 
-  if (!gatherings.length && !lineages.length && !rumors.length) return undefined;
+  const troupes: NpcTroupeRecord[] = [];
+  if (Array.isArray(o.troupes)) {
+    for (const item of o.troupes) {
+      if (!item || typeof item !== 'object') continue;
+      const r = item as Record<string, unknown>;
+      const id = asStr(r.id), title = asStr(r.title), leaderNpcId = asStr(r.leaderNpcId), currentLoc = asStr(r.currentLoc);
+      const route = asStrList(r.route, 8);
+      if (!id || !title || !leaderNpcId || !currentLoc || !route.length) continue;
+      const kind = r.kind === 'caravan' || r.kind === 'herb_hunt' || r.kind === 'patrol' || r.kind === 'pilgrimage'
+        ? r.kind : 'caravan';
+      const status = r.status === 'active' || r.status === 'completed' || r.status === 'disbanded' ? r.status : 'disbanded';
+      const members = asStrList(r.memberNpcIds, 4);
+      if (!members.includes(leaderNpcId)) members.unshift(leaderNpcId);
+      troupes.push({
+        id,
+        kind,
+        title,
+        leaderNpcId,
+        memberNpcIds: members,
+        route,
+        routeIdx: Math.max(0, Math.min(route.length - 1, asInt(r.routeIdx, 0))),
+        currentLoc,
+        status,
+        createdDay: asInt(r.createdDay, 1),
+        expiresDay: asInt(r.expiresDay, 1),
+        assistedPlayerIds: asStrList(r.assistedPlayerIds, 64)
+      });
+    }
+  }
+
+  const factionOps: NpcFactionOpRecord[] = [];
+  if (Array.isArray(o.factionOps)) {
+    for (const item of o.factionOps) {
+      if (!item || typeof item !== 'object') continue;
+      const r = item as Record<string, unknown>;
+      const id = asStr(r.id), factionId = asStr(r.factionId), targetFactionId = asStr(r.targetFactionId);
+      const envoyNpcId = asStr(r.envoyNpcId), loc = asStr(r.loc), title = asStr(r.title), summary = asStr(r.summary);
+      if (!id || !factionId || !targetFactionId || !envoyNpcId || !loc || !title || !summary) continue;
+      const kind = r.kind === 'escort_pact' || r.kind === 'bandit_raid' || r.kind === 'market_accord' || r.kind === 'sect_patrol'
+        ? r.kind : 'escort_pact';
+      const status = r.status === 'open' || r.status === 'supported' || r.status === 'brokered'
+        || r.status === 'opposed' || r.status === 'expired'
+        ? r.status : 'expired';
+      factionOps.push({
+        id,
+        kind,
+        factionId,
+        factionName: asStr(r.factionName) || factionId,
+        targetFactionId,
+        targetFactionName: asStr(r.targetFactionName) || targetFactionId,
+        envoyNpcId,
+        loc,
+        title,
+        summary,
+        status,
+        createdDay: asInt(r.createdDay, 1),
+        expiresDay: asInt(r.expiresDay, 1),
+        ...(asStr(r.resolvedByPlayerId) ? { resolvedByPlayerId: asStr(r.resolvedByPlayerId) } : {}),
+        ...(typeof r.resolvedDay === 'number' ? { resolvedDay: asInt(r.resolvedDay, 1) } : {})
+      });
+    }
+  }
+
+  if (!gatherings.length && !lineages.length && !rumors.length && !troupes.length && !factionOps.length) return undefined;
   return {
     gatherings: gatherings.slice(-MAX_STORED_GATHERINGS),
     lineages: lineages.slice(-MAX_STORED_LINEAGES),
-    rumors: rumors.slice(-MAX_STORED_RUMORS)
+    rumors: rumors.slice(-MAX_STORED_RUMORS),
+    ...(troupes.length ? { troupes: troupes.slice(-MAX_STORED_TROUPES) } : {}),
+    ...(factionOps.length ? { factionOps: factionOps.slice(-MAX_STORED_FACTION_OPS) } : {})
   };
 }
 
 export function serializeLivingNpcStage3(st: LivingNpcStage3State | undefined): string {
-  if (!st || (!st.gatherings.length && !st.lineages.length && !st.rumors.length)) return '';
+  if (!st || (!st.gatherings.length && !st.lineages.length && !st.rumors.length && !(st.troupes?.length) && !(st.factionOps?.length))) return '';
   return JSON.stringify(st);
 }

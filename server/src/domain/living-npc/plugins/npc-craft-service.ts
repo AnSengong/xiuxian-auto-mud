@@ -13,7 +13,7 @@ import { npcDefOf } from '../../npc-registry.ts';
 import { isNpcAliveAt } from '../../personality.ts';
 import { draw } from '../../lod.ts';
 import { npcEntityOf } from './entity-ledger.ts';
-import { stage2StateOf, touchStage2State } from '../stage2-store.ts';
+import { ensureStage2State, stage2StateOf, touchStage2State } from '../stage2-store.ts';
 import type { LivingNpcPlugin, NpcCraftBounty } from '../contracts.ts';
 
 export const MAX_OPEN_CRAFT_BOUNTIES = 4;
@@ -237,9 +237,10 @@ export function postCraftBountyForNpc(
     createdDay: world.day,
     expiresDay: world.day + BOUNTY_DURATION_DAYS
   };
-  const mut = touchStage2State(world);
+  const mut = ensureStage2State(world);
   if (mut.bounties.some(b => b.id === bounty.id)) return null;
   mut.bounties.push(bounty);
+  touchStage2State(world);
 
   if (events) {
     events.push({

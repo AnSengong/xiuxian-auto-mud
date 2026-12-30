@@ -16,7 +16,7 @@ import { isAsleep } from '../../npc-schedule.ts';
 import { famOf, recordTie } from '../../npc-ties.ts';
 import { draw } from '../../lod.ts';
 import { shiftNpcMood } from './mood-and-goals.ts';
-import { stage3StateOf, touchStage3State } from '../stage3-store.ts';
+import { ensureStage3State, stage3StateOf, touchStage3State } from '../stage3-store.ts';
 import type { LivingNpcPlugin, NpcLineageRecord } from '../contracts.ts';
 
 export const MAX_ACTIVE_LINEAGES = 6;
@@ -162,9 +162,10 @@ export function establishNpcLineage(
     day: world.day,
     active: true
   };
-  const st = touchStage3State(world);
+  const st = ensureStage3State(world);
   if (st.lineages.some(l => l.id === rec.id)) return null;
   st.lineages.push(rec);
+  touchStage3State(world);
 
   recordTie(world, masterNpcId, apprenticeNpcId, { fam: 2, trust: 2 }, world.tick);
   shiftNpcMood(world, masterNpcId, 1);

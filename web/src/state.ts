@@ -38,7 +38,7 @@ export type LogFilter = 'all' | 'encounter' | 'dialogue' | 'combat';
 export type ThemeMode = 'paper' | 'ink';
 export type FontScale = 'sm' | 'md' | 'lg';
 export type BondsFilter = 'all' | 'ally' | 'rival' | 'here';
-export type LivingWorldTab = 'all' | 'gatherings' | 'conflicts' | 'bounties' | 'legacy' | 'rumors';
+export type LivingWorldTab = 'all' | 'gatherings' | 'troupes' | 'factions' | 'conflicts' | 'bounties' | 'legacy' | 'rumors';
 export type BagFilter = 'all' | 'use' | 'equip' | 'other';
 
 export interface StatSnapshot {

@@ -15,7 +15,7 @@ import { isAsleep } from '../../npc-schedule.ts';
 import { recordTie, trustOf } from '../../npc-ties.ts';
 import { draw } from '../../lod.ts';
 import { shiftNpcMood } from './mood-and-goals.ts';
-import { stage2StateOf, touchStage2State } from '../stage2-store.ts';
+import { ensureStage2State, stage2StateOf, touchStage2State } from '../stage2-store.ts';
 import type { LivingNpcPlugin, NpcConflictRecord } from '../contracts.ts';
 
 export const MAX_OPEN_NPC_CONFLICTS = 4;
@@ -87,9 +87,10 @@ export function openNpcConflict(
     createdTick: world.tick,
     expiresDay: world.day + CONFLICT_DURATION_DAYS
   };
-  const mut = touchStage2State(world);
+  const mut = ensureStage2State(world);
   if (mut.conflicts.some(c => c.id === rec.id)) return null;
   mut.conflicts.push(rec);
+  touchStage2State(world);
   shiftNpcMood(world, a, -1);
   shiftNpcMood(world, b, -1);
 

@@ -196,16 +196,17 @@ npm run verify:living-eco # 活世界 NPC 模块化插件生态·一期（35 项
 npm run verify:living-s2  # 活世界 NPC 二期插件 + living_npc_voice AI 润色（41 项）
 npm run verify:living-s3  # 活世界 NPC 三期插件：节令雅集/名师传承/市井风闻（37 项）
 npm run verify:living-s4  # 活世界 NPC 四期全景闭环：脉搏反哺/回归摘要/托管感知/众生世相（21 项）
+npm run verify:living-s5  # 活世界 NPC 五期插件：NPC 结伴出行 + 帮派势力互动（37 项）
 npm run verify:world      # 世界引擎 + 故事线 + 羁绊全量校验
 
-# 3. 27 项全特性回归汇总
+# 3. 28 项全特性回归汇总
 npm run verify:features
 
 # 4. 真实大模型端到端演练（读取 .env 中模型，使用临时库自动清理）
 npm run demo:world:live
 
-# 5. 长程压测（防幻觉与记忆压测 / 12 小时全系统综合压测，独立临时库）
+# 5. 长程压测（防幻觉与记忆压测 / 活世界 18 插件多轮压测 / 12 小时全系统综合压测，独立临时库）
 npm run soak:hm -- --duration-min 4
-npm run soak:hm -- --duration-min 15
+npm run soak:living -- --rounds 48 --restart-every 12
 npm run soak:12h -- --duration-min 30
 ```

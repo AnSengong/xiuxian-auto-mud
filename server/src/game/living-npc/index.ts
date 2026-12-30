@@ -28,6 +28,7 @@ export * from './plugin-host.ts';
 export { deliverDynamicFollowupLetter, DYNAMIC_LETTER_COOLDOWN_DAYS } from './plugins/dynamic-letters.ts';
 export * from './stage2-services.ts';
 export * from './stage3-services.ts';
+export * from './stage5-services.ts';
 export {
   livingNpcVoicePlugin,
   polishLivingNpcCopy,

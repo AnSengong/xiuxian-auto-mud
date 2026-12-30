@@ -98,6 +98,8 @@ export const EVENT_TYPE_LABELS: Record<string, string> = {
   npc_legacy: '衣钵传承',
   npc_gathering: '节令雅集',
   npc_guidance: '名师指点',
+  npc_troupe: '结伴护持',
+  npc_faction: '帮派交涉',
   scarce_win: '争锋夺得',
   scarce_loss: '争锋错过',
   discarded: '放弃',

@@ -18,6 +18,8 @@ import { npcCraftServicePlugin } from './plugins/npc-craft-service.ts';
 import { npcGatheringPlugin } from './plugins/npc-gathering.ts';
 import { npcMentorshipPlugin } from './plugins/npc-mentorship.ts';
 import { npcRumorNetworkPlugin } from './plugins/npc-rumor-network.ts';
+import { npcCompanionTravelPlugin } from './plugins/npc-companion-travel.ts';
+import { npcFactionDynamicsPlugin } from './plugins/npc-faction-dynamics.ts';
 
 let installed = false;
 
@@ -37,6 +39,8 @@ export function ensureBuiltinLivingNpcPlugins(): void {
   registerLivingNpcPlugin(npcGatheringPlugin);
   registerLivingNpcPlugin(npcMentorshipPlugin);
   registerLivingNpcPlugin(npcRumorNetworkPlugin);
+  registerLivingNpcPlugin(npcCompanionTravelPlugin);
+  registerLivingNpcPlugin(npcFactionDynamicsPlugin);
 }
 
 // 模块加载时即自动注册内置插件（零副作用、零 IO、受 world.livingNpcEcosystem 门控）
@@ -75,6 +79,9 @@ export {
 } from './plugins/entity-ledger.ts';
 export {
   LIVING_NPC_STAGE2_META_KEY,
+  MAX_STORED_BOUNTIES,
+  MAX_STORED_CONFLICTS,
+  MAX_STORED_SUCCESSIONS,
   ensureStage2State,
   parseLivingNpcStage2,
   serializeLivingNpcStage2,
@@ -103,6 +110,11 @@ export {
 } from './plugins/npc-craft-service.ts';
 export {
   LIVING_NPC_STAGE3_META_KEY,
+  MAX_STORED_FACTION_OPS,
+  MAX_STORED_GATHERINGS,
+  MAX_STORED_LINEAGES,
+  MAX_STORED_RUMORS,
+  MAX_STORED_TROUPES,
   ensureStage3State,
   parseLivingNpcStage3,
   serializeLivingNpcStage3,
@@ -135,3 +147,16 @@ export {
   recordLivingRumor,
   rumorsKnownByNpc
 } from './plugins/npc-rumor-network.ts';
+export {
+  MAX_ACTIVE_TROUPES,
+  TROUPE_DURATION_DAYS,
+  activeTroupesOf,
+  formNpcTroupe,
+  troupeOfNpc
+} from './plugins/npc-companion-travel.ts';
+export {
+  FACTION_OP_DURATION_DAYS,
+  MAX_OPEN_FACTION_OPS,
+  openFactionOpsOf,
+  openNpcFactionOp
+} from './plugins/npc-faction-dynamics.ts';

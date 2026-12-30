@@ -10,14 +10,17 @@ import {
 import { buildReturnSummary, acknowledgeReturnSummary } from '../game/return-summary.ts';
 import { listNpcBonds } from '../game/npc-bonds.ts';
 import {
+  assistNpcTroupe,
   attendNpcGathering,
   fulfillNpcBounty,
   inquireNpcRumor,
+  interveneFactionOp,
   livingNpcWorldViewOf,
   mediateNpcConflict,
   orderNpcCraft,
   seekNpcGuidance,
-  type ConflictStance
+  type ConflictStance,
+  type FactionOpChoice
 } from '../game/living-npc/index.ts';
 import {
   dismissAcquiredTrait,
@@ -391,6 +394,29 @@ export function registerHost(app: FastifyInstance): void {
     const npcId = typeof bodyObj(req).npcId === 'string' ? String(bodyObj(req).npcId).trim() : '';
     if (!npcId) { reply.code(400); return { ok: false, error: 'bad_npc_id' }; }
     const res = await inquireNpcRumor(p.id, npcId);
+    if (!res.ok) reply.code(400);
+    const fresh = loadPlayerById(p.id);
+    return { ...res, ...(fresh ? { snapshot: buildSnapshot(fresh) } : {}) };
+  });
+
+  /* ===== 活世界 NPC 五期互动（结伴出行沿途护持 · 帮派势力交涉介入） ===== */
+  app.post('/host/living-npc/troupe/assist', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const troupeId = typeof bodyObj(req).troupeId === 'string' ? String(bodyObj(req).troupeId).trim() : '';
+    if (!troupeId) { reply.code(400); return { ok: false, error: 'bad_troupe_id' }; }
+    const res = assistNpcTroupe(p.id, troupeId);
+    if (!res.ok) reply.code(400);
+    const fresh = loadPlayerById(p.id);
+    return { ...res, ...(fresh ? { snapshot: buildSnapshot(fresh) } : {}) };
+  });
+  app.post('/host/living-npc/faction/intervene', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const b = bodyObj(req);
+    const opId = typeof b.opId === 'string' ? b.opId.trim() : '';
+    const choiceRaw = typeof b.choice === 'string' ? b.choice.trim() : '';
+    const choice: FactionOpChoice = choiceRaw === 'broker' || choiceRaw === 'oppose' ? choiceRaw : 'support';
+    if (!opId) { reply.code(400); return { ok: false, error: 'bad_faction_op_id' }; }
+    const res = interveneFactionOp(p.id, opId, choice);
     if (!res.ok) reply.code(400);
     const fresh = loadPlayerById(p.id);
     return { ...res, ...(fresh ? { snapshot: buildSnapshot(fresh) } : {}) };

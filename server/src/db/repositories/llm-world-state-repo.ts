@@ -78,14 +78,14 @@ export function rememberEntryOnce(id: string, entry: Parameters<typeof rememberE
 const NON_ENCOUNTER_TYPES = [
   'reunion', 'scarce_win', 'scarce_loss', 'discarded', 'expired',
   'bond_ally', 'bond_rival', 'ally_visit', 'ally_aid', 'rival_act',
-  'npc_mediate', 'npc_bounty', 'npc_craft', 'npc_legacy', 'npc_gathering', 'npc_guidance',
+  'npc_mediate', 'npc_bounty', 'npc_craft', 'npc_legacy', 'npc_gathering', 'npc_guidance', 'npc_troupe', 'npc_faction',
   'trait_innate', 'trait_breakthrough', 'trait_bond', 'trait_ordeal',
   'dynamic_sect_visit', 'hidden_clan_discover', 'hidden_clan_referral', 'hidden_clan_interact', 'clan_campaign'
 ] as const;
 
 const MILESTONE_TYPES = new Set<string>([
   'bond_ally', 'bond_rival', 'ally_visit', 'ally_aid', 'rival_act',
-  'npc_mediate', 'npc_bounty', 'npc_craft', 'npc_legacy', 'npc_gathering', 'npc_guidance',
+  'npc_mediate', 'npc_bounty', 'npc_craft', 'npc_legacy', 'npc_gathering', 'npc_guidance', 'npc_troupe', 'npc_faction',
   'trait_innate', 'trait_breakthrough', 'trait_bond', 'trait_ordeal',
   'dynamic_sect_visit', 'hidden_clan_discover', 'hidden_clan_referral', 'hidden_clan_interact', 'clan_campaign'
 ]);

@@ -1512,7 +1512,7 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
   },
   'living-world-tab': (el) => {
     const t = el.dataset.tab ?? 'all';
-    if (t === 'all' || t === 'gatherings' || t === 'conflicts' || t === 'bounties' || t === 'legacy' || t === 'rumors') {
+    if (t === 'all' || t === 'gatherings' || t === 'troupes' || t === 'factions' || t === 'conflicts' || t === 'bounties' || t === 'legacy' || t === 'rumors') {
       state.livingWorldTab = t;
       renderModals();
     }
@@ -1747,6 +1747,39 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
       if (r.ok && d.ok) pushLog({ key: `rumor:${npcId}:${Date.now()}`, kind: 'dialogue', tag: '市井风闻', text: msg });
       showToast(msg, !(r.ok && d.ok));
     }, '打听市井风闻中…');
+  },
+  'npc-troupe-assist': (el) => {
+    const troupeId = el.dataset.id ?? '';
+    if (!troupeId) return;
+    void withBusy(async () => {
+      const r = await api.livingNpcAssistTroupe(troupeId);
+      const d = rec(r.data);
+      const msg = str(d.text) || (r.ok && d.ok ? '已护持结伴小队' : '护持未成：' + (str(d.error) || r.error || 'unknown'));
+      if (r.ok && d.ok) pushLog({ key: `troupe:${troupeId}:${Date.now()}`, kind: 'fact', tag: '结伴护持', text: msg });
+      if (state.livingWorldOpen) {
+        const lw = await api.livingNpcWorld();
+        if (lw.ok && lw.data) state.livingWorldData = rec(lw.data);
+        renderModals();
+      }
+      showToast(msg, !(r.ok && d.ok));
+    }, '同行护持中…');
+  },
+  'npc-faction-intervene': (el) => {
+    const opId = el.dataset.id ?? '';
+    const choice = (el.dataset.choice ?? 'support') as 'support' | 'broker' | 'oppose';
+    if (!opId) return;
+    void withBusy(async () => {
+      const r = await api.livingNpcFactionIntervene(opId, choice);
+      const d = rec(r.data);
+      const msg = str(d.text) || (r.ok && d.ok ? '已介入帮派交涉' : '介入未成：' + (str(d.error) || r.error || 'unknown'));
+      if (r.ok && d.ok) pushLog({ key: `faction:${opId}:${Date.now()}`, kind: 'fact', tag: '帮派交涉', text: msg });
+      if (state.livingWorldOpen) {
+        const lw = await api.livingNpcWorld();
+        if (lw.ok && lw.data) state.livingWorldData = rec(lw.data);
+        renderModals();
+      }
+      showToast(msg, !(r.ok && d.ok));
+    }, '介入帮派交涉中…');
   },
   'npc-gift-send': (el) => {
     const npcId = el.dataset.id ?? '';

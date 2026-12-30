@@ -23,6 +23,8 @@ export type LivingNpcPluginId =
   | 'npc_gathering'
   | 'npc_mentorship'
   | 'npc_rumor_network'
+  | 'npc_companion_travel'
+  | 'npc_faction_dynamics'
   | (string & {});
 
 /** NPC 间恩怨/冲突记录（支持玩家介入调停或站队）。 */
@@ -110,7 +112,7 @@ export interface NpcLineageRecord {
 /** 活世界真实市井风闻包（仅承载公开活世界事实，严禁混入玩家隐私）。 */
 export interface NpcRumorPacket {
   readonly id: string;
-  readonly kind: 'conflict' | 'bounty' | 'gathering' | 'succession' | 'lineage' | 'breakthrough';
+  readonly kind: 'conflict' | 'bounty' | 'gathering' | 'succession' | 'lineage' | 'breakthrough' | 'troupe' | 'faction';
   readonly loc: string;
   readonly text: string;
   readonly subjectNpcId: string;
@@ -119,11 +121,48 @@ export interface NpcRumorPacket {
   knownByNpcIds: string[];
 }
 
-/** 第三阶段活世界生态状态（惰性存放在 world_meta['living_npc_stage3']，零 DDL 迁移）。 */
+/** NPC 结伴出行小队记录（领队与同行活人沿合法路径协同漫游）。 */
+export interface NpcTroupeRecord {
+  readonly id: string;
+  readonly kind: 'caravan' | 'herb_hunt' | 'patrol' | 'pilgrimage';
+  readonly title: string;
+  readonly leaderNpcId: string;
+  memberNpcIds: string[];
+  readonly route: string[];
+  routeIdx: number;
+  currentLoc: string;
+  status: 'active' | 'completed' | 'disbanded';
+  readonly createdDay: number;
+  readonly expiresDay: number;
+  assistedPlayerIds: string[];
+}
+
+/** 帮派/势力互动事件记录（联防保商、黑风劫道、灵材共市、宗门巡查等）。 */
+export interface NpcFactionOpRecord {
+  readonly id: string;
+  readonly kind: 'escort_pact' | 'bandit_raid' | 'market_accord' | 'sect_patrol';
+  readonly factionId: string;
+  readonly factionName: string;
+  readonly targetFactionId: string;
+  readonly targetFactionName: string;
+  readonly envoyNpcId: string;
+  readonly loc: string;
+  readonly title: string;
+  readonly summary: string;
+  status: 'open' | 'supported' | 'brokered' | 'opposed' | 'expired';
+  readonly createdDay: number;
+  readonly expiresDay: number;
+  resolvedByPlayerId?: string;
+  resolvedDay?: number;
+}
+
+/** 第三/五阶段活世界社会生态状态（惰性存放在 world_meta['living_npc_stage3']，零 DDL 迁移）。 */
 export interface LivingNpcStage3State {
   gatherings: NpcGatheringRecord[];
   lineages: NpcLineageRecord[];
   rumors: NpcRumorPacket[];
+  troupes?: NpcTroupeRecord[];
+  factionOps?: NpcFactionOpRecord[];
 }
 
 /** 轻量 NPC 实体账本单条记录（惰性存放在 world_meta['living_npc_entities']）。 */

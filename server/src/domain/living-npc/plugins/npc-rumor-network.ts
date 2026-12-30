@@ -17,7 +17,9 @@ import { openConflictsOf } from './npc-rivalry.ts';
 import { successionsOf } from './npc-succession.ts';
 import { openGatheringsOf } from './npc-gathering.ts';
 import { activeLineagesOf, DISCIPLINE_LABELS } from './npc-mentorship.ts';
-import { stage3StateOf, touchStage3State } from '../stage3-store.ts';
+import { activeTroupesOf } from './npc-companion-travel.ts';
+import { openFactionOpsOf } from './npc-faction-dynamics.ts';
+import { ensureStage3State, stage3StateOf, touchStage3State } from '../stage3-store.ts';
 import type { LivingNpcPlugin, NpcRumorPacket } from '../contracts.ts';
 
 export const RUMOR_DURATION_DAYS = 4;
@@ -71,7 +73,8 @@ export function recordLivingRumor(
     expiresDay: input.day + RUMOR_DURATION_DAYS,
     knownByNpcIds: Array.from(initial).slice(0, MAX_RUMOR_HOLDERS)
   };
-  touchStage3State(world).rumors.push(packet);
+  ensureStage3State(world).rumors.push(packet);
+  touchStage3State(world);
   return packet;
 }
 
@@ -146,6 +149,33 @@ export function harvestLivingRumors(world: WorldState, events?: readonly GameEve
       subjectNpcId: l.masterNpcId,
       day: l.day,
       initialKnownBy: [l.masterNpcId, l.apprenticeNpcId]
+    })) added++;
+  }
+
+  for (const t of activeTroupesOf(world)) {
+    const locName = LOCATIONS[t.currentLoc]?.name ?? t.currentLoc;
+    const nextName = LOCATIONS[t.route[t.routeIdx] ?? '']?.name ?? locName;
+    if (recordLivingRumor(world, {
+      id: `rum_trp_${t.id}`,
+      kind: 'troupe',
+      loc: t.currentLoc,
+      text: `【${t.title}】一行眼下正途经${locName}，打算结伴赶往${nextName}。`,
+      subjectNpcId: t.leaderNpcId,
+      day: t.createdDay,
+      initialKnownBy: t.memberNpcIds
+    })) added++;
+  }
+
+  for (const op of openFactionOpsOf(world)) {
+    const locName = LOCATIONS[op.loc]?.name ?? op.loc;
+    if (recordLivingRumor(world, {
+      id: `rum_fop_${op.id}`,
+      kind: 'faction',
+      loc: op.loc,
+      text: `${op.factionName}与${op.targetFactionName}近来在${locName}牵出【${op.title}】，各方都在观望。`,
+      subjectNpcId: op.envoyNpcId,
+      day: op.createdDay,
+      initialKnownBy: [op.envoyNpcId]
     })) added++;
   }
 

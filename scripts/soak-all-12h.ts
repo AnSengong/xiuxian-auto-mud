@@ -102,6 +102,7 @@ Object.assign(process.env, {
   LGE_PARTY: '1',
   RED_EDGE_PARTY_RELATION_ENABLED: '1',
   SITUATION: '1',
+  LIVING_NPC_ECOSYSTEM: '1',
   WORLD_MOD_DYNAMIC_MAP: '1',
   WORLD_MOD_DYNAMIC_MAP_AI: '1',
   WORLD_MOD_DYNAMIC_MAP_IMAGE_AI: '0',
@@ -919,6 +920,16 @@ try {
       recordModule('dynamic_map_frontier', dynOk && metrics.dynamicFrontierBranches >= 1, '动态长图状态/探秘委托/水墨底图或奇物交互异常');
     } catch (e) {
       recordModule('dynamic_map_frontier', false, e instanceof Error ? e.message : String(e));
+    }
+
+    // ── 模块 15：活世界 NPC 18 插件生态与众生世相巡检 ──
+    try {
+      const lwRes = await app.inject({ method: 'GET', url: '/api/host/living-npc/world', headers: { 'x-token': tokenA } });
+      const lw = lwRes.json() as { ok?: boolean; pluginSummary?: { total?: number; enabled?: number } };
+      const lwOk = lwRes.statusCode === 200 && lw.ok === true && Number(lw.pluginSummary?.total ?? 0) >= 18;
+      recordModule('living_npc_ecosystem', lwOk, `活世界 NPC 生态视图或插件诊断异常 status=${lwRes.statusCode} plugins=${lw.pluginSummary?.total}`);
+    } catch (e) {
+      recordModule('living_npc_ecosystem', false, e instanceof Error ? e.message : String(e));
     }
 
     // ── 周期冷重启持久化校验（默认每 60 分钟一次）──

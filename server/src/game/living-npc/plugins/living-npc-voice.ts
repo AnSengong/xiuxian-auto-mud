@@ -32,7 +32,9 @@ export type LivingNpcVoiceScene =
   | 'rival_act'
   | 'gathering'
   | 'guidance'
-  | 'rumor';
+  | 'rumor'
+  | 'troupe'
+  | 'faction';
 
 export interface LivingNpcVoiceRequest {
   readonly scene: LivingNpcVoiceScene;
@@ -81,11 +83,17 @@ export function validateLivingNpcVoiceCopy(
   if (cleaned.length > 180) return { ok: false, reason: 'too_long' };
   if (/```|【系统】|HP|MP|buff|debuff/i.test(cleaned)) return { ok: false, reason: 'meta_token' };
 
-  const flavorViolation = explainFlavorTextViolation(cleaned, { claimScope: 'trait' });
-  if (flavorViolation) return { ok: false, reason: 'flavor:' + flavorViolation };
-
   const guard = guardPolishedTextReason(req.ruleFacts, cleaned);
   if (!guard.ok) return { ok: false, reason: 'guard:' + guard.reason };
+
+  const flavorViolation = explainFlavorTextViolation(cleaned, { claimScope: 'trait' });
+  // 当规则原文自身携带合法检定/收益数字且已通过 guardPolishedTextReason 数字保真校验时，放行原样保留的规则数字
+  if (flavorViolation && flavorViolation !== 'digit') {
+    return { ok: false, reason: 'flavor:' + flavorViolation };
+  }
+  if (flavorViolation === 'digit' && !/\d/.test(req.ruleFacts)) {
+    return { ok: false, reason: 'flavor:digit' };
+  }
 
   if (req.mustMention && req.mustMention.length >= 2 && !cleaned.includes(req.mustMention)) {
     return { ok: false, reason: 'missing_subject_name' };
@@ -224,14 +232,20 @@ export function schedulePolishLivingWorldEvents(
     const isConflictOpen = ev.t === 'sys' && /争执不下|话赶话顶了起来|起了口角|抢了先手|狭路相逢|反唇相讥/.test(ev.text);
     const isGathering = ev.t === 'epic' && /【.+】/.test(ev.text) && /开集|义诊药会|论道茶话/.test(ev.text);
     const isLineage = ev.t === 'epic' && /收.+为记名弟子/.test(ev.text);
-    if (!isSuccession && !isConflictOpen && !isGathering && !isLineage) continue;
+    const isTroupe = /相约结成【.+】|一路平安行至/.test(ev.text);
+    const isFaction = ev.t === 'epic' && /护商急令|联防保商|灵材共市|会哨协查/.test(ev.text);
+    if (!isSuccession && !isConflictOpen && !isGathering && !isLineage && !isTroupe && !isFaction) continue;
     const scene: LivingNpcVoiceScene = isSuccession
       ? 'succession'
       : isGathering
         ? 'gathering'
         : isLineage
           ? 'guidance'
-          : 'conflict_open';
+          : isTroupe
+            ? 'troupe'
+            : isFaction
+              ? 'faction'
+              : 'conflict_open';
     const npcName = world.npcDefs?.[ev.npcId]?.identity?.name ?? ev.npcId;
     dispatched++;
     void polishLivingNpcCopy({

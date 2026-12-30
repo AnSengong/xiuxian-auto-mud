@@ -18,7 +18,9 @@ import { LOCATIONS } from '../domain/world-data.ts';
 import { INCIDENT_KINDS, type Player, type WorldState } from '../domain/types.ts';
 import {
   activeLineagesOf,
+  activeTroupesOf,
   openConflictsOf,
+  openFactionOpsOf,
   openGatheringsOf,
   successionsOf
 } from '../domain/living-npc/index.ts';
@@ -107,11 +109,22 @@ function livingHighlightsOf(w: WorldState, player?: Player): string[] {
     out.push(`${locName}正举行「${g.title}」`);
     if (out.length >= 3) return out;
   }
+  for (const op of openFactionOpsOf(w)) {
+    const locName = LOCATIONS[op.loc]?.name ?? op.loc;
+    out.push(`${op.factionName}在${locName}牵出「${op.title}」`);
+    if (out.length >= 3) return out;
+  }
   for (const c of openConflictsOf(w)) {
     const locName = LOCATIONS[c.loc]?.name ?? c.loc;
     const nameA = livingNameFor(w, player, c.npcA, c.npcA);
     const nameB = livingNameFor(w, player, c.npcB, c.npcB);
     out.push(`${locName}有${nameA}与${nameB}相争未罢`);
+    if (out.length >= 3) return out;
+  }
+  for (const t of activeTroupesOf(w)) {
+    const curLoc = w.npc[t.leaderNpcId]?.loc ?? t.currentLoc;
+    const locName = LOCATIONS[curLoc]?.name ?? curLoc;
+    out.push(`「${t.title}」正结伴途经${locName}`);
     if (out.length >= 3) return out;
   }
   for (const l of activeLineagesOf(w).slice().reverse()) {

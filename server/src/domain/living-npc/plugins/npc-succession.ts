@@ -17,7 +17,7 @@ import { dossierOf } from '../../npc-identity.ts';
 import { markNpcChanged } from '../../persistence-change.ts';
 import { mutateNpcEntity, npcEntityOf, recordNpcNotableItem } from './entity-ledger.ts';
 import { shiftNpcMood } from './mood-and-goals.ts';
-import { stage2StateOf, touchStage2State } from '../stage2-store.ts';
+import { ensureStage2State, stage2StateOf, touchStage2State } from '../stage2-store.ts';
 import { apprenticesOfMaster } from './npc-mentorship.ts';
 import type { LivingNpcPlugin, NpcSuccessionRecord } from '../contracts.ts';
 
@@ -105,7 +105,8 @@ export function settleNpcSuccession(
     day: world.day,
     tick: world.tick
   };
-  touchStage2State(world).successions.push(rec);
+  ensureStage2State(world).successions.push(rec);
+  touchStage2State(world);
 
   if (events) {
     const locName = LOCATIONS[heirSt.loc]?.name ?? '旧地';

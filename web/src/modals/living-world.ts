@@ -6,7 +6,9 @@ const RUMOR_KIND_LABEL: Record<string, string> = {
   bounty: '悬赏',
   succession: '衣钵',
   lineage: '师承',
-  breakthrough: '破境'
+  breakthrough: '破境',
+  troupe: '结伴',
+  faction: '帮派'
 };
 
 const DISCIPLINE_LABEL: Record<string, string> = {
@@ -37,6 +39,8 @@ export function renderLivingWorldModalHtml(): string {
   };
 
   const gatherings = arr(data.worldGatherings).map(rec);
+  const troupes = arr(data.activeTroupes).map(rec);
+  const factionOps = arr(data.worldFactionOps).map(rec);
   const conflicts = arr(data.worldConflicts).map(rec);
   const bounties = arr(data.openBounties).map(rec);
   const lineages = arr(data.recentLineages).map(rec);
@@ -51,10 +55,12 @@ export function renderLivingWorldModalHtml(): string {
   const show = (k: string) => tab === 'all' || tab === k;
 
   const tabs: Array<[string, string, number]> = [
-    ['all', '总览', gatherings.length + conflicts.length + bounties.length],
-    ['gatherings', '节令雅集', gatherings.length],
-    ['conflicts', '江湖纠纷', conflicts.length],
-    ['bounties', '急料悬赏', bounties.length],
+    ['all', '总览', gatherings.length + troupes.length + factionOps.length + conflicts.length + bounties.length],
+    ['gatherings', '雅集', gatherings.length],
+    ['troupes', '结伴出行', troupes.length],
+    ['factions', '帮派互动', factionOps.length],
+    ['conflicts', '纠纷', conflicts.length],
+    ['bounties', '悬赏', bounties.length],
     ['legacy', '师承衣钵', lineages.length + successions.length],
     ['rumors', '风闻与插件', rumors.length]
   ];
@@ -79,6 +85,51 @@ export function renderLivingWorldModalHtml(): string {
         </span>
       </div>
       <div class="small muted" style="margin-top:3px">主事：${esc(str(g.hostName))} · 第 ${num(g.endDay)} 日散场 · ${esc(str(g.summary))}</div>
+    </div>`;
+  }).join('');
+
+  const troupeRows = troupes.map(t => {
+    const tid = str(t.id);
+    const loc = str(t.currentLoc);
+    const isHere = bool(t.isHere);
+    const canAssist = bool(t.canAssist);
+    const assisted = bool(t.assisted);
+    const members = arr(t.memberNames).map(x => str(x)).join('、');
+    return `<div class="bio-item" style="padding:8px 10px">
+      <div class="kv">
+        <span><span class="chip good">结伴出行</span> <strong>${esc(str(t.title))}</strong> <span class="small muted">现处${esc(str(t.currentLocName))} → ${esc(str(t.nextLocName))}</span></span>
+        <span class="bag-acts">
+          ${canAssist
+            ? `<button class="btn tiny primary" data-act="npc-troupe-assist" data-id="${esc(tid)}" ${state.busy ? 'disabled' : ''}>沿途护持</button>`
+            : assisted
+              ? `<span class="small muted">已护持</span>`
+              : canTravelTo(loc, isHere)
+                ? `<button class="btn tiny good" data-act="travel-to" data-loc="${esc(loc)}" ${state.busy ? 'disabled' : ''}>赶路会合</button>`
+                : `<span class="small muted">第 ${num(t.expiresDay)} 日前</span>`}
+        </span>
+      </div>
+      <div class="small muted" style="margin-top:3px">同行活人：${esc(members)}</div>
+    </div>`;
+  }).join('');
+
+  const factionOpRows = factionOps.map(op => {
+    const oid = str(op.id);
+    const loc = str(op.loc);
+    const isHere = bool(op.isHere);
+    return `<div class="bio-item" style="padding:8px 10px">
+      <div class="kv">
+        <span><span class="chip world">帮派交涉</span> <strong>${esc(str(op.title))}</strong> <span class="small muted">${esc(str(op.factionName))} × ${esc(str(op.targetFactionName))} · ${esc(str(op.locName))}</span></span>
+        <span class="bag-acts">
+          ${isHere
+            ? `<button class="btn tiny primary" data-act="npc-faction-intervene" data-id="${esc(oid)}" data-choice="support" ${state.busy ? 'disabled' : ''}>助阵</button>
+               <button class="btn tiny good" data-act="npc-faction-intervene" data-id="${esc(oid)}" data-choice="broker" ${state.busy ? 'disabled' : ''}>说合</button>
+               <button class="btn tiny ghost" data-act="npc-faction-intervene" data-id="${esc(oid)}" data-choice="oppose" ${state.busy ? 'disabled' : ''}>反制</button>`
+            : canTravelTo(loc, isHere)
+              ? `<button class="btn tiny good" data-act="travel-to" data-loc="${esc(loc)}" ${state.busy ? 'disabled' : ''}>赶路介入</button>`
+              : `<span class="small muted">第 ${num(op.expiresDay)} 日前</span>`}
+        </span>
+      </div>
+      <div class="small muted" style="margin-top:3px">${esc(str(op.summary))}</div>
     </div>`;
   }).join('');
 
@@ -168,6 +219,8 @@ export function renderLivingWorldModalHtml(): string {
       </div>
       <div class="bio-list">
         ${show('gatherings') ? `<div class="section-title" style="margin-top:2px">节令集市与论道雅集</div>${gatheringRows || emptyNote}` : ''}
+        ${show('troupes') ? `<div class="section-title" style="margin-top:8px">NPC 结伴出行小队</div>${troupeRows || emptyNote}` : ''}
+        ${show('factions') ? `<div class="section-title" style="margin-top:8px">帮派势力交涉与立契</div>${factionOpRows || emptyNote}` : ''}
         ${show('conflicts') ? `<div class="section-title" style="margin-top:8px">江湖恩怨纠纷</div>${conflictRows || emptyNote}` : ''}
         ${show('bounties') ? `<div class="section-title" style="margin-top:8px">商铺匠师急料悬赏</div>${bountyRows || emptyNote}` : ''}
         ${show('legacy') ? `<div class="section-title" style="margin-top:8px">师徒脉络与衣钵传承</div>${legacyRows || emptyNote}` : ''}

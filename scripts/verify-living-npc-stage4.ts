@@ -188,12 +188,12 @@ async function main() {
     assert(lw.recentLineages.some(x => x.id === lin!.id), '全服视图透出师徒传承脉络');
     assert(lw.recentRumors.length >= 2 && lw.recentRumors.every(r => !r.text.includes('王掌柜') && !r.text.includes('玄清子')),
       '全服风闻列表透出并严格执行未相识人物脱敏');
-    assert(lw.pluginSummary.total === 16 && lw.pluginSummary.enabled === 15 && lw.pluginSummary.disabledIds.includes('living_npc_voice'),
-      '全服视图准确反映 WORLD_MOD_LIVING_NPC_VOICE_AI=0 时为 15/16 插件开启', JSON.stringify({ total: lw.pluginSummary.total, enabled: lw.pluginSummary.enabled }));
+    assert(lw.pluginSummary.total >= 16 && lw.pluginSummary.enabled === lw.pluginSummary.total - 1 && lw.pluginSummary.disabledIds.includes('living_npc_voice'),
+      '全服视图准确反映 WORLD_MOD_LIVING_NPC_VOICE_AI=0 时润色插件关闭', JSON.stringify({ total: lw.pluginSummary.total, enabled: lw.pluginSummary.enabled }));
     process.env.WORLD_MOD_LIVING_NPC_VOICE_AI = '1';
     const lwAll = (await call('host/living-npc/world', 'GET')).json() as { pluginSummary: { total: number; enabled: number } };
-    assert(lwAll.pluginSummary.total === 16 && lwAll.pluginSummary.enabled === 16,
-      '开启全部开关后全服视图准确透出 16/16 插件运行中');
+    assert(lwAll.pluginSummary.total >= 16 && lwAll.pluginSummary.enabled === lwAll.pluginSummary.total,
+      '开启全部开关后全服视图准确透出全部插件运行中');
 
     await app.close();
   } finally {

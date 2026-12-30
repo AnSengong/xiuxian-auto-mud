@@ -18,7 +18,7 @@ import { headingHome, isAsleep } from '../../npc-schedule.ts';
 import { draw } from '../../lod.ts';
 import { npcEntityOf } from './entity-ledger.ts';
 import { shiftNpcMood } from './mood-and-goals.ts';
-import { stage3StateOf, touchStage3State } from '../stage3-store.ts';
+import { ensureStage3State, stage3StateOf, touchStage3State } from '../stage3-store.ts';
 import type { LivingNpcPlugin, NpcGatheringRecord } from '../contracts.ts';
 
 export const GATHERING_DURATION_DAYS = 2;
@@ -129,7 +129,8 @@ export function startNpcGathering(
     attendeeNpcIds: attendees,
     attendedPlayerIds: []
   };
-  touchStage3State(world).gatherings.push(rec);
+  ensureStage3State(world).gatherings.push(rec);
+  touchStage3State(world);
   shiftNpcMood(world, tpl.hostNpcId, 1);
 
   if (events) {

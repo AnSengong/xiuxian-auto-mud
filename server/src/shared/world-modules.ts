@@ -306,6 +306,20 @@ export const LIVING_NPC_PLUGIN_REGISTRY: readonly LivingNpcPluginDescriptor[] = 
     description: '采撷公开活世界事实并在同地活人间口耳相传，玩家可向在场镇民打听江湖风闻与故人动向'
   }),
   Object.freeze({
+    id: 'npc_companion_travel',
+    layer: 'domain',
+    label: 'NPC 结伴出行与同行漫游',
+    envFlag: 'LIVING_NPC_MOD_NPC_COMPANION_TRAVEL',
+    description: '游方活人结成商旅/采药/巡防/访道结伴小队沿路网协同前行，玩家可沿途护持同行'
+  }),
+  Object.freeze({
+    id: 'npc_faction_dynamics',
+    layer: 'domain',
+    label: '帮派势力互动与江湖立契',
+    envFlag: 'LIVING_NPC_MOD_NPC_FACTION_DYNAMICS',
+    description: '联动郡府、坊市、黑风寨、宗门与散修演化实时帮派交互，玩家可助阵/说合/反制并撬动世局'
+  }),
+  Object.freeze({
     id: 'living_npc_voice',
     layer: 'game',
     label: '活世界 NPC 事件 AI 润色层',

@@ -13,7 +13,7 @@
 | 服务端 / 前端类型检查 | 主干通过（`npx tsc --noEmit`） |
 | 全量自动验收 | `scripts/verify-all.ts` 126/126 通过（无外部源目录或仅业务断言时以实际报告为准，见 `docs/verify-report.json`） |
 | 世界引擎专项 | `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）52/52 通过 |
-| 专项验收（合计） | `npm run verify:features` 27 套专项全绿通过（新增 `verify:living-s4` 21/21） |
+| 专项验收（合计） | `npm run verify:features` 28 套专项全绿通过（新增 `verify:living-s5` 37/37 + `soak:living` 48 世界日 0 错通过） |
 | 进行中（未提交） | 无 |
 
 ## 变更记录
@@ -804,7 +804,26 @@
   - `npm run check`（`server` + `web` `tsc --noEmit`）与 `npm run build`（Vite 431ms）：全部 0 错误通过；
   - `npm run verify:living-s4`：**21/21 全绿通过**；
   - `npm run verify:living-s3`（37/37）、`verify:living-s2`（41/41）、`verify:living-eco`（35/35）、`verify:summary`（10/10）、`verify:daily`（33/33）、`verify:consistency`（35/35）、`verify:town`（12/12）：**全部 100% 全绿通过**。
-- 遗留/备注：四期改动均保留在本地 `master`，未推送远端。
+- 遗留/备注：四期改动均保留在本地 `master`（`b3fcd0d`）。
+
+### 2026-12-30 · feat: 活世界 NPC 五期插件（NPC 结伴出行 + 帮派势力互动）与 18 插件多轮长程 soak 校验（本次提交）
+
+- 内容：
+  1. **零侵入扩容至 18 大活世界插件**：仍未改动 `world-tick.ts` / `npc-move.ts` / `npc-schedule.ts` / `npc-intent.ts` 一行代码，在 `world_meta['living_npc_stage3']` 惰性结构向后兼容追加 `troupes`（上限 8）与 `factionOps`（上限 8），新增 2 大纯域插件并登记于 `LIVING_NPC_PLUGIN_REGISTRY`（16 → 18）：
+     - **`npc_companion_travel`（NPC 结伴出行与同行漫游）**：`server/src/domain/living-npc/plugins/npc-companion-travel.ts`（order 24）让非坐镇活人结成商旅/采药/巡防/访道结伴小队（全服上限 2 支，每队 2–3 人），白昼领队沿真实路网推进、同伴自动向领队靠拢，抵埠完结互增 `ties` 并播报；业务层 `assistNpcTroupe` 支持同地护持获酬、结交全队与轻推商路安全（严禁远程、幂等防重）；
+     - **`npc_faction_dynamics`（帮派势力互动与江湖立契）**：`server/src/domain/living-npc/plugins/npc-faction-dynamics.ts`（order 42）正式联动 `FACTIONS`（青岚郡府/云集坊市/黑风寨/青云宗/散修）与 `world.vars`/`world.situation` 演化剿匪护商令、联防保商契、灵材共市议与山门协查；无人协防的匪患到期恶化商路安全；业务层 `interveneFactionOp` 支持助阵/说合/反制三向介入，真实撬动世界变量、局势关系与派驻使者交情。
+  2. **多轮长程压测 Soak 校验与真机缺陷闭环修复**：
+     - 新增 `scripts/soak-living-npc.ts`（`npm run soak:living`），以 3 名并发角色跨越 48 轮 / 48 世界日 / 576 刻并穿插 4 次真实 SQLite 冷重启，连续校验 18 插件全路径、有界存储上限、对抗式幻觉注入 0 漏网、陌生人 0 泄密及冷重启零漂移；同时将 `living_npc_ecosystem` 作为模块 15 接入 `scripts/soak-all-12h.ts`；
+     - **借长程 soak 实测发现并根治两处隐蔽边界问题**：① 修正 8 个二/三/五期纯域插件原先先 `touchStageXState` 截断再 `.push()` 导致满容时内存比冷重启多 1 条的越界漂移（统一改为先 `ensureStageXState` 追加再 `touchStageXState` 裁剪）；② 优化 `living-npc-voice.ts` 校验顺序，允许合规润色保留规则原文自身合法检定/收益数字（仍经 `guardPolishedTextReason` 严格禁止编造任何新数字）。
+  3. **脉搏、AI 润色、REST 与前端「众生世相」扩展**：`living-npc-voice.ts` 新增 `troupe / faction` 场景；`world-pulse.ts` 与 `npc-rumor-network.ts` 自动纳入活跃结伴小队与帮派交涉；`routes/host.ts` 新增 `POST /host/living-npc/{troupe/assist,faction/intervene}`；前端 `scene-card.ts` 新增同地结伴护持条与帮派交涉条，`modals/living-world.ts` 扩展「结伴出行」「帮派互动」分页并实时展示 18 插件运行态。
+- 涉及文件：新增 `server/src/domain/living-npc/plugins/npc-companion-travel.ts`、`npc-faction-dynamics.ts`、`server/src/game/living-npc/stage5-services.ts`、`scripts/verify-living-npc-stage5.ts`、`scripts/soak-living-npc.ts`；修改 `.env.example`、`package.json`、`docs/living-npc-modular-plan.md`、`docs/WORLD_MODULAR_GUIDE.md`、`docs/PROGRESS.md`、`scripts/README.md`、`scripts/soak-all-12h.ts`、`scripts/verify-living-npc-stage3.ts`、`verify-living-npc-stage4.ts`、`server/src/domain/living-npc/contracts.ts`、`index.ts`、`stage3-store.ts`、`plugins/{npc-rivalry,npc-succession,npc-craft-service,npc-gathering,npc-mentorship,npc-rumor-network}.ts`、`server/src/db/repositories/llm-world-state-repo.ts`、`server/src/shared/world-modules.ts`、`server/src/game/living-npc/{index,stage2-services,plugins/living-npc-voice}.ts`、`server/src/game/world-pulse.ts`、`server/src/routes/host.ts`、`web/src/{api/client,i18n,state,main,panels/scene-card,panels/right,modals/living-world}.ts`。
+- 验证：
+  - `npm run check`（`server` + `web` `tsc --noEmit`）与 `npm run build`（Vite）：全部 0 错误通过；
+  - `npm run verify:living-s5`：**37/37 全绿通过**；
+  - 全 5 期活世界专测：`verify:living-s4`（21/21）、`verify:living-s3`（37/37）、`verify:living-s2`（41/41）、`verify:living-eco`（35/35）全部 0 失败；
+  - `npm run soak:living -- --rounds 48 --restart-every 12`：**48 轮 / 48 世界日 / 576 刻 / 4 次真实 SQLite 冷重启 / 0 报错 / 0 幻觉漏网 / 0 陌生人泄密 / 0 冷重启漂移 / 峰值堆 92.4 MB**（处理纠纷 16、交悬赏 39、赴雅集 32、请益 24、打听风闻 48、护持结伴 28、帮派介入 36、寿终衣钵传承 8）；
+  - `npm run soak:12h -- --duration-min 0.25 --mock-ai --cycle-delay-ms 100`（含模块 15 活世界 18 插件）：**14 周期 / 1 次冷重启 / `errTotal: 0` 通过**。
+- 遗留/备注：一至五期活世界 NPC 模块化生态（18 大插件 + 长程 soak 校验）均已提交本地 `master`，未推送远端。
 
 ## 进行中（未提交，不在主干）
 

@@ -53,6 +53,7 @@ import { grantInTransaction } from '../reward-service.ts';
 import { world } from '../runtime.ts';
 import { schedulePolishChronicleAndEvent } from './plugins/living-npc-voice.ts';
 import { livingNpcStage3WorldViewOf } from './stage3-services.ts';
+import { livingNpcStage5WorldViewOf } from './stage5-services.ts';
 
 export const DAILY_CRAFT_LIMIT_PER_NPC = 2;
 
@@ -525,6 +526,7 @@ export function livingNpcWorldViewOf(playerId: string) {
     return {
       localConflicts: [], worldConflicts: [], openBounties: [], recentSuccessions: [],
       localGatherings: [], worldGatherings: [], recentLineages: [], activeRumorCount: 0, recentRumors: [],
+      activeTroupes: [], localTroupes: [], worldFactionOps: [], localFactionOps: [],
       pluginSummary
     };
   }
@@ -575,12 +577,14 @@ export function livingNpcWorldViewOf(playerId: string) {
     knownCount: r.knownByNpcIds.length
   }));
   const s3 = livingNpcStage3WorldViewOf(w, p);
+  const s5 = livingNpcStage5WorldViewOf(w, p);
   return {
     localConflicts,
     worldConflicts,
     openBounties,
     recentSuccessions,
     ...s3,
+    ...s5,
     recentRumors,
     pluginSummary
   };
