@@ -21,6 +21,8 @@ import { isAiEnabled } from './ai-gateway.ts';
 import { runNpcAuctionBiddersAi } from './auction-bid-ai.ts';
 import { AUCTION_NPC_BID_RULES } from '../domain/auction/npc-bidders.ts';
 import { polishAuctionVoice } from './auction-voice-runner.ts';
+import { saveWorldDelta } from '../db/repositories/world-repo.ts';
+import { runLivingNpcAuctionWinHooks } from './living-npc/index.ts';
 
 /** 每拍最多结算多少条：小到不会卡住世界钟，大到空服回来能迅速清完。 */
 export const AUCTION_EXPIRY_BATCH = 50;
@@ -157,6 +159,13 @@ export function runNpcAuctionShoppers(
       });
       if (report.ok) {
         purchased.push(listing.id);
+        runLivingNpcAuctionWinHooks({
+          world: w,
+          npcId: decision.npc.id,
+          itemName: listing.itemKey,
+          price: listing.unitPrice
+        });
+        saveWorldDelta(w);
         /* 交易已提交：台词润色是**事后展示层**，fire-and-forget，失败保留模板。 */
         const sceneEventId = report.eventIds?.[1];
         if (sceneEventId) {

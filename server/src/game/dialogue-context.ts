@@ -72,6 +72,7 @@ import { relationBand, relationOf } from '../domain/relations.ts';
 import { layerOf, memoryOf, TICKS_PER_DAY } from '../domain/npc-memory.ts';
 /* ★ T-111：表达投影只读这两处（人格照旧来自 personalityOf；行当与说话习惯来自本职档案） */
 import { dossierOf, personalityOf } from '../domain/npc-identity.ts';
+import { describeLivingNpc } from '../domain/living-npc/index.ts';
 import { socialProfileOf, topicOf, SOCIAL_IDLE_TTL_TICKS } from '../domain/social.ts';
 import type { SocialRole } from '../domain/data/social.ts';
 /* ★ T-112：实体名只取静态表的名字（不读世界真值） */
@@ -711,6 +712,7 @@ export interface DialoguePayloadInput {
   voice?: VoiceView;
   /** 独立项目：双方年岁与称呼提示（可选；超字节预算时优先裁去，绝不挤占核心事实） */
   ageCue?: string;
+  livingCue?: string;
   /** ★ T-225：他自己的来历（只在问起从前 / 追问时给；缺省 ⇒ 没有这个键） */
   past?: PastView;
   /** ★ T-225：玩家在接着他上一句追问（缺省 ⇒ 没有这个键） */
@@ -945,6 +947,7 @@ export function renderDialoguePayload(f: DialoguePayloadInput): string {
     ...(f.npc.id==='limubai'?{self_facts_allowed:false}:{}),
     ...(f.voice ? { voice: f.voice } : {}),
     ...(f.ageCue ? { age_cue: truncateText(f.ageCue, 40) } : {}),
+    ...(f.livingCue ? { living_cue: truncateText(f.livingCue, 48) } : {}),
     at: f.loc,
     player: truncateText(f.playerName, PLAYER_NAME_VIEW_MAX_CHARS),          /* ★ T-236：原先不截 */
     player_says: truncateText(f.playerText, DIALOGUE_SAYS_MAX_CHARS),          /* ★ T-236：200 → 120 */
@@ -1000,6 +1003,10 @@ export function renderDialoguePayload(f: DialoguePayloadInput): string {
 export function renderLifeBudgetedPayload(body: Record<string, unknown>, maxBytes: number,
   baseHistorySentences = DIALOGUE_BASE_HISTORY_SENTENCES): string {
   let raw = JSON.stringify(body);
+  if (Buffer.byteLength(raw, 'utf8') > maxBytes && 'living_cue' in body) {
+    delete body.living_cue;
+    raw = JSON.stringify(body);
+  }
   if (Buffer.byteLength(raw, 'utf8') > maxBytes && 'age_cue' in body) {
     delete body.age_cue;
     raw = JSON.stringify(body);
@@ -1115,6 +1122,8 @@ export function replyViewOf(world: WorldState, player: Player, input: ReplyConte
     playerGender: player.flags.demographics?.gender
   });
   const ageCue = `你${nAge.ageYears}岁(${nAge.lifeStageLabel})，对方${pAge.ageYears}岁(${pAge.lifeStageLabel})，宜称「${honor.npcCallsPlayer}」`;
+  const living = describeLivingNpc(world, input.npcId, def, player);
+  const livingCue = living && living.cues.length ? living.cues.slice(0, 2).join('；') : undefined;
   const baseCues = chapterCueOf(player, input.npcId, policy);
   const cues = [...baseCues];
   if (cues.length < 2) {
@@ -1146,6 +1155,7 @@ export function replyViewOf(world: WorldState, player: Player, input: ReplyConte
     ...(input.social ? { social: input.social } : {}),                /* ★ M8 */
     voice: voiceOf(world, input.npcId, player),                                /* ★ T-111 */
     ageCue,
+    ...(livingCue ? { livingCue } : {}),
     ...(past ? { past: filterChapterContext(past, policy) } : {}),                                                 /* ★ T-225 */
     ...(followUp ? { followUp: true } : {}),                                   /* ★ T-225 */
     ...(input.earlier?.length ? { earlier: filterChapterContext(input.earlier, strictChapterPolicy(policy)) } : {}),              /* ★ T-228 */

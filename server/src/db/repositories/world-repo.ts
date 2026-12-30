@@ -172,6 +172,12 @@ import { parseWeights } from '../../domain/personality.ts';
 import { parseNoticeColumn, serializeNotices } from '../../domain/notice.ts';
 /* ★ T-191：机缘自述账（world_meta 的 fortune_tales 键） */
 import { parseFortuneTales, serializeFortuneTales } from '../../domain/fortune-tale.ts';
+/* ★ 模块化活世界 NPC 轻量实体账本（world_meta 的 living_npc_entities 键） */
+import {
+  LIVING_NPC_ENTITIES_META_KEY,
+  parseLivingNpcEntities,
+  serializeLivingNpcEntities
+} from '../../domain/living-npc/plugins/entity-ledger.ts';
 /* ★ PERF-P1：**增量落库**所需的脏集合。它是 domain 层的纯内存账本（WeakMap），
    本文件是它的唯一消费者 —— "写库要写哪些行"由它决定，不再由"全枚举"决定。 */
 import { changeSetOf, clearPersistenceTracking } from '../../domain/persistence-change.ts';
@@ -754,6 +760,7 @@ export function loadWorld(): WorldState | null {
   const npcIntentQuota = decodeIntentQuota(meta[NPC_INTENT_QUOTA_KEY]);
   /* ★ T-191：机缘自述账（惰性 —— 没有就不加这个键） */
   const fortuneTales = parseFortuneTales(meta[FORTUNE_TALES_KEY]);
+  const livingNpcEntities = parseLivingNpcEntities(meta[LIVING_NPC_ENTITIES_META_KEY]);
   const sectPeerGrowth = parsePeerGrowth(meta[PEER_GROWTH_META_KEY]);
   const npcRealmBaselines = parseNpcRealmAdoptions(meta[NPC_REALM_BASELINES_KEY]);
 
@@ -815,6 +822,7 @@ export function loadWorld(): WorldState | null {
     ...(npcDailyLife ? { npcDailyLife } : {}),
     ...(npcIntentQuota ? { npcIntentQuota } : {}),
     ...(fortuneTales ? { fortuneTales } : {}),
+    ...(livingNpcEntities ? { livingNpcEntities } : {}),
     ...(sectPeerGrowth ? { sectPeerGrowth } : {}),
     ...(npcRealmBaselines ? { npcRealmBaselines } : {})
   };
@@ -1029,6 +1037,7 @@ export function saveWorld(w: WorldState): void {
   bump('worldMetaWriteCount');
   /* ★ T-191：机缘自述账。全量路径同样无条件对齐到库（没有 ⇒ 写空串） */
   upsertMeta.run(FORTUNE_TALES_KEY, serializeFortuneTales(w.fortuneTales));
+  upsertMeta.run(LIVING_NPC_ENTITIES_META_KEY, serializeLivingNpcEntities(w.livingNpcEntities));
   if (w.sectPeerGrowth) { upsertMeta.run(PEER_GROWTH_META_KEY, JSON.stringify(w.sectPeerGrowth)); bump('worldMetaWriteCount'); }
   if (w.npcRealmBaselines) upsertMeta.run(NPC_REALM_BASELINES_KEY, JSON.stringify(w.npcRealmBaselines));
   bump('worldMetaWriteCount');
@@ -1278,6 +1287,10 @@ export function saveWorldDelta(w: WorldState): void {
         case 'fortuneTales':
           /* ★ T-191：脏了就写当前账（与全量同一个序列化器） */
           upsertMeta.run(FORTUNE_TALES_KEY, serializeFortuneTales(w.fortuneTales));
+          bump('worldMetaWriteCount');
+          break;
+        case 'livingNpcEntities':
+          upsertMeta.run(LIVING_NPC_ENTITIES_META_KEY, serializeLivingNpcEntities(w.livingNpcEntities));
           bump('worldMetaWriteCount');
           break;
       }

@@ -61,6 +61,13 @@ export function renderBondsModalHtml(): string {
             : '';
           const dossier = rec(b.dossier);
           const hasDossier = str(dossier.appearance).length > 0 || str(dossier.backstory).length > 0;
+          const living = rec(b.livingState);
+          const livingParts = [
+            str(living.moodLabel) && str(living.moodLabel) !== '心境平和' ? `心绪：${str(living.moodLabel)}` : '',
+            str(living.activeGoalLabel) ? `心思：${str(living.activeGoalLabel)}` : '',
+            str(living.injuryLabel) ? `体况：${str(living.injuryLabel)}` : '',
+            str(living.stonesTierLabel) ? `资财：${str(living.stonesTierLabel)}` : ''
+          ].filter(Boolean);
           return `<div class="bio-item" style="padding:8px 10px">
             <div class="kv">
               <span><strong>${esc(str(b.npcName))}</strong> <span class="chip ${chipCls}">${esc(str(b.bondLabel))}</span></span>
@@ -79,6 +86,7 @@ export function renderBondsModalHtml(): string {
               <span class="small muted" style="margin-left:6px">交情 ${score} · 信任 ${trust}</span>
             </div>
             ${ageLine ? `<div class="small muted" style="margin-top:2px">年岁：${esc(ageLine)}</div>` : ''}
+            ${livingParts.length ? `<div class="small muted" style="margin-top:2px">近态：${esc(livingParts.join(' · '))}</div>` : ''}
             ${hasDossier ? `<div class="small muted" style="margin-top:3px">印象：${esc(str(dossier.appearance))}（${esc(str(dossier.speechStyle))}）</div><div class="small muted" style="margin-top:2px">前尘：${esc(str(dossier.backstory))} 所求：${esc(str(dossier.obsession))}</div>` : ''}
             ${hist.length ? hist.map(h => `<div class="small muted" style="margin-top:3px">第 ${num(h.day)} 日 · ${esc(str(h.kindLabel))}（${num(h.delta) >= 0 ? '+' : ''}${num(h.delta)}）· ${esc(str(h.reason))}</div>`).join('') : '<div class="small muted" style="margin-top:3px">暂无明细台账。</div>'}
           </div>`;

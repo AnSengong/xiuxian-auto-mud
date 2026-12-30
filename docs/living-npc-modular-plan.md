@@ -1,0 +1,99 @@
+# 活世界 NPC 模块化架构与开发方案（Living NPC Ecosystem）
+
+> 本文档将「**这个世界活着的 NPC**」拆解为一套**插件化、零侵入、可独立开关、确定性优先**的模块化体系，严格遵循本工程「**规则为骨、AI 为笔、零上帝视角、单事务原子提交、Parity 零漂移**」五条核心纪律。
+
+---
+
+## 一、设计目标与模块边界
+
+### 1.1 为什么必须插件化
+如果不做插件化收口，后续每加一项“NPC 活着”的新特性（作息、执念、宿敌截杀、生老病死、商铺库存、宗门恩怨、师徒传承……），都会继续往 `world-tick.ts`、`npc-move.ts`、`runtime.ts` 里硬塞逻辑，导致大文件失控、耦合难拆、回归困难。
+
+本方案将所有活世界 NPC 能力抽象为**两层插件总线**：
+
+```
+┌────────────────────────────────────────────────────────────────────────────┐
+│  配置与诊断中枢  server/src/shared/world-modules.ts + shared/config.ts      │
+│  - 总开关：LIVING_NPC_ECOSYSTEM (默认 1，设为 0 一键回退)                    │
+│  - 单插件开关：LIVING_NPC_MOD_<ID> (默认 1，可按需热关闭单个插件)             │
+│  - 只读诊断：GET /api/host/modules -> livingNpcPlugins[]                    │
+├────────────────────────────────────────────────────────────────────────────┤
+│  第一层：纯域插件总线  server/src/domain/living-npc/                         │
+│  - contracts.ts : LivingNpcPlugin 统一契约（零 IO / 零 Math.random）         │
+│  - registry.ts  : 按 order 顺序调度，单一入口接入 world-tick / npc-move      │
+│  - plugins/     : 6 个内置纯规则插件（后期新增能力 = 新增 1 文件 + 1 行注册） │
+├────────────────────────────────────────────────────────────────────────────┤
+│  第二层：业务因果插件总线  server/src/game/living-npc/                       │
+│  - plugin-host.ts : LivingNpcPlayerPlugin 统一契约（可访问 SQLite/事务/传记） │
+│  - plugins/       : 3 个内置主动因果插件（挚交/宿敌、动态续信、实体联动）      │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+### 1.2 四条架构红线
+1. **Parity 零漂移**：所有新状态全部采用可选字段 + 惰性写入；`newWorld()` 不预置 `livingNpcEcosystem` 标志，由装配层 `runtime.ts` 注入；纯领域旧测试不受任何影响。
+2. **确定性优先**：域层插件一律使用 `lod.draw` / `hashSeed` 派生随机，绝不调用 `Math.random()`，不依赖在线人数。
+3. **单一真相与防幻觉**：继续沿用 `world_npcs.relation / memory / knowledge / ties / mood / current_goals / realm / life_status` 与 `world_events.id`；绝不另造第二套好感表或编造无因事实。
+4. **热插拔扩展**：任何未来新能力（如 NPC 师徒传承、NPC 结仇寻仇、NPC 炼丹锻器委托、NPC 结伴游历）只需实现 `LivingNpcPlugin` 或 `LivingNpcPlayerPlugin` 接口并在注册表追加一行，**无需改动核心主循环**。
+
+---
+
+## 二、标准插件契约（方便后期无限扩展）
+
+### 2.1 纯域插件 `LivingNpcPlugin`（`server/src/domain/living-npc/contracts.ts`）
+| 钩子 | 调用时机 | 用途示例 |
+| :--- | :--- | :--- |
+| `proposeDestination(ctx)` | `npc-move.ts` 每次移动判定前 | 执念寻访、大势避险/聚集、回避仇人、目标驱动赶路 |
+| `onWorldTick(ctx)` | `world-tick.ts` 每次世界演化末尾 | 情绪随事件波动、目标同步与推进、轻量状态更新 |
+| `onWorldDay(ctx)` | 每个世界日子时（`hour === 0`） | 动态活人机缘破境、寿终/远游新陈代谢、情绪回落、商铺补货 |
+| `onDescribeNpc(ctx)` | 场景卡 / 羁绊 / 对话 / 奇遇上下文构建 | 产出结构化只读片段（心绪、当前目标、伤势、财力、库存状态） |
+
+### 2.2 业务层插件 `LivingNpcPlayerPlugin`（`server/src/game/living-npc/plugin-host.ts`）
+| 钩子 | 调用时机 | 用途示例 |
+| :--- | :--- | :--- |
+| `onPlayerActionAfter(ctx)` | 玩家执行有效动作（赶路/静修/歇息/探查/买卖）后 | 挚交闭关来访、宿敌官道截阻/背后造谣、动态事件驱动续信 |
+| `onNpcGiftAfter(ctx)` | 玩家向 NPC 赠礼后 | 写入 NPC 实体账本持有物、疗伤丹治伤加额外羁绊、提振情绪 |
+| `onNpcAuctionWin(ctx)` | NPC 在坊市竞拍获胜后 | 战利品记入 NPC 实体持有物并提升情绪/修为伏笔 |
+| `augmentNpcView(ctx)` | 构建场景/羁绊/对话上下文时 | 透出活跃目标、情绪标签、实体财力/伤势/持有物 |
+
+---
+
+## 三、首批落地模块清单（P0 + P1 全覆盖）
+
+### 阶段 A · 纯域 6 大内置插件（`server/src/domain/living-npc/plugins/`）
+
+| 序号 | 插件 ID | 文件 | 解决的痛点与核心规则 |
+| :---: | :--- | :--- | :--- |
+| **1** | `dynamic_parity` | `dynamic-parity.ts` | **动态活人平权**：① 动态落户 NPC 纳入夜间作息（`npc-schedule.ts`）；② 将冻结档案 `dossier.obsession` 与职业自动映射为结构化 `currentGoals`，并在白昼驱动其向契合地点移动；③ 放开动态落户活人的确定性机缘破境成长（每活人至多 +2 层，全服动态名额有界，产出真实 `world` 级事件）。 |
+| **2** | `intent_executors` | `intent-executors.ts` | **解锁自主意图执行器**：在 `npc-intent.ts` 建立可插拔执行器表，除 `move_to` 外新增 **`persist_goal`**（写有界短期目标至 `currentGoals`）、**`avoid`**（算 BFS 远离目标的一跳安全步）、**`seek_help` / `give_hint`**（同地向熟人求助/递话，写 `scene` 事实并推进 `ties`），由 1/11 扩展至 5/11，并支持后续注册新执行器。 |
+| **3** | `mood_and_goals` | `mood-and-goals.ts` | **情绪波动与心境影响**：盘活 `NpcState.mood`（钳制 `-10..+10`），根据本批权威事件（周边异变、战火、交易/赠礼、机缘、冲突）确定性拨动情绪，每日向平和态自然缓回；提供情绪中文态（心绪低落/略显焦灼/心境平和/意气风发）与温和商铺价差修正。 |
+| **4** | `world_migration` | `world-migration.ts` | **天下大势空间迁徙**：联动 `world.vars`（`route_safety`、`bandit_power`、`zhen_prosperity`、`market_material_price`）：商路险恶或黑风寨势大时，谨慎行商/路人主动向安全城镇回撤；繁荣度高或灵材涨价时，行商/散修向坊市与镇中汇聚。 |
+| **5** | `lifecycle_metabolism` | `lifecycle-metabolism.ts` | **生老病死与人口新陈代谢**：正式启用 `setNpcLifeStatus('dead' | 'departed')`：① 动态持久 NPC 寿元耗尽（`remainingYears <= 0`）时寿终正寝/坐化，发 `world` 级讣告事件供亲友传播记忆；② 动态持久人口接近 `MAX_PERSISTENT_DYNAMIC` 上限时，引导最久未互动、无深交羁绊的闲置动态活人“远游离境（`departed`）”，自然腾出新奇遇落户名额（同步修正 `persistentDynamicCount` 只计存活在场者）。 |
+| **6** | `entity_ledger` | `entity-ledger.ts` | **轻量实体账本（财/物/伤/库存）**：惰性存储于 `world_meta`（`living_npc_entities` 键，零 DDL 迁移、原子脏标记落盘），追踪 NPC 灵石档位、伤势（0~3 级，自然缓愈或受赠丹药即愈）、关键持有物（最多 4 件，承接赠礼/拍品）与商铺周期供货状态（受商路安全与粮压影响）。 |
+
+### 阶段 B · 业务层 3 大主动因果插件（`server/src/game/living-npc/plugins/`）
+
+| 序号 | 插件 ID | 文件 | 解决的痛点与核心规则 |
+| :---: | :--- | :--- | :--- |
+| **7** | `bond_proactive` | `bond-proactive.ts` | **挚交与宿敌主动因果**：① **挚交静修来访**：玩家打坐/闭关/歇息时，异地/同城挚交（`score >= 10`）有冷却地真实登门留讯，落 `world_events` + `player_chronicle(ally_visit)` + `npc.memory`；② **挚交急难援手**：玩家残血（≤35%）时生死之交（`score >= 18`）可触发一次有冷却的捎药解围（经 `grantInTransaction` 幂等发奖）；③ **宿敌主动使绊**：玩家步入野外/官道遇上结怨对手/宿敌（`score <= -8`）时，确定性触发当面截阻摩擦或向在场旁观者散播恶语（真实写入旁观者 `knowledge` 与 `player_chronicle(rival_act)`，绝不秒杀）。 |
+| **8** | `dynamic_letters` | `dynamic-letters.ts` | **事件驱动动态续信**：不破坏原 `personal-letter.ts` 首信契约，新增基于真实事件的续信通道（单 NPC 每 3 世界日至多 1 封，仍严守每日总信数与未拆信保护）：覆盖「NPC 机缘突破报喜」「NPC 远游告别」「NPC 所在城镇时局危急提醒」「NPC 受伤求助」「恭喜玩家破境」等场景。 |
+| **9** | `entity_sync` | `entity-sync.ts` | **实体账本与交互/商业联动**：玩家赠礼（`giftNpcItem`）时真实写入对方 `notableItems`、提振 `mood`，若对方带伤且赠送疗伤丹药则即时治伤并给额外羁绊留痕；同时默认开启安全兼容版熟客价差（`customer-price.ts`），兼顾老接口无 `quotedPrice` 的向后兼容。 |
+
+---
+
+## 四、持久化、API 与前端透出
+
+1. **持久化**：复用 `world_npcs` 既有列（`mood / current_goals / realm / life_status / activity / ties / memory / knowledge`）+ 新增 `world_meta` 脏分区 `livingNpcEntities`（键 `living_npc_entities`），严格遵守 `markNpcChanged` / `markMetaChanged` 单事务原子提交。
+2. **上下文与接口透出**：
+   - `GET /api/host/modules` 返回新增的 `livingNpcPlugins` 清单（含启停状态与说明）；
+   - `GET /api/host/bonds` 与场景快照 `snapshot.npcs` 透出每个 NPC 的只读 `moodLabel`、`activeGoalLabel`、`injuryLabel`、`stonesTierLabel`；
+   - `dialogue-context.ts` 将上述真实状态以紧凑短句喂入 NPC 自由对话上下文（严守 8192B 硬上限），使玩家聊起对方近况、伤势、执念时 NPC 言行一致。
+3. **前端轻量化展示**：
+   - 场景卡片与故人/宿敌弹窗自然展示 NPC 的心绪标签、当前奔赴的目标与伤势/离世状态（无多余噪音，复用既有视觉体系）。
+
+---
+
+## 五、后期扩展指南（新增第 N 个活世界插件只需 3 步）
+
+1. 在 `server/src/domain/living-npc/plugins/<your-plugin>.ts`（纯规则）或 `server/src/game/living-npc/plugins/<your-plugin>.ts`（带 DB/玩家因果）实现对应接口；
+2. 在同目录 `index.ts` 调用 `registerLivingNpcPlugin(...)` / `registerLivingNpcPlayerPlugin(...)` 并给一个 `order` 权重；
+3. 在 `server/src/shared/world-modules.ts` 的 `LIVING_NPC_PLUGIN_REGISTRY` 登记开关名（`LIVING_NPC_MOD_<ID>`），即可自动接入诊断接口与全局启停控制，**零改动 `world-tick.ts` / `npc-move.ts` / `runtime.ts`**。

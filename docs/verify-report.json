@@ -1,18 +1,18 @@
 {
-  "at": "2026-12-29T23:57:09.513Z",
-  "passed": 125,
+  "at": "2026-12-30T04:03:03.350Z",
+  "passed": 126,
   "failed": 0,
-  "total": 125,
+  "total": 126,
   "results": [
     {
       "name": "托管闭环：自动推进 20 回合",
       "ok": true,
-      "detail": "steps=20 actions=explore,move,move,move,explore,move,explore,explore,move,explore,explore,move,move,explore,move"
+      "detail": "steps=20 actions=talk,move,explore,move,talk,move,explore,explore,explore,move,move,move,talk,explore,move,move,move"
     },
     {
       "name": "托管闭环：赶路与探索交替",
       "ok": true,
-      "detail": "actions=explore,move"
+      "detail": "actions=talk,move,explore"
     },
     {
       "name": "托管闭环：未触发异常熔断",
@@ -20,9 +20,14 @@
       "detail": "paused=free_encounter"
     },
     {
-      "name": "托管断点：当前地点无可用固定奇遇定义，跳过强制奇遇",
+      "name": "托管断点：待决奇遇立即暂停",
       "ok": true,
-      "detail": "loc=yaopu"
+      "detail": "reason=encounter"
+    },
+    {
+      "name": "托管断点：拍板后可继续推进",
+      "ok": true,
+      "detail": "paused=false"
     },
     {
       "name": "重复提交：奇遇二次提交被拒",
@@ -37,7 +42,7 @@
     {
       "name": "重复提交：幂等发奖只发一次",
       "ok": true,
-      "detail": "stones=19"
+      "detail": "stones=22"
     },
     {
       "name": "满包：物品进入待领收据",
@@ -61,12 +66,12 @@
     {
       "name": "幻觉 1：拒收调用已记 ai_usage",
       "ok": true,
-      "detail": "rows 5->6"
+      "detail": "rows 3->4"
     },
     {
       "name": "可观测性：ai_usage 记录槽位/trace/快照哈希",
       "ok": true,
-      "detail": "{\"slot\":\"judge\",\"snapshot_hash\":\"fa6c9aabfc3cf17a\",\"trace_id\":\"3a84-1t\"}"
+      "detail": "{\"slot\":\"judge\",\"snapshot_hash\":\"3c5587232845593e\",\"trace_id\":\"32cf-1s\"}"
     },
     {
       "name": "幻觉 2：guardPolishedText 拦截中文数字与强动词",
@@ -102,7 +107,7 @@
     {
       "name": "满包：腾出格后可领取",
       "ok": true,
-      "detail": "{\"ok\":true,\"claimed\":{\"id\":2,\"playerId\":\"4c477396-d0d2-4af5-9545-a3136e877771\",\"kind\":\"item\",\"itemName\":\"鹰羽\",\"quantity\":1,\"reason\":\"满包拒收测试\",\"idempotencyKey\":\"verify-full-1798588610635\",\"status\":\"claimed\",\"createdAtTick\":0}}"
+      "detail": "{\"ok\":true,\"claimed\":{\"id\":2,\"playerId\":\"013d808d-df52-45bb-8cbd-564bead6637e\",\"kind\":\"item\",\"itemName\":\"鹰羽\",\"quantity\":1,\"reason\":\"满包拒收测试\",\"idempotencyKey\":\"verify-full-1798603363093\",\"status\":\"claimed\",\"createdAtTick\":0}}"
     },
     {
       "name": "满包：领取只入账一次",
@@ -173,7 +178,7 @@
     {
       "name": "故障降级：超时回退且流程不卡死",
       "ok": true,
-      "detail": "elapsedMs=3229"
+      "detail": "elapsedMs=3226"
     },
     {
       "name": "长循环：连续 30 回合移动后 DB 与快照一致",
@@ -601,12 +606,12 @@
     {
       "name": "全部验收项通过",
       "ok": true,
-      "detail": "通过 124 项"
+      "detail": "通过 125 项"
     }
   ],
   "source": {
     "filesBefore": 941,
     "digestBefore": "e5ab0bb84840ff6abd1c7bf762cb6ec09d67290fc351febd863dabc3249bf808",
-    "mockCalls": 32
+    "mockCalls": 36
   }
 }

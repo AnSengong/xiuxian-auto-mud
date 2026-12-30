@@ -89,6 +89,8 @@ import { LOCATIONS } from './world-data.ts';
 import { causalScriptPending } from './causal-script.ts';
 import { acceptsLivingWorldIntent, acceptsMentorAnchoredIntent, type LivingWorldIntentPermit } from './living-world/intent-capability.ts';
 import { acceptsRuleMove, consumeRuleMove, type RuleMovePermit } from './npc-simulation/rule-move.ts';
+import { isLivingNpcPluginEnabled } from './living-npc/contracts.ts';
+import { BUILTIN_LIVING_INTENT_EXECUTORS, type PluggableIntentExecutor } from './living-npc/plugins/intent-executors.ts';
 export interface NpcIntentExecutionOptions {
   ruleMovePermit?: RuleMovePermit;
   causalPermitFor?: (intent:NpcIntent)=>CausalIntentPermit|undefined;
@@ -585,9 +587,30 @@ const INTENT_EXECUTORS: Record<NpcIntentType, NpcIntentExecutor | null> = {
   persist_goal: null
 };
 
+const EXTRA_INTENT_EXECUTORS = new Map<NpcIntentType, PluggableIntentExecutor>();
+
+/** 允许后期新活世界插件注册额外的纯规则 NpcIntent 执行器（零侵入主循环）。 */
+export function registerIntentExecutor(intentType: NpcIntentType, executor: PluggableIntentExecutor): void {
+  EXTRA_INTENT_EXECUTORS.set(intentType, executor);
+}
+
+function resolveIntentExecutor(world: WorldState, intentType: NpcIntentType): NpcIntentExecutor | null {
+  const base = INTENT_EXECUTORS[intentType];
+  if (base) return base;
+  if (!isLivingNpcPluginEnabled(world, 'intent_executors')) return null;
+  const plug = EXTRA_INTENT_EXECUTORS.get(intentType) ?? BUILTIN_LIVING_INTENT_EXECUTORS[intentType];
+  if (!plug) return null;
+  return {
+    needsDestination: plug.needsDestination,
+    run: (w, i, ctx) => plug.run(w, i, { targetLoc: ctx.dest }) ?? { events: [] }
+  };
+}
+
 /** 诊断 / 断言用：本 intentType 今天有没有合法执行路径（纯读） */
-export function hasIntentExecutor(intentType: NpcIntentType): boolean {
-  return INTENT_EXECUTORS[intentType] !== null;
+export function hasIntentExecutor(intentType: NpcIntentType, world?: WorldState): boolean {
+  if (INTENT_EXECUTORS[intentType] !== null) return true;
+  if (!world || !isLivingNpcPluginEnabled(world, 'intent_executors')) return false;
+  return EXTRA_INTENT_EXECUTORS.has(intentType) || BUILTIN_LIVING_INTENT_EXECUTORS[intentType] !== undefined;
 }
 
 /* ============================================================================
@@ -674,7 +697,7 @@ function checkNpcIntent(world: WorldState, raw: unknown, options?: NpcIntentExec
   /* ---- 执行器查找（见上方"顺序调整"）---- */
   const causalPermit=options?.causalPermitFor?.(intent);
   const causal=acceptsCausalIntent(world,intent,causalPermit);
-  const exec:NpcIntentExecutor|null=causal?{needsDestination:false,run:(w,i)=>({events:executeCausalIntent(w,i,causalPermit!)})}:INTENT_EXECUTORS[intent.intentType];
+  const exec:NpcIntentExecutor|null=causal?{needsDestination:false,run:(w,i)=>({events:executeCausalIntent(w,i,causalPermit!)})}:resolveIntentExecutor(world, intent.intentType);
   if (exec === null) return { ok: false, reason: 'unsupported_type', shape: intent };
 
   /*

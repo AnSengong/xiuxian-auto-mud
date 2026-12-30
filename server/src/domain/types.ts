@@ -2727,6 +2727,12 @@ export interface WorldState {
   npcSchedule?: boolean;
   /** 独立活世界开关：持续的 NPC 随机生活循环（不落库、`newWorld()` 不预置）。 */
   npcRandomLife?: boolean;
+  /** 模块化活世界 NPC 插件生态总开关（装配层注入、不落库、`newWorld()` 不预置）。 */
+  livingNpcEcosystem?: boolean;
+  /** 被环境变量单独关闭的活世界 NPC 插件 ID 列表（装配层注入、不落库）。 */
+  livingNpcDisabledPlugins?: readonly string[];
+  /** 轻量 NPC 实体账本（灵石档/伤势/持有物/商铺供货，落盘于 world_meta['living_npc_entities']，惰性写入）。 */
+  livingNpcEntities?: Record<string, import('./living-npc/contracts.ts').NpcEntityRecord>;
   /** Runtime assembly enables peer life on every boot; pure unassembled worlds remain inert. Not persisted. */
   sectPeerLife?: boolean;
   /**

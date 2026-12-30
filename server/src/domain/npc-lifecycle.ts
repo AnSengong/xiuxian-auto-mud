@@ -34,6 +34,7 @@
 import type { TickState, WorldState } from './types.ts';
 import type { ResolvedNpc } from './npc-registry.ts';
 import { npcDefOf, staticNpcDef } from './npc-registry.ts';
+import { isNpcAliveAt } from './personality.ts';
 /* ★ PERF-P1：回收一个运行时对象之后，**库里的那一行**要不要删是另一件事
    （用户 §十六：不许把"runtime object 删除"自动等价成"DELETE DB row"）。
    判据由 `markNpcRemoved` 的第三参数承担，这里只交出"删之前是哪个档位"。 */
@@ -95,6 +96,7 @@ export function persistentDynamicCount(world: WorldState): number {
     const def = npcDefOf(world, id);
     if (!def || def.persistence !== 'persistent') continue;
     if (staticNpcDef(id) !== null) continue;      /* 固定卡司不算"动态" */
+    if (!isNpcAliveAt(world, id)) continue;       /* 已坐化/远游离境者释放动态人口名额 */
     n++;
   }
   return n;

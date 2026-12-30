@@ -11,9 +11,9 @@
 | 仓库 | https://github.com/AnSengong/xiuxian-auto-mud （分支 `master`） |
 | 最近提交 | 以 `git log --oneline` 为准（本文件随每次修改同步更新） |
 | 服务端 / 前端类型检查 | 主干通过（`npx tsc --noEmit`） |
-| 全量自动验收 | `scripts/verify-all.ts` 119/119 通过（无外部源目录或仅业务断言时以实际报告为准，见 `docs/verify-report.json`） |
-| 世界引擎专项 | `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）50/50 通过 |
-| 专项验收（合计） | `npm run verify:features` 23 套专项全绿通过（新增 `verify:map-p2` 36/36） |
+| 全量自动验收 | `scripts/verify-all.ts` 126/126 通过（无外部源目录或仅业务断言时以实际报告为准，见 `docs/verify-report.json`） |
+| 世界引擎专项 | `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）52/52 通过 |
+| 专项验收（合计） | `npm run verify:features` 24 套专项全绿通过（新增 `verify:living-eco` 35/35） |
 | 进行中（未提交） | 无 |
 
 ## 变更记录
@@ -732,6 +732,30 @@
   4. **移动端回底与托管状态条**（`web/src/panels/narrative.ts`、`web/src/panels/dock.ts`、`web/src/main.ts`、`web/src/style.css`）：适配 `<=940px` 单主轴滚动，监听 `window` 滚动动态定位「有新游历动态 / 回到底部 ↓」悬浮钮于交互坞正上方；托管运行中在交互坞补齐轻量实时状态条（策略、下一站、步数与一键暂停）。
 - 涉及文件：`web/src/state.ts`、`web/src/main.ts`、`web/src/style.css`、`web/src/panels/left.ts`、`web/src/panels/dock.ts`、`web/src/panels/party.ts`、`web/src/panels/narrative.ts`、`web/src/modals/map.ts`、`web/src/modals/hotkeys.ts`、`docs/PROGRESS.md`。
 - 验证：`server` + `web` `tsc --noEmit`、Vite `build`、DOM 模块断言与远端 `192.168.2.44:3100` 热更新校验全部通过。
+- 遗留/备注：无。
+
+### 2026-12-30 · feat: 活世界 NPC 模块化插件架构与 9 大内置插件生态全量落地（本次提交）
+
+- 内容：
+  1. **完整架构方案与双层插件总线**：新增设计文档 `docs/living-npc-modular-plan.md`，建立纯域插件总线（`server/src/domain/living-npc/contracts.ts` + `registry.ts` + `index.ts`）与业务层主动因果插件总线（`server/src/game/living-npc/plugin-host.ts` + `index.ts`），支持按 `order` 确定性调度、单插件独立开关（`LIVING_NPC_ECOSYSTEM` / `LIVING_NPC_MOD_*`）、热插拔扩展与 `GET /api/host/modules` 实时透出 `livingNpcPlugins[]`；`newWorld()` 不预置生态标志，保证纯领域 parity 零漂移。
+  2. **纯域 6 大内置插件**（`server/src/domain/living-npc/plugins/`）：
+     - `dynamic-parity.ts`：动态落户活人纳入夜间作息（`npc-schedule.ts`）、执念 `dossier.obsession` 映射为结构化 `currentGoals` 驱动昼间寻访、开放确定性机缘破境成长；
+     - `intent-executors.ts`：为 `npc-intent.ts` 建立可扩展执行器注册表，新增 `persist_goal` / `avoid` / `seek_help` / `give_hint` 四类纯规则执行器（1/11 → 5/11）；
+     - `mood-and-goals.ts`：激活 `NpcState.mood`（-10..+10）随权威事件波动、每日缓回，并联动 `customer-price.ts` 熟客 + 心绪温和报价（兼容无 `quotedPrice` 老接口）；
+     - `world-migration.ts`：商路险恶/匪患势大时谨慎行人自动回撤安全城镇，繁荣/涨价时行商散修向云集大街汇聚；
+     - `lifecycle-metabolism.ts`：正式接通 `setNpcLifeStatus('dead' | 'departed')`，动态活人寿终正寝/坐化留 `world` 级讣告并释放动态人口名额；逼近 `MAX_PERSISTENT_DYNAMIC` 时保护强羁绊故人、引导最老闲置游人远游离境腾位；
+     - `entity-ledger.ts`：新增惰性 `world_meta['living_npc_entities']` 轻量实体账本（灵石档、伤势与自然缓愈、最多 4 件标志持有物、商铺周期库存），接入 `world-repo.ts` 与 `buy.ts`。
+  3. **业务层 3 大主动因果插件**（`server/src/game/living-npc/plugins/`）：
+     - `bond-proactive.ts`：挚交静修来访（`ally_visit` + NPC 记忆留痕）、生死之交残血急难捎药（`ally_aid` + `grantInTransaction` 幂等发奖）、宿敌野外截阻与当众造谣（`rival_act`，绝不秒杀）；
+     - `dynamic-letters.ts`：在保留首信契约前提下，新增故人远游辞行、破境报喜、受伤求助、城镇危局等事件驱动续信（遵守未拆信保护与 3 日冷却）；
+     - `entity-sync.ts`：玩家赠礼入账 `notableItems` 与提振心绪、赠疗伤丹即时治伤并获额外羁绊、坊市 NPC 拍品同步入账。
+  4. **上下文与前端轻量化透出**：`runtime.ts`、`npc-bonds.ts`、`npc-interaction-service.ts`、`dialogue-context.ts`（预算内注入 `living_cue`）、`web/src/i18n.ts`、`web/src/modals/bonds.ts`、`web/src/panels/scene-card.ts` 同步呈现 NPC 心绪、目标、体况与财力状态。
+- 涉及文件：新增 `docs/living-npc-modular-plan.md`、`server/src/domain/living-npc/*`（8 文件）、`server/src/game/living-npc/*`（5 文件）、`scripts/verify-living-npc-ecosystem.ts`；修改 `.env.example`、`package.json`、`docs/README.md`、`docs/WORLD_MODULAR_GUIDE.md`、`docs/PROGRESS.md`、`scripts/README.md`、`server/src/shared/config.ts`、`server/src/shared/world-modules.ts`、`server/src/domain/types.ts`、`persistence-change.ts`、`world-tick.ts`、`npc-move.ts`、`npc-schedule.ts`、`npc-intent.ts`、`npc-lifecycle.ts`、`customer-price.ts`、`actions/buy.ts`、`server/src/db/repositories/world-repo.ts`、`llm-world-state-repo.ts`、`server/src/game/runtime.ts`、`npc-interaction-service.ts`、`npc-bonds.ts`、`dialogue-context.ts`、`auction-settlement.ts`、`web/src/i18n.ts`、`web/src/modals/bonds.ts`、`web/src/panels/scene-card.ts`。
+- 验证：
+  - `npm run check`（`server` + `web` `tsc --noEmit`）与 `npm run build`（Vite 440ms）：全部 0 错误通过；
+  - `npm run verify:living-eco`：**35/35 全绿通过**；
+  - `npm run verify`（`verify-all.ts`）：**126/126 全绿通过**（含源目录只读清单与哈希复核）；
+  - `npm run verify:world`（52/52）与全部 24 套 `verify:features`（含 `verify:consistency` 35/35）：**100% 全绿通过**。
 - 遗留/备注：无。
 
 ## 进行中（未提交，不在主干）

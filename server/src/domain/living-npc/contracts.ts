@@ -1,0 +1,119 @@
+/**
+ * 活世界 NPC 纯域插件总线契约（零 IO、零 env、零 Math.random）。
+ *
+ * 设计目的：
+ * 1. 所有纯规则层 NPC 生态能力（动态活人平权、情绪波动、大势迁徙、生死新陈代谢、
+ *    实体账本、以及后期任意新特性）均实现 `LivingNpcPlugin` 并向 `registry.ts` 注册；
+ * 2. 核心主循环（`world-tick.ts` / `npc-move.ts`）只依赖总线单点入口，不感知具体插件数量；
+ * 3. `newWorld()` 不预置 `livingNpcEcosystem`，纯领域 parity 路径保持零漂移。
+ */
+import type { GameEvent, Player, TickState, WorldState } from '../types.ts';
+import type { ResolvedNpc } from '../npc-registry.ts';
+
+export type LivingNpcPluginId =
+  | 'dynamic_parity'
+  | 'intent_executors'
+  | 'mood_and_goals'
+  | 'world_migration'
+  | 'lifecycle_metabolism'
+  | 'entity_ledger'
+  | (string & {});
+
+/** 轻量 NPC 实体账本单条记录（惰性存放在 world_meta['living_npc_entities']）。 */
+export interface NpcEntityRecord {
+  /** 灵石余量（0..500，决定财力档位） */
+  stones: number;
+  /** 伤势等级：0 完好 / 1 轻伤 / 2 重伤 / 3 濒危 */
+  injury: 0 | 1 | 2 | 3;
+  /** 近期持有物（最多 4 件，承接赠礼 / 拍品 / 机缘所得） */
+  notableItems: string[];
+  /** 商铺周期供货充裕度（0..100，仅坐商有效） */
+  shopStock?: number;
+  /** 最近一次更新的世界刻 */
+  updatedTick: number;
+}
+
+/** 单个插件可为 NPC 视图贡献的结构化只读片段。 */
+export interface LivingNpcFragment {
+  moodScore?: number;
+  moodLabel?: string;
+  activeGoal?: string;
+  activeGoalLabel?: string;
+  injury?: 0 | 1 | 2 | 3;
+  injuryLabel?: string;
+  stonesTierLabel?: string;
+  shopStockLabel?: string;
+  notableItems?: readonly string[];
+  cues?: readonly string[];
+}
+
+/** 聚合后的 NPC 活世界状态只读摘要（供场景卡、羁绊、对话上下文消费）。 */
+export interface NpcLivingStateSummary {
+  moodScore: number;
+  moodLabel: string;
+  activeGoal?: string;
+  activeGoalLabel?: string;
+  injury: 0 | 1 | 2 | 3;
+  injuryLabel?: string;
+  stonesTierLabel?: string;
+  shopStockLabel?: string;
+  notableItems: string[];
+  cues: string[];
+}
+
+export interface LivingNpcMoveContext {
+  readonly world: WorldState;
+  readonly npcId: string;
+  readonly def: ResolvedNpc;
+  readonly loc: string;
+  readonly evolutionSeq: number;
+  readonly owners: ReadonlySet<string>;
+}
+
+export interface LivingNpcTickContext {
+  readonly state: TickState;
+  readonly world: WorldState;
+  readonly events: GameEvent[];
+  readonly movedThisTick: ReadonlySet<string>;
+  readonly evolutionSeq: number;
+}
+
+export interface LivingNpcDayContext {
+  readonly state: TickState;
+  readonly world: WorldState;
+  readonly events: GameEvent[];
+  readonly day: number;
+  readonly tick: number;
+}
+
+export interface LivingNpcDescribeContext {
+  readonly world: WorldState;
+  readonly npcId: string;
+  readonly def: ResolvedNpc;
+  readonly player?: Player;
+}
+
+export interface LivingNpcPlugin {
+  readonly id: LivingNpcPluginId;
+  readonly label: string;
+  readonly order: number;
+  readonly description: string;
+  /** 可选额外门控；缺省时由 `isLivingNpcPluginEnabled(world, id)` 决定。 */
+  isEnabled?: (world: WorldState) => boolean;
+  /** 移动提案钩子：返回合法目标地 key（由 npc-move 统一一步一跳校验），不接管则返回 undefined。 */
+  proposeDestination?: (ctx: LivingNpcMoveContext) => string | undefined;
+  /** 每次世界演化（worldTick 末尾）执行一次。 */
+  onWorldTick?: (ctx: LivingNpcTickContext) => void;
+  /** 每个世界日子时（hour === 0）执行一次。 */
+  onWorldDay?: (ctx: LivingNpcDayContext) => void;
+  /** 为场景卡 / 羁绊 / 对话提供结构化只读状态片段。 */
+  onDescribeNpc?: (ctx: LivingNpcDescribeContext) => LivingNpcFragment | undefined;
+}
+
+/** 总开关 + 单插件黑名单检查（纯读，零 env）。 */
+export function isLivingNpcPluginEnabled(world: WorldState, id: LivingNpcPluginId): boolean {
+  if (world.livingNpcEcosystem !== true) return false;
+  const disabled = world.livingNpcDisabledPlugins;
+  if (disabled && disabled.includes(id)) return false;
+  return true;
+}

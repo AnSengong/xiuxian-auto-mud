@@ -16,6 +16,7 @@
 | [extraction-manifest.md](extraction-manifest.md) | 从旧工程抽取的边界与历史清单 | 查历史来源 |
 | [codex-task-llm-random-world-engine.md](codex-task-llm-random-world-engine.md) | 世界引擎任务书与阶段验收记录 | 深入世界引擎 |
 | [dynamic-map-growth-design.md](dynamic-map-growth-design.md) | 固定主干 + 随机任务动态长图正式设计文档 | 设计或开发动态地界生长功能 |
+| [living-npc-modular-plan.md](living-npc-modular-plan.md) | 活世界 NPC 模块化插件架构与首批 9 大插件方案 | 扩展或调试活世界 NPC 插件生态 |
 | [WORLD_MODULAR_GUIDE.md](WORLD_MODULAR_GUIDE.md) | 规则 + 大模型随机世界模块开关、风格切换与 6 步接入规范 | 调整随机模块或新增子模块 |
 | [verify-report.json](verify-report.json) | 最近一次 `verify-all.ts` 输出（自动生成） | 核对验收结果 |
 | [../server/src/domain/data/README.md](../server/src/domain/data/README.md) | 规则内容数据目录说明 | 改物品 / 功法 / 文案数据前 |

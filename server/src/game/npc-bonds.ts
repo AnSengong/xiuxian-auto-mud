@@ -19,6 +19,7 @@ import { npcDefOf } from '../domain/npc-registry.ts';
 import { normalizeRelationVec, relationBand, relationOf, serializeRelation } from '../domain/relations.ts';
 import { LOCATIONS } from '../domain/world-data.ts';
 import { npcAgeProfileOf, playerAgeViewOf, type NpcAgeView } from '../domain/age-lifespan.ts';
+import { describeLivingNpc, type NpcLivingStateSummary } from '../domain/living-npc/index.ts';
 import type { WorldState } from '../domain/types.ts';
 import { grantBondTraitInTx } from './player-traits-service.ts';
 import { world } from './runtime.ts';
@@ -226,6 +227,7 @@ export interface NpcBondView {
   bondTier: BondTier;
   bondLabel: string;
   npcAge: NpcAgeView;
+  livingState?: NpcLivingStateSummary;
   dossier?: {
     appearance: string;
     speechStyle: string;
@@ -304,6 +306,7 @@ export function listNpcBonds(playerId: string): NpcBondView[] {
       bondTier: tier,
       bondLabel: TIER_LABELS[tier],
       npcAge: npcAgeProfileOf(w, id, def?.realm ?? 0),
+      ...(def && describeLivingNpc(w, id, def, p) ? { livingState: describeLivingNpc(w, id, def, p)! } : {}),
       ...(dossier ? {
         dossier: {
           appearance: dossier.appearance,

@@ -21,6 +21,8 @@ import { permitsNpcTrade } from '../npc-trade-service.ts';
 import { isConfiguredMerchant } from '../data/npc-trade-services.ts';
 import { customerQuote } from '../customer-price.ts';
 import { RED_EDGE_CUSTOMER_PRICE_ENABLED } from '../../shared/config.ts';
+import { isLivingNpcPluginEnabled } from '../living-npc/contracts.ts';
+import { mutateNpcEntity } from '../living-npc/plugins/entity-ledger.ts';
 
 function doBuy(state: GameState, events: GameEvent[], id: string, name: string, quotedPrice?: number): void {
   const p = state.player;
@@ -49,7 +51,10 @@ function doBuy(state: GameState, events: GameEvent[], id: string, name: string, 
     return;
   }
   const quote = customerQuote(p, id, it.price, w), price = quote.price;
-  if ((RED_EDGE_CUSTOMER_PRICE_ENABLED||isConfiguredMerchant(id)) && quotedPrice !== price) {
+  if ((RED_EDGE_CUSTOMER_PRICE_ENABLED || isConfiguredMerchant(id)) && quotedPrice !== price) {
+    events.push({ t: 'sys', text: '货单报价已更新，请刷新后按当前价格重新确认。', loc: p.loc, actor: p.id }); return;
+  }
+  if (quotedPrice !== undefined && quotedPrice !== price) {
     events.push({ t: 'sys', text: '货单报价已更新，请刷新后按当前价格重新确认。', loc: p.loc, actor: p.id }); return;
   }
   if (p.stones < price) {
@@ -63,6 +68,12 @@ function doBuy(state: GameState, events: GameEvent[], id: string, name: string, 
   p.stones -= price;
   addItem(p, name, 1);
   noteTrade(p, id);
+  if (isLivingNpcPluginEnabled(w, 'entity_ledger')) {
+    mutateNpcEntity(w, id, (rec) => {
+      rec.stones += Math.min(20, Math.max(1, Math.round(price / 2)));
+      if (rec.shopStock !== undefined) rec.shopStock = Math.max(5, rec.shopStock - 3);
+    });
+  }
   /* `npcId`：这笔买卖**是跟谁做的** —— 给 T-028 的关系与记忆用结构化字段，
      而不是让下游拿 `speaker`/文案去猜是哪位掌柜（那样改个名字就静默失效）。 */
   events.push({ t: 'good', text: '你买下' + name + '，付 ' + price + ' 灵石。' + (quote.priceLabel ? quote.priceLabel + '。' : ''), loc: p.loc, actor: p.id, npcId: id });

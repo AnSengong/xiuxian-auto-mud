@@ -399,6 +399,13 @@ export const NPC_LIFE_ENABLED: boolean = process.env.NPC_LIFE !== '0';
 export const NPC_RANDOM_LIFE_ENABLED: boolean = process.env.NPC_RANDOM_LIFE !== '0';
 
 /**
+ * ★ 模块化活世界 NPC 插件生态总开关（动态活人平权、自主意图执行器、情绪目标、大势迁徙、
+ * 生死新陈代谢、轻量实体账本、挚交宿敌主动因果与事件驱动续信）。
+ * 默认开，`LIVING_NPC_ECOSYSTEM=0` 一键关闭；子插件开关见 `shared/world-modules.ts`。
+ */
+export const LIVING_NPC_ECOSYSTEM_ENABLED: boolean = process.env.LIVING_NPC_ECOSYSTEM !== '0';
+
+/**
  * ★ T-193 / D-210：**NPC 作息**（子、丑、寅三个时辰睡下；按世界时辰，不按真实时间）。**默认开**，`NPC_SCHEDULE=0` 关。
  * 只在装配层注入 `WorldState.npcSchedule` 时生效 ⇒ parity 探针与纯领域测试零影响。
  */

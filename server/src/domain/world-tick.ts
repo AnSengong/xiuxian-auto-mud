@@ -23,6 +23,7 @@
  */
 import { tickNpcFortune } from './npc-fortune.ts';
 import { tickNpcRandomLife, tickNpcRandomLifeRumor } from './npc-random-life.ts';
+import { runLivingNpcWorldHooks } from './living-npc/index.ts';
 import { socialExchangeActors } from './living-world/social-exchange.ts';
 import { reserveSocialActors } from './living-world/social-reservation.ts';
 import {mentorLifeActors} from './ch3-mentor-autonomy.ts';
@@ -295,6 +296,8 @@ export function worldTick(
   tickNpcFortune(state, events);                         /* T-179 NPC 机缘 */
   /* ★ 永不枯竭的 NPC 随机生活循环（受 world.npcRandomLife 门控，lod.draw 哈希确定性驱动，不碰 Math.random） */
   tickNpcRandomLife(state, events, movedThisTick);
+  /* ★ 模块化活世界 NPC 插件总线（受 world.livingNpcEcosystem 门控，单一入口承载全部纯域插件） */
+  runLivingNpcWorldHooks(state, events, movedThisTick);
 
     /*
      * ★ T-057：这一处是**唯一的**"本函数产出了多少事件"的记数点。

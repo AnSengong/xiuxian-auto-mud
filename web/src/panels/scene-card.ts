@@ -138,7 +138,13 @@ export function renderSceneCardHtml(): string {
       ? `${str(ageView.ageLabel)}（${str(ageView.lifeStageLabel)} · ${str(ageView.agingNote)}）`
       : '';
     const liveDoing = str(n.dailyActivity) || str(n.activity);
-    const tipParts = [ageTip, realmName, str(n.desc), liveDoing, str(n.recent), resting].filter(Boolean);
+    const living = rec(n.livingState);
+    const livingTip = [
+      str(living.moodLabel) && str(living.moodLabel) !== '心境平和' ? str(living.moodLabel) : '',
+      str(living.activeGoalLabel) ? `心思：${str(living.activeGoalLabel)}` : '',
+      str(living.injuryLabel)
+    ].filter(Boolean).join(' · ');
+    const tipParts = [ageTip, realmName, livingTip, str(n.desc), liveDoing, str(n.recent), resting].filter(Boolean);
     if (resting) {
       return `<span class="scene-chip muted" title="${esc(tipParts.join(' · '))}">${esc(name)}（${esc(resting)}）</span>`;
     }

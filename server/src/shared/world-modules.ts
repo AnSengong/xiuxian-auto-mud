@@ -181,6 +181,108 @@ export interface WorldModuleStatusView {
   fallbackDesc: string;
 }
 
+export interface LivingNpcPluginDescriptor {
+  readonly id: string;
+  readonly layer: 'domain' | 'game';
+  readonly label: string;
+  readonly envFlag: string;
+  readonly description: string;
+}
+
+export const LIVING_NPC_PLUGIN_REGISTRY: readonly LivingNpcPluginDescriptor[] = Object.freeze([
+  Object.freeze({
+    id: 'dynamic_parity',
+    layer: 'domain',
+    label: '动态活人平权（作息/执念目标/机缘成长）',
+    envFlag: 'LIVING_NPC_MOD_DYNAMIC_PARITY',
+    description: '动态落户活人纳入夜间作息、执念映射行动目标并开放确定性机缘破境'
+  }),
+  Object.freeze({
+    id: 'intent_executors',
+    layer: 'domain',
+    label: '自主意图执行器（目标/回避/求助/递话）',
+    envFlag: 'LIVING_NPC_MOD_INTENT_EXECUTORS',
+    description: '为 NpcIntent 扩展 persist_goal / avoid / seek_help / give_hint 规则执行器'
+  }),
+  Object.freeze({
+    id: 'mood_and_goals',
+    layer: 'domain',
+    label: '心绪波动与商价联动',
+    envFlag: 'LIVING_NPC_MOD_MOOD_AND_GOALS',
+    description: '按权威事件波动并缓回 NPC 心绪，联动对话态与温和熟客/心绪报价'
+  }),
+  Object.freeze({
+    id: 'world_migration',
+    layer: 'domain',
+    label: '天下大势空间迁徙',
+    envFlag: 'LIVING_NPC_MOD_WORLD_MIGRATION',
+    description: '商路险恶时谨慎行人回撤安全城镇，坊市繁荣时行商散修向市集汇聚'
+  }),
+  Object.freeze({
+    id: 'lifecycle_metabolism',
+    layer: 'domain',
+    label: '生老病死与人口新陈代谢',
+    envFlag: 'LIVING_NPC_MOD_LIFECYCLE_METABOLISM',
+    description: '启用寿终坐化与闲置动态活人远游离境，自然腾出动态人口名额并留传闻'
+  }),
+  Object.freeze({
+    id: 'entity_ledger',
+    layer: 'domain',
+    label: '轻量实体账本（财力/伤势/持有物/库存）',
+    envFlag: 'LIVING_NPC_MOD_ENTITY_LEDGER',
+    description: '维护 NPC 灵石档位、伤势与缓愈、关键持有物及商铺周期供货状态'
+  }),
+  Object.freeze({
+    id: 'bond_proactive',
+    layer: 'game',
+    label: '挚交与宿敌主动因果',
+    envFlag: 'LIVING_NPC_MOD_BOND_PROACTIVE',
+    description: '挚交静修来访与急难捎药，宿敌野外截阻与暗中散播恶语'
+  }),
+  Object.freeze({
+    id: 'dynamic_letters',
+    layer: 'game',
+    label: '事件驱动动态续信',
+    envFlag: 'LIVING_NPC_MOD_DYNAMIC_LETTERS',
+    description: '随突破、远游、城镇危局、受伤与里程碑寄出带冷却的动态续信'
+  }),
+  Object.freeze({
+    id: 'entity_sync',
+    layer: 'game',
+    label: '实体账本交互联动',
+    envFlag: 'LIVING_NPC_MOD_ENTITY_SYNC',
+    description: '赠礼入账、疗伤丹治伤加羁绊、竞拍入账与熟客报价联动'
+  })
+]);
+
+const LIVING_NPC_PLUGIN_BY_ID = new Map(LIVING_NPC_PLUGIN_REGISTRY.map(p => [p.id, p]));
+
+/** 检查活世界 NPC 插件生态总开关与单个子插件是否启用（默认全开，`=0` 关闭）。 */
+export function isLivingNpcPluginFlagEnabled(id: string): boolean {
+  if (typeof process === 'undefined') return true;
+  if (process.env.LIVING_NPC_ECOSYSTEM === '0') return false;
+  const desc = LIVING_NPC_PLUGIN_BY_ID.get(id);
+  if (!desc) return true;
+  return process.env[desc.envFlag] !== '0';
+}
+
+/** 列出所有被环境变量关闭的活世界 NPC 子插件 ID（供 runtime 装配注入）。 */
+export function disabledLivingNpcPluginsFromEnv(): string[] {
+  if (typeof process === 'undefined') return [];
+  return LIVING_NPC_PLUGIN_REGISTRY
+    .filter(p => process.env[p.envFlag] === '0')
+    .map(p => p.id);
+}
+
+export interface LivingNpcPluginStatusView {
+  id: string;
+  layer: 'domain' | 'game';
+  label: string;
+  envFlag: string;
+  enabled: boolean;
+  description: string;
+}
+
 export interface WorldModulesSnapshot {
   style: {
     activeId: string;
@@ -190,6 +292,7 @@ export interface WorldModulesSnapshot {
   };
   tunables: ReturnType<typeof worldModuleTunables>;
   modules: WorldModuleStatusView[];
+  livingNpcPlugins: LivingNpcPluginStatusView[];
 }
 
 /** 输出当前生效的题材风格、模块开关与可调参数只读快照（零密钥，可安全下发或用于诊断）。 */
@@ -212,6 +315,14 @@ export function worldModulesSnapshot(): WorldModulesSnapshot {
       aiKinds: m.aiKinds,
       slot: m.slot,
       fallbackDesc: m.fallbackDesc
+    })),
+    livingNpcPlugins: LIVING_NPC_PLUGIN_REGISTRY.map(p => ({
+      id: p.id,
+      layer: p.layer,
+      label: p.label,
+      envFlag: p.envFlag,
+      enabled: isLivingNpcPluginFlagEnabled(p.id),
+      description: p.description
     }))
   };
 }

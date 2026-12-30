@@ -12,6 +12,9 @@ import { appendEventsWithIds } from '../db/repositories/event-repo.ts';
 import { loadPlayerById, savePlayer } from '../db/repositories/player-repo.ts';
 import { displayNameOf } from '../domain/acquaintance.ts';
 import { npcAgeProfileOf } from '../domain/age-lifespan.ts';
+import { describeLivingNpc } from '../domain/living-npc/index.ts';
+import { runLivingNpcGiftHooks } from './living-npc/index.ts';
+import { saveWorldDelta } from '../db/repositories/world-repo.ts';
 import { checkAttr } from '../domain/check.ts';
 import { partyNpcRoleFor } from '../domain/data/party-npcs.ts';
 import { shopViewOf } from '../domain/shop-view.ts';
@@ -234,6 +237,7 @@ export function inspectNpcInteraction(playerId: string, npcId: string):
       ageLabel: age.ageLabel,
       lifeStageLabel: age.lifeStageLabel,
       activity: st.activity ?? '',
+      ...(describeLivingNpc(w, npcId, def, p) ? { livingState: describeLivingNpc(w, npcId, def, p)! } : {}),
       relation: {
         score: rel.score,
         trust: rel.trust,
@@ -361,11 +365,29 @@ export function giftNpcItem(playerId: string, npcId: string, itemName: string):
       trustDelta,
       scoreAfter: nextVec.score,
       trustAfter: nextVec.trust,
-      preferred
+      preferred,
+      factEventId
     };
   }, true);
 
   for (const fn of afterCommit) fn();
+  if (res.ok) {
+    const pAfter = loadPlayerById(playerId);
+    if (pAfter) {
+      const notes = runLivingNpcGiftHooks({
+        world: w,
+        player: pAfter,
+        npcId,
+        itemName: cleanItem,
+        liked: res.preferred,
+        factEventId: res.factEventId
+      });
+      saveWorldDelta(w);
+      if (notes.length) {
+        return { ...res, text: `${res.text} ${notes.join(' ')}` };
+      }
+    }
+  }
   return res;
 }
 

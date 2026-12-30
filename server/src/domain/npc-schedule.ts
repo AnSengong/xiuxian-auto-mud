@@ -22,6 +22,7 @@ import { LOCATIONS } from './world-data.ts';
 import { npcDefOf, staticNpcDef } from './npc-registry.ts';
 import { draw } from './lod.ts';
 import { npcDutyOf } from './sect-duty-schedule.ts';
+import { isLivingNpcPluginEnabled } from './living-npc/contracts.ts';
 
 /** 夜里的时辰（子 = 0、丑 = 1、寅 = 2） */
 export const NIGHT_HOURS: readonly number[] = [0, 1, 2];
@@ -48,9 +49,15 @@ export function isNight(w: WorldState): boolean {
   return w.npcSchedule === true && NIGHT_HOURS.includes(w.hour);
 }
 
-/** 这个人有没有作息（只有固定卡司、且不在「不睡」名单里的人才睡） */
-export function keepsHours(id: string): boolean {
-  return !NEVER_SLEEP.has(id) && staticNpcDef(id) !== null;
+/** 这个人有没有作息（固定卡司；开启 dynamic_parity 插件后，动态落户的持久活人同样作息） */
+export function keepsHours(id: string, w?: WorldState): boolean {
+  if (NEVER_SLEEP.has(id)) return false;
+  if (staticNpcDef(id) !== null) return true;
+  if (w && isLivingNpcPluginEnabled(w, 'dynamic_parity')) {
+    const def = npcDefOf(w, id);
+    return !!def && def.persistence === 'persistent' && def.tier < 3;
+  }
+  return false;
 }
 
 /** 他的落脚点（有归属地用归属地，否则用开局所在） */
@@ -63,7 +70,7 @@ export function restPlaceOf(w: WorldState, id: string): string | undefined {
 /** 夜里还在外面、该往回走了 */
 export function headingHome(w: WorldState, id: string): boolean {
   if(isEscorted(w,id) || npcDutyOf(w,id)?.onDuty)return false;
-  if (!isNight(w) || !keepsHours(id)) return false;
+  if (!isNight(w) || !keepsHours(id, w)) return false;
   const st = w.npc[id];
   return !!st && !st.departed && st.loc !== restPlaceOf(w, id);
 }
@@ -71,7 +78,7 @@ export function headingHome(w: WorldState, id: string): boolean {
 /** 他此刻睡下了没有（夜里 · 有作息 · 人在落脚点） */
 export function isAsleep(w: WorldState, id: string): boolean {
   if(isEscorted(w,id) || npcDutyOf(w,id)?.onDuty)return false;
-  if (!isNight(w) || !keepsHours(id)) return false;
+  if (!isNight(w) || !keepsHours(id, w)) return false;
   const st = w.npc[id];
   return !!st && !st.departed && st.loc === restPlaceOf(w, id);
 }

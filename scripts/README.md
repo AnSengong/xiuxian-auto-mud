@@ -37,7 +37,8 @@
 | `verify-npc-interaction.ts` | `npm run verify:npc-interact` | NPC 快捷交互与 AI 随机人物互动事件：赠礼（投其所好加成/排除关键令符/每日 2 次防刷/同步关系与记忆）、点到为止切磋（不致死/修为感悟/每日 1 次）、商铺货单、大模型 `interaction_focus` 专属随机互动事件与跑偏无缝降级规则兜底 | 末尾 `ALL 16/16 npc-interaction checks PASSED.` | 使用独立临时库与本地 mock，零网络 |
 | `verify-dynamic-map.ts` | `npm run verify:map` | 阶段六 · 固定主干外围动态长图：全服/单区/每日配额、合法锚点与 132 静态基线零漂移、单步 1 格与事件链 3 格混合生长、同区复用优先、迷雾隔离与锚点探索发现、生态/门禁继承、AI 锻造防幻觉与规则兜底、深处奇物幂等领取、活人落脚、冷重启恢复、关开关安全回退与 `resetWorld` 清理 | 末尾 `ALL PASSED (31/31)` | 使用独立临时库与本地 mock，零网络 |
 | `verify-dynamic-map-p2.ts` | `npm run verify:map-p2` | 阶段六·二期：城镇 NPC 探秘委托联动长图（3 跳锚点、复用优先、原生 `field_inquiry` 细搜推进与回禀自动结算、休眠/重复/满栏守卫）、昼/夜读定制水墨 SVG 卷轴、路径穿越拦截、AI 文生图魔数校验/原子落盘/幂等与冷重启恢复 | 末尾 `ALL PASSED (36/36)` | 使用独立临时库、独立临时画卷目录与本地 mock，零网络 |
-| （汇总命令） | `npm run verify:features` | 串行执行全部 23 个功能专项脚本 | 全部通过 | 适合提交前快速回归全部新玩法、多人联机、组队秘境、NPC 互动、动态长图（一/二期）与一致性模块 |
+| `verify-living-npc-ecosystem.ts` | `npm run verify:living-eco` | 活世界 NPC 模块化插件生态：9 插件登记与单插件热隔离、自定义插件热插拔、动态活人夜间作息/执念目标、自主意图执行器（`persist_goal/avoid/seek_help/give_hint`）、心绪与熟客报价、大势空间迁徙、生老病死与人口新陈代谢、轻量实体账本赠药治伤与重载持久、挚交急难捎药/宿敌野外截阻、事件驱动动态续信及对话 `living_cue` 透出 | 末尾 `总计：35/35 通过（失败 0）` | 使用独立临时库，零网络 |
+| （汇总命令） | `npm run verify:features` | 串行执行全部 24 个功能专项脚本 | 全部通过 | 适合提交前快速回归全部新玩法、多人联机、组队秘境、NPC 互动、动态长图（一/二期）、活世界 NPC 插件生态与一致性模块 |
 | `demo-random-world.ts` | `npm run demo:world` / `demo:world:live` | 四阶段渐进随机世界端到端六幕演练 | 输出六幕演练全流程通过 | 默认零 Token 拟真模拟；加 `--live` 接 `.env` 真实模型，独立临时库 |
 | `soak-hallucination-memory.ts` | `npm run soak:hm` | 长程真模型「防幻觉 + 记忆连贯性」探针压测 | 输出 `data/soak-hm-*.json`，漏网幻觉为 0 | 支持 `--duration-min`，读取 `.env` 真模型，使用独立临时库 |
 | `soak-all-12h.ts` | `npm run soak:12h` | 12 小时全系统综合长程压测：串联全部 14 个核心与扩展模块（多人账号/传音/奇遇/NPC交互与AI随机事件/同行小队与秘境/隐世家族/破隐战役/世界事件/稀缺资源/词条镇志小宗门/周期冷重启/内存与幻觉审计） | 持续输出 `data/soak-all-12h-*.log` 与每 5 分钟刷新的 `*-report.json`，结束时 `errorCount === 0` | 独立临时库不碰正式库；默认按 `.env` 决定真模型（带 45s 节流上限）或规则模式，支持 `--mock-ai` / `--duration-min` |

@@ -141,7 +141,8 @@ export type WorldMetaPart =
   /* ★ T-191：`fortune_tales` 键（机缘自述账：规则事实 + 谁听过；不含 AI 文本） */
   | 'fortuneTales'
   | 'npcRealmBaselines'
-  | 'sectPeerGrowth';
+  | 'sectPeerGrowth'
+  | 'livingNpcEntities';
 
 /**
  * **一轮持久化要写哪些东西。**

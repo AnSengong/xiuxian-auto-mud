@@ -351,6 +351,9 @@ import { createRealmAiRunner, overlayRealmAiText, type RealmAiRunner } from './r
 /* ★ T-235：会话结束 → 规则摘要（每场）+ tier2/3 后台 AI 摘要（接 T-233 的 sink） */
 import { createSummaryRunner, createSessionSummarySink, type SummaryRunner, type SummaryRunnerStatus } from './summary-runner.ts';
 import { deliverLetter, reunionAfterLetter, recordReunion } from './personal-letter.ts';
+import { describeLivingNpc } from '../domain/living-npc/index.ts';
+import { runLivingNpcPlayerActionHooks } from './living-npc/index.ts';
+import { disabledLivingNpcPluginsFromEnv } from '../shared/world-modules.ts';
 import { tellClue } from './world-inquiry.ts';
 import { LEGACY_STORY_TEXT_ENABLED } from '../shared/config.ts';
 import { applySocialScenes, detectSocialScenes, sceneQuestOpportunities } from '../domain/social-scene.ts';
@@ -417,6 +420,7 @@ import {
   AI_AMBIENT_TIMEOUT_MS, AI_DIALOGUE_TIMEOUT_MS, AI_SCENE_TIMEOUT_MS, AMBIENT_CHAT_ENABLED,
   AI_SIDEQUEST, AI_SIDEQUEST_TIMEOUT_MS,
   NPC_SPAWN_ENABLED, WORLD_EVOLUTION_ENABLED, SITUATION_ENABLED, NPC_FORTUNE_ENABLED, NPC_LIFE_ENABLED, NPC_SCHEDULE_ENABLED, NPC_RANDOM_LIFE_ENABLED,
+  LIVING_NPC_ECOSYSTEM_ENABLED,
   FORTUNE_TALE_ENABLED, AI_FORTUNE_TALE_TIMEOUT_MS,
   WORLD_IDLE_FREEZE_ENABLED, WORLD_IDLE_FREEZE_GRACE_MS
 } from '../shared/config.ts';
@@ -1880,6 +1884,15 @@ function applySpawnSwitch(w: WorldState): WorldState {
   else delete w.npcSchedule;
   if (NPC_RANDOM_LIFE_ENABLED) w.npcRandomLife = true;
   else delete w.npcRandomLife;
+  if (LIVING_NPC_ECOSYSTEM_ENABLED) {
+    w.livingNpcEcosystem = true;
+    const disabledPlugins = disabledLivingNpcPluginsFromEnv();
+    if (disabledPlugins.length) w.livingNpcDisabledPlugins = disabledPlugins;
+    else delete w.livingNpcDisabledPlugins;
+  } else {
+    delete w.livingNpcEcosystem;
+    delete w.livingNpcDisabledPlugins;
+  }
   if(socialExchangeEnabled)w.npcSocialExchangeEnabled=true;else delete w.npcSocialExchangeEnabled;
   if(dailyLifeEnabled)w.npcDailyLifeEnabled=true;else delete w.npcDailyLifeEnabled;
   return w;
@@ -2827,6 +2840,7 @@ function buildSnapshotProjection(p: Player,worldIncidents:ReturnType<typeof worl
     /* ★ T-192：人物卡只挂「看得见的」那一样；身世、旧事要玩家开口问（talk → pastReplyFor） */
     ...(quirk ? { quirk } : {}),
     ageView: npcAgeProfileOf(WORLD, def.id, def.realm),
+    ...(describeLivingNpc(WORLD, def.id, def, p) ? { livingState: describeLivingNpc(WORLD, def.id, def, p)! } : {}),
     ...(restLabelOf(WORLD, def.id, p) ? { restLabel: restLabelOf(WORLD, def.id, p)! } : {})   /* ★ T-193 / T-197 */
   }; });
 
@@ -3816,6 +3830,10 @@ function runActionWithPgxContext(p: Player, action: Action, onActed?: (player:Pl
     throw error;
   }
   /* COMMIT 已成功：此后才允许派发异步润色，回滚批次不会进入这里。 */
+  if (result.ok && state.acted) {
+    runLivingNpcPlayerActionHooks({ world: WORLD, player: state.player, action, events: result.events });
+    saveWorldDelta(WORLD);
+  }
   if (result.ok && locBefore !== state.player.loc) {
     clearPlayerDialogueHistory(state.player.id);
     clearLimubaiPrior(WORLD, state.player.id);

@@ -47,6 +47,7 @@ import { randomNpcMoveAllowed } from './random-npc-scope.ts';
 import { tickSectDuty } from './sect-duty-schedule.ts';
 import { staticNpcDef } from './npc-registry.ts';
 import { simulationOwnsMovement } from './npc-simulation/ownership.ts';
+import { resolveLivingNpcDestination } from './living-npc/index.ts';
 
 /** 各层 NPC **每次世界演化**的移动概率（**闲逛**用的）。
     ⚠️ 单位是「每次世界演化」而非「每 tick」—— 见下面 HOME_RETURN_RATE 的说明。 */
@@ -216,6 +217,27 @@ export function tickNpcMove(
     if(dailyHeld.has(id)&&!isAsleep(w,id)&&!headingHome(w,id))continue;
     // Explicit rule clock owns authored pilot wandering; original night return keeps priority.
     if(simulationOwnsMovement(w,id)&&!headingHome(w,id))continue;
+    /* ★ 模块化活世界插件移动提案（执念寻访 / 大势避险 / 赴市聚集）：统一走 stepToward 一跳与越界守卫 */
+    const pluginDef = w.livingNpcEcosystem === true ? npcDefOf(w, id) : null;
+    const pluginSt = pluginDef ? w.npc[id] : undefined;
+    if (pluginDef && pluginSt && pluginDef.tier !== 3 && !isAsleep(w, id) && !headingHome(w, id)) {
+      const pluginTarget = resolveLivingNpcDestination(w, id, pluginDef, pluginSt.loc, owners);
+      if (pluginTarget && pluginTarget !== pluginSt.loc) {
+        const step = stepToward(pluginSt.loc, pluginTarget);
+        if (step && LOCATIONS[pluginSt.loc]?.exits[step.dir] === step.dest && (staticNpcDef(id) || randomNpcMoveAllowed(w, id, pluginSt.loc, step.dest))) {
+          const from = pluginSt.loc;
+          pluginSt.loc = step.dest;
+          pluginSt.moved++;
+          markNpcChanged(w, id);
+          movedIds.add(id);
+          noteMoveEvaluated(w, id, moveRateOf(pluginDef, pluginSt.loc));
+          if (p && pluginDef.tier <= 1 && (p.loc === from || p.loc === pluginSt.loc) && draw(w, 'presentation', id, seq, 'plugin-narrate') < 0.25) {
+            events.push({ t: 'sys', text: p.loc === pluginSt.loc ? pluginDef.name + '走了过来。' : pluginDef.name + '往' + DIRNAME[step.dir] + '去了。', loc: p.loc, audience: 'scene', presentation: true });
+          }
+          continue;
+        }
+      }
+    }
     /* ★ LOD 快路径：**不做 `npcDefOf`** —— 那正是省下来的开销本身（架构 §14.3） */
     if (!moveDue(w, id)) {
       if (stats) stats.skippedNpc++;
