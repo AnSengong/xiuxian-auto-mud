@@ -1,4 +1,4 @@
-import { state, rec, arr, str, num, bool, esc, pct } from '../state.ts';
+import { state, rec, arr, str, num, bool, esc, pct, type BagFilter } from '../state.ts';
 import { mpLabelOf } from '../i18n.ts';
 
 function deltaHtml(key: 'hp' | 'mp' | 'cult' | 'stones' | 'atk'): string {
@@ -30,15 +30,46 @@ function renderVitalCard(
 const GRADE_CLS: Record<string, string> = { mortal: 'g-mortal', low: 'g-low', mid: 'g-mid' };
 const ACT_MAP: Record<string, string> = { use: 'item-use', equip: 'item-equip', unequip: 'item-unequip', drop: 'item-drop', learn: 'bag-learn' };
 
+function bagBucketOf(v: Record<string, unknown>): Exclude<BagFilter, 'all'> {
+  const cat = str(v.category);
+  const acts = arr(v.actions).map(a => str(rec(rec(a).action).type));
+  if (v.equipped === true || acts.includes('equip') || acts.includes('unequip') || /兵刃|武器|防具|护甲|饰品|配饰|法宝|灵器/.test(cat)) {
+    return 'equip';
+  }
+  if (cat === '消耗品' || acts.includes('use')) return 'use';
+  return 'other';
+}
+
 /** 行囊格子 + 选中物品详情。数据全部来自服务端 inventoryView（品阶/说明/操作），前端不做规则判断。 */
 function renderBagHtml(view: Array<Record<string, unknown>>, bagCap: number, busy: boolean): string {
   if (!view.length) return '';
   const keyOf = (v: Record<string, unknown>): string => str(v.key, str(v.name));
-  let sel = view.find(v => keyOf(v) === state.bagSel);
-  if (!sel) sel = view[0];
+
+  const showFilter = view.length >= 6;
+  const counts = { all: view.length, use: 0, equip: 0, other: 0 };
+  for (const v of view) counts[bagBucketOf(v)]++;
+  const activeFilter: BagFilter = showFilter && (state.bagFilter === 'all' || counts[state.bagFilter] > 0)
+    ? state.bagFilter
+    : 'all';
+  const filtered = activeFilter === 'all' ? view : view.filter(v => bagBucketOf(v) === activeFilter);
+  const filterHtml = showFilter ? `<div class="bag-filters" role="group" aria-label="行囊分类筛选">
+    ${([
+      ['all', `全部(${counts.all})`],
+      ['use', `丹药(${counts.use})`],
+      ['equip', `装备(${counts.equip})`],
+      ['other', `杂物(${counts.other})`]
+    ] as Array<[BagFilter, string]>).filter(([k]) => k === 'all' || counts[k] > 0).map(([k, lbl]) =>
+      `<button type="button" class="bag-filter-btn ${activeFilter === k ? 'active' : ''}" data-act="bag-filter" data-filter="${k}" aria-pressed="${activeFilter === k}">${lbl}</button>`
+    ).join('')}
+  </div>` : '';
+
+  let sel = filtered.find(v => keyOf(v) === state.bagSel);
+  if (!sel) sel = filtered[0] ?? view[0];
   const selKey = keyOf(sel);
-  const total = bagCap > 0 && bagCap <= 40 ? Math.max(bagCap, view.length) : Math.ceil(view.length / 4) * 4;
-  const cells: string[] = view.map(v => {
+  const total = activeFilter === 'all'
+    ? (bagCap > 0 && bagCap <= 40 ? Math.max(bagCap, filtered.length) : Math.ceil(filtered.length / 4) * 4)
+    : Math.max(4, Math.ceil(filtered.length / 4) * 4);
+  const cells: string[] = filtered.map(v => {
     const name = str(v.name);
     const grade = GRADE_CLS[str(v.grade)] ?? 'g-mortal';
     const qty = num(v.n, 1);
@@ -49,35 +80,43 @@ function renderBagHtml(view: Array<Record<string, unknown>>, bagCap: number, bus
       ${v.quest ? '<span class="bag-quest">任</span>' : ''}
     </button>`;
   });
-  for (let i = view.length; i < total; i++) cells.push('<span class="bag-cell empty" aria-hidden="true"></span>');
+  for (let i = filtered.length; i < total; i++) cells.push('<span class="bag-cell empty" aria-hidden="true"></span>');
 
   const warn = str(sel.useWarning);
   const descText = str(sel.desc);
   const warnShow = warn && !descText.includes(warn) ? warn : '';
   const hasUseWarning = warn.length > 0;
   const isBreakthroughPill = /冲关|破境/.test(warn) || /冲关|破境/.test(descText);
+  const custody = str(sel.custodyText);
+  const isDropConfirming = state.bagDropConfirm === selKey;
 
   const acts = arr(sel.actions).map(rec).map(a => {
     const act = rec(a.action);
     const type = str(act.type);
     const dact = ACT_MAP[type];
     if (!dact) return '';
-    const cls = type === 'drop'
-      ? 'btn tiny ghost'
-      : type === 'unequip'
-        ? 'btn tiny'
-        : (type === 'use' && hasUseWarning)
-          ? 'btn tiny ghost'
-          : 'btn tiny good';
-    const off = busy || a.disabled === true ? 'disabled' : '';
-    return `<button class="${cls}" data-act="${dact}" data-name="${esc(str(act.name))}" ${off}>${esc(str(a.label))}</button>`;
+    if (a.disabled === true && !busy) {
+      const why = custody || `当前暂不可执行「${str(a.label)}」。`;
+      return `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="${esc(why)}" aria-disabled="true" title="${esc(why)}">${esc(str(a.label))}</button>`;
+    }
+    if (type === 'drop') {
+      if (isDropConfirming) {
+        return `<button class="btn tiny danger" data-act="item-drop-confirm" data-name="${esc(str(act.name))}" ${busy ? 'disabled' : ''}>确认丢弃？</button><button class="btn tiny ghost" data-act="item-drop-cancel">取消</button>`;
+      }
+      return `<button class="btn tiny ghost" data-act="item-drop" data-key="${esc(selKey)}" data-name="${esc(str(act.name))}" ${busy ? 'disabled' : ''}>${esc(str(a.label))}</button>`;
+    }
+    const cls = type === 'unequip'
+      ? 'btn tiny'
+      : (type === 'use' && hasUseWarning)
+        ? 'btn tiny ghost'
+        : 'btn tiny good';
+    return `<button class="${cls}" data-act="${dact}" data-name="${esc(str(act.name))}" ${busy ? 'disabled' : ''}>${esc(str(a.label))}</button>`;
   }).join('') + (hasUseWarning && isBreakthroughPill
     ? `<button class="btn tiny primary" data-act="breakthrough" ${busy ? 'disabled' : ''}>去冲关准备</button>`
     : '');
   const gradeName = str(sel.gradeName);
-  const custody = str(sel.custodyText);
   const chron = arr(sel.chronicle).map(rec).map(c => `${num(c.tick)}刻 ${str(c.reason)}`).join('；');
-  return `<div class="bag-grid" role="group" aria-label="行囊格子">${cells.join('')}</div>
+  return `${filterHtml}<div class="bag-grid" role="group" aria-label="行囊格子">${cells.join('')}</div>
     <div class="bag-detail">
       <div class="bag-detail-head">
         <span class="bag-detail-name">${esc(str(sel.equipmentLabel, str(sel.name)))}</span>
@@ -154,7 +193,9 @@ export function renderLeftHtml(): string {
             ${isUsable ? `<button class="btn tiny good" data-act="item-use" data-name="${esc(name)}" ${state.busy ? 'disabled' : ''}>使用</button>` : ''}
             ${isEquip && !isEquipped ? `<button class="btn tiny" data-act="item-equip" data-name="${esc(name)}" ${state.busy ? 'disabled' : ''}>装备</button>` : ''}
             ${isEquip && isEquipped ? `<button class="btn tiny ghost" data-act="item-unequip" data-name="${esc(name)}" ${state.busy ? 'disabled' : ''}>卸下</button>` : ''}
-            ${!isEquipped ? `<button class="btn tiny ghost" data-act="item-drop" data-name="${esc(name)}" title="丢弃此物" ${state.busy ? 'disabled' : ''}>弃</button>` : ''}
+            ${!isEquipped ? (state.bagDropConfirm === name
+              ? `<button class="btn tiny danger" data-act="item-drop-confirm" data-name="${esc(name)}" ${state.busy ? 'disabled' : ''}>确认弃</button><button class="btn tiny ghost" data-act="item-drop-cancel">撤</button>`
+              : `<button class="btn tiny ghost" data-act="item-drop" data-key="${esc(name)}" data-name="${esc(name)}" title="丢弃此物" ${state.busy ? 'disabled' : ''}>弃</button>`) : ''}
           </span>
         </div>`;
       }).join('')
@@ -346,7 +387,7 @@ export function renderLeftHtml(): string {
       <div class="stat-box"><b>法力</b>${num(derived.magic)}</div>
       <div class="stat-box"><b>法抗</b>${num(derived.res)}</div>
     </div>
-    ${slots.length ? `<div class="chips" style="margin-top:6px">${slots.map(s => `<span class="chip good" title="当前穿戴于${esc(str(s.slotName))}">${esc(str(s.slotName))}：${esc(str(s.item))}</span>`).join('')}</div>` : ''}
+    ${slots.length ? `<div class="chips" style="margin-top:6px">${slots.map(s => `<button type="button" class="chip good equip-slot-chip" data-act="bag-focus-item" data-name="${esc(str(s.item))}" title="点击在行囊中定位并查看「${esc(str(s.item))}」">${esc(str(s.slotName))}：${esc(str(s.item))}</button>`).join('')}</div>` : ''}
 
     <div class="section-title">行囊${bagCap > 0 ? `<span class="muted small" style="float:right;font-weight:400">${items.length} / ${bagCap}</span>` : ''}</div>
     ${itemsHtml}

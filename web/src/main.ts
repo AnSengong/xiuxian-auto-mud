@@ -3,7 +3,7 @@ import { api, getToken, setToken, clearToken } from './api/client.ts';
 import {
   state, rec, arr, str, num, bool, esc,
   pushLog, resetLogs, isAnyModalOpen, hasBlockingDecision, markChatChannelRead,
-  type AccountTab, type AuctionSubTab, type BondsFilter, type CampaignSide,
+  type AccountTab, type AuctionSubTab, type BagFilter, type BondsFilter, type CampaignSide,
   type FontScale, type LogFilter, type MobileTab, type Rec, type RightTab, type SettingsTab, type ThemeMode
 } from './state.ts';
 import {
@@ -147,14 +147,25 @@ function mountShell(): void {
   const nav = document.getElementById('narrative');
   const jumpBtn = document.getElementById('jump-bottom');
   if (nav && jumpBtn) {
-    nav.addEventListener('scroll', () => {
+    const onScrollSync = () => {
       const near = isNarrativeNearBottom(nav);
       narrativePinned = near;
       if (near) state.hasUnreadLogs = false;
       updateJumpBottomButton(nav, jumpBtn);
-    });
+    };
+    nav.addEventListener('scroll', onScrollSync, { passive: true });
+    window.addEventListener('scroll', () => {
+      if (window.matchMedia('(max-width: 940px)').matches) onScrollSync();
+    }, { passive: true });
+    window.addEventListener('resize', () => {
+      updateJumpBottomButton(nav, jumpBtn);
+    }, { passive: true });
     jumpBtn.addEventListener('click', () => {
-      nav.scrollTop = nav.scrollHeight;
+      if (window.matchMedia('(max-width: 940px)').matches) {
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
+      } else {
+        nav.scrollTop = nav.scrollHeight;
+      }
       narrativePinned = true;
       state.hasUnreadLogs = false;
       updateJumpBottomButton(nav, jumpBtn);
@@ -245,7 +256,10 @@ function renderAll(forceDock = false): void {
   const nav = document.getElementById('narrative');
   const jumpBtn = document.getElementById('jump-bottom');
   const shouldKeepBottom = nav ? (narrativePinned || isNarrativeNearBottom(nav)) : true;
-  if (!hasBlockingDecision()) state.dockSecondaryOpen = false;
+  if (!hasBlockingDecision()) {
+    state.dockSecondaryOpen = false;
+    state.battleHistoryOpen = false;
+  }
 
   patchSlot('slot-topbar', renderTopbarHtml());
   patchSlot('slot-left', renderLeftHtml(), true);
@@ -513,6 +527,8 @@ function resetAccountUiState(): void {
   state.npcActionView = null;
   state.npcActionSubTab = '';
   state.bagSel = '';
+  state.bagFilter = 'all';
+  state.bagDropConfirm = '';
   state.readingEntry = '';
   state.routeDraft = [];
   state.routeDirty = false;
@@ -520,6 +536,9 @@ function resetAccountUiState(): void {
   state.btBreakPill = '';
   state.btProtectPill = '';
   state.mapSelectedLoc = '';
+  state.mapSearch = '';
+  state.mapZoom = 1;
+  state.battleHistoryOpen = false;
   state.topMoreOpen = false;
   state.pauseBannerDismissed = false;
   state.expandedTraits.clear();
@@ -666,16 +685,36 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
   'open-map': () => {
     state.mapOpen = true;
     state.mapSelectedLoc = '';
+    state.mapSearch = '';
     renderModals();
     centerSvgMapOnHere();
   },
   'close-map': () => {
     state.mapOpen = false;
     state.mapSelectedLoc = '';
+    state.mapSearch = '';
     renderModals();
   },
   'map-center': () => {
     centerSvgMapOnHere();
+  },
+  'map-zoom-in': () => {
+    state.mapZoom = Math.min(1.5, Math.round((state.mapZoom + 0.15) * 100) / 100);
+    renderModals();
+  },
+  'map-zoom-out': () => {
+    state.mapZoom = Math.max(0.7, Math.round((state.mapZoom - 0.15) * 100) / 100);
+    renderModals();
+  },
+  'map-zoom-reset': () => {
+    state.mapZoom = 1;
+    renderModals();
+    centerSvgMapOnHere();
+  },
+  'map-search-clear': () => {
+    state.mapSearch = '';
+    renderModals();
+    (document.getElementById('map-search') as HTMLInputElement | null)?.focus();
   },
   'map-select': (el) => {
     const loc = el.dataset.loc ?? '';
@@ -1797,10 +1836,34 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     state.mobileTab = t;
     syncMobileNav();
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+    const nav = document.getElementById('narrative');
+    const jumpBtn = document.getElementById('jump-bottom');
+    if (nav) updateJumpBottomButton(nav, jumpBtn);
   },
   'bag-select': (el) => {
     state.bagSel = el.dataset.key ?? '';
+    state.bagDropConfirm = '';
     patchSlot('slot-left', renderLeftHtml(), true);
+  },
+  'bag-filter': (el) => {
+    const f = el.dataset.filter as BagFilter | undefined;
+    if (!f || !['all', 'use', 'equip', 'other'].includes(f)) return;
+    state.bagFilter = f;
+    state.bagDropConfirm = '';
+    patchSlot('slot-left', renderLeftHtml(), true);
+  },
+  'bag-focus-item': (el) => {
+    const name = el.dataset.name ?? '';
+    if (!name) return;
+    const inv = arr(rec(rec(state.status.snapshot).player).inventoryView).map(rec);
+    const hit = inv.find(v => str(v.name) === name && v.equipped === true) ?? inv.find(v => str(v.name) === name);
+    state.bagFilter = 'all';
+    state.bagDropConfirm = '';
+    if (hit) state.bagSel = str(hit.key, str(hit.name));
+    patchSlot('slot-left', renderLeftHtml(), true);
+    requestAnimationFrame(() => {
+      document.querySelector('#slot-left .bag-detail')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
   },
   'bag-learn': (el) => {
     const name = el.dataset.name ?? '';
@@ -1843,12 +1906,24 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     });
   },
   'item-drop': (el) => {
+    const key = el.dataset.key ?? el.dataset.name ?? '';
+    if (!key) return;
+    state.bagDropConfirm = key;
+    patchSlot('slot-left', renderLeftHtml(), true);
+  },
+  'item-drop-cancel': () => {
+    state.bagDropConfirm = '';
+    patchSlot('slot-left', renderLeftHtml(), true);
+  },
+  'item-drop-confirm': (el) => {
     const name = el.dataset.name ?? '';
+    state.bagDropConfirm = '';
     if (!name) return;
     void withBusy(async () => {
       const r = await api.action({ type: 'drop', name });
       appendOutcomeEvents(rec(r.data));
       if (!r.ok) showToast('未能丢弃：' + (r.error ?? ''), true);
+      else showToast(`已丢弃「${name}」`);
     });
   },
   'scarce-bid': (el) => {
@@ -2229,12 +2304,35 @@ document.addEventListener('change', (ev) => {
   void withBusy(async () => { await api.hostConfig(patch); });
 });
 
+let mapSearchComposing = false;
+document.addEventListener('compositionstart', (ev) => {
+  if ((ev.target as HTMLElement | null)?.id === 'map-search') mapSearchComposing = true;
+});
+document.addEventListener('compositionend', (ev) => {
+  const target = ev.target as HTMLInputElement | null;
+  if (target && target.id === 'map-search') {
+    mapSearchComposing = false;
+    state.mapSearch = target.value;
+    const pos = target.selectionStart ?? target.value.length;
+    renderModals();
+    const fresh = document.getElementById('map-search') as HTMLInputElement | null;
+    if (fresh) { fresh.focus(); fresh.setSelectionRange(pos, pos); }
+  }
+});
+
 document.addEventListener('input', (ev) => {
   const target = ev.target as HTMLElement | null;
   if (target && target.id === 'talk-input') {
     state.talkDraft = (target as HTMLInputElement).value;
   } else if (target && target.id === 'world-chat-input') {
     state.chatDraft = (target as HTMLInputElement).value;
+  } else if (target && target.id === 'map-search' && !mapSearchComposing) {
+    const inp = target as HTMLInputElement;
+    state.mapSearch = inp.value;
+    const pos = inp.selectionStart ?? inp.value.length;
+    renderModals();
+    const fresh = document.getElementById('map-search') as HTMLInputElement | null;
+    if (fresh) { fresh.focus(); fresh.setSelectionRange(pos, pos); }
   }
 });
 
@@ -2285,7 +2383,11 @@ document.addEventListener('keydown', (ev) => {
 
   const k = ev.key.toLowerCase();
   if (['1', '2', '3', '4', '5'].includes(k)) {
-    const choices = Array.from(document.querySelectorAll('#slot-dock .choice:not(:disabled)')) as HTMLElement[];
+    const dockChoices = Array.from(document.querySelectorAll('#slot-dock .choice:not(:disabled)')) as HTMLElement[];
+    const partyChoices = dockChoices.length
+      ? []
+      : (Array.from(document.querySelectorAll('#slot-scene .party-battle-box [data-party-battle-btn]:not(:disabled)')) as HTMLElement[]);
+    const choices = dockChoices.length ? dockChoices : partyChoices;
     const idx = Number(k) - 1;
     if (choices[idx]) {
       ev.preventDefault();
@@ -2349,6 +2451,8 @@ document.addEventListener('toggle', (ev) => {
     state.settingsDevOpen = el.open;
   } else if (el.dataset.fold === 'dock-secondary') {
     state.dockSecondaryOpen = el.open;
+  } else if (el.dataset.fold === 'battle-hist') {
+    state.battleHistoryOpen = el.open;
   } else if (el.classList.contains('party-trials-fold') && el.open) {
     el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }

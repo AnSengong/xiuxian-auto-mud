@@ -59,12 +59,35 @@ function buildEntryElement(entry: LogEntry): HTMLElement {
   return el;
 }
 
+function isMobileSingleAxis(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia('(max-width: 940px)').matches;
+}
+
 export function isNarrativeNearBottom(nav: HTMLElement): boolean {
+  if (isMobileSingleAxis()) {
+    if (state.mobileTab !== 'play') return true;
+    return document.documentElement.scrollHeight - window.scrollY - window.innerHeight <= 110;
+  }
   return nav.scrollHeight - nav.scrollTop - nav.clientHeight <= 68;
 }
 
 export function updateJumpBottomButton(nav: HTMLElement, jumpBtn: HTMLElement | null): void {
   if (!jumpBtn) return;
+  if (isMobileSingleAxis()) {
+    const canScroll = state.mobileTab === 'play' && document.documentElement.scrollHeight > window.innerHeight + 180;
+    const near = isNarrativeNearBottom(nav);
+    jumpBtn.hidden = !canScroll || near;
+    if (!jumpBtn.hidden) {
+      const dockEl = document.getElementById('slot-dock');
+      const dockTop = dockEl ? dockEl.getBoundingClientRect().top : window.innerHeight - 160;
+      const bottomPx = Math.max(62, Math.min(window.innerHeight - 96, window.innerHeight - dockTop + 10));
+      jumpBtn.style.bottom = `${Math.round(bottomPx)}px`;
+    }
+    jumpBtn.textContent = state.hasUnreadLogs ? '有新游历动态 ↓' : '回到底部 ↓';
+    jumpBtn.classList.toggle('has-unread', state.hasUnreadLogs && !near);
+    return;
+  }
+  jumpBtn.style.bottom = '';
   const canScroll = nav.scrollHeight > nav.clientHeight + 80;
   const near = isNarrativeNearBottom(nav);
   jumpBtn.hidden = !canScroll || near;
@@ -166,7 +189,13 @@ export function syncNarrativeDom(nav: HTMLElement, jumpBtn: HTMLElement | null):
 
   if (appended) {
     if (wasNearBottom) {
-      nav.scrollTop = nav.scrollHeight;
+      if (isMobileSingleAxis()) {
+        if (state.mobileTab === 'play') {
+          window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' as ScrollBehavior });
+        }
+      } else {
+        nav.scrollTop = nav.scrollHeight;
+      }
       state.hasUnreadLogs = false;
     } else {
       state.hasUnreadLogs = true;

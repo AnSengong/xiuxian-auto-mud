@@ -723,6 +723,17 @@
 - 验证：`web` `tsc --noEmit` + Vite `build` 通过；同步推送 `origin/master` 并热更 `192.168.2.44:3100`。
 - 遗留/备注：无。
 
+### 2026-12-30 · feat(web): 升级背包防误弃与筛选、战斗双栏血条与战报、地图目标标记与缩放搜索及移动端回底（本次提交）
+
+- 内容：
+  1. **背包/行囊升级**（`web/src/panels/left.ts`、`web/src/main.ts`、`web/src/state.ts`、`web/src/style.css`）：丢弃按钮改为两段式防误触（`丢弃` → `确认丢弃？ / 取消`）；已穿戴槽位芯片改为可点击，一键定位并展开行囊对应物品详情；物品数 `>=6` 时展示轻量分类筛选（`全部 / 丹药 / 装备 / 杂物`）；不可用物品操作统一改用 `.is-unavail` + `aria-disabled` 点击弹原因提示。
+  2. **战斗体验升级**（`web/src/panels/dock.ts`、`web/src/panels/party.ts`、`web/src/modals/hotkeys.ts`、`web/src/main.ts`、`web/src/style.css`）：单人逐回合战斗卡新增左右双栏可视化血条 / 灵力条 / 护盾与对手红血条；不可用招式改用 `.is-unavail` 点击弹原因；多回合战斗新增可折叠「本场全部回合战报」并持久化开合；同行试炼战补齐 `1–5` 快捷键角标与键盘触发。
+  3. **地图寻路升级**（`web/src/modals/map.ts`、`web/src/main.ts`、`web/src/style.css`）：严格防剧透，仅在已认知地界节点与卡片上叠加 `任`（委托/冲关指引）、`争`（稀缺争锋）、`缘`（未了因缘）目标角标与选中详情；新增地名/目标关键词实时搜索（含中文输入法合成防断焦）与 SVG 拓扑缩放（`− / 100% / +`）；超 5 字地界名改为省略号截断。
+  4. **移动端回底与托管状态条**（`web/src/panels/narrative.ts`、`web/src/panels/dock.ts`、`web/src/main.ts`、`web/src/style.css`）：适配 `<=940px` 单主轴滚动，监听 `window` 滚动动态定位「有新游历动态 / 回到底部 ↓」悬浮钮于交互坞正上方；托管运行中在交互坞补齐轻量实时状态条（策略、下一站、步数与一键暂停）。
+- 涉及文件：`web/src/state.ts`、`web/src/main.ts`、`web/src/style.css`、`web/src/panels/left.ts`、`web/src/panels/dock.ts`、`web/src/panels/party.ts`、`web/src/panels/narrative.ts`、`web/src/modals/map.ts`、`web/src/modals/hotkeys.ts`、`docs/PROGRESS.md`。
+- 验证：`server` + `web` `tsc --noEmit`、Vite `build`、DOM 模块断言与远端 `192.168.2.44:3100` 热更新校验全部通过。
+- 遗留/备注：无。
+
 ## 进行中（未提交，不在主干）
 
 - 无。

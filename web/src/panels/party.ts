@@ -1,16 +1,18 @@
 import { state, rec, arr, str, num, bool, esc, pct } from '../state.ts';
 
-function renderPartyBtn(ctl: Record<string, unknown>, pathKey: string, extraCls = '', labelOverride?: string): string {
+function renderPartyBtn(ctl: Record<string, unknown>, pathKey: string, extraCls = '', labelOverride?: string, kbdNum?: number): string {
   const enabled = bool(ctl.enabled);
   const fullLabel = str(ctl.label, '执行');
   const label = labelOverride ?? fullLabel;
   const reason = str(ctl.reason);
   const confirmMsg = str(ctl.confirm);
+  const kbdHtml = kbdNum ? `<kbd class="choice-kbd" aria-hidden="true">${kbdNum}</kbd>` : '';
+  const battleAttr = kbdNum ? ' data-party-battle-btn="1"' : '';
   if (!enabled) {
     const why = reason || `${fullLabel}：当前条件尚未满足。`;
-    return `<button class="btn tiny ${extraCls} is-unavail" data-act="unavail-hint" data-reason="${esc(why)}" aria-disabled="true" title="${esc(why)}">${esc(label)}</button>`;
+    return `<button class="btn tiny ${extraCls} is-unavail"${battleAttr} data-act="unavail-hint" data-reason="${esc(why)}" aria-disabled="true" title="${esc(why)}">${kbdHtml}${esc(label)}</button>`;
   }
-  return `<button class="btn tiny ${extraCls}" data-act="party-act" data-path="${esc(pathKey)}" ${confirmMsg ? `data-confirm="${esc(confirmMsg)}"` : ''} title="${esc(reason || fullLabel)}" ${state.busy ? 'disabled' : ''}>${esc(label)}</button>`;
+  return `<button class="btn tiny ${extraCls}"${battleAttr} data-act="party-act" data-path="${esc(pathKey)}" ${confirmMsg ? `data-confirm="${esc(confirmMsg)}"` : ''} title="${esc(reason || fullLabel)}" ${state.busy ? 'disabled' : ''}>${kbdHtml}${esc(label)}</button>`;
 }
 
 /** 正在进行中的同行试炼回合战（放在场景头卡正下方，方便直接操作出招）。 */
@@ -43,7 +45,7 @@ export function renderActivePartyBattleHtml(): string {
       </div>`).join('')}
     </div>
     ${controls.length ? `<div class="bag-acts" style="flex-wrap:wrap;margin-top:4px">
-      ${controls.map((c, idx) => renderPartyBtn(c, `battle:${idx}`, idx === 0 ? 'primary' : '')).join('')}
+      ${controls.map((c, idx) => renderPartyBtn(c, `battle:${idx}`, idx === 0 ? 'primary' : '', undefined, idx < 5 ? idx + 1 : undefined)).join('')}
     </div>` : ''}
     ${history.length ? `<div class="small muted" style="width:100%;margin-top:4px">
       ${history.map(h => `<div><strong>${esc(str(h.title))}</strong>：${arr(h.lines).map(l => esc(str(l))).join(' ')}</div>`).join('')}

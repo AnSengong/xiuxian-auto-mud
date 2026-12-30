@@ -38,6 +38,7 @@ export type LogFilter = 'all' | 'encounter' | 'dialogue' | 'combat';
 export type ThemeMode = 'paper' | 'ink';
 export type FontScale = 'sm' | 'md' | 'lg';
 export type BondsFilter = 'all' | 'ally' | 'rival' | 'here';
+export type BagFilter = 'all' | 'use' | 'equip' | 'other';
 
 export interface StatSnapshot {
   hp: number;
@@ -180,12 +181,15 @@ export interface AppState {
   mapOpen: boolean;
   mapTagFilter: string;
   mapSelectedLoc: string;
+  mapSearch: string;
+  mapZoom: number;
   hotkeysOpen: boolean;
   topMoreOpen: boolean;
   breakthroughOpen: boolean;
   btBreakPill: string;
   btProtectPill: string;
   pauseBannerDismissed: boolean;
+  battleHistoryOpen: boolean;
 
   /** 阅读体验与日志分频 */
   logFilter: LogFilter;
@@ -232,6 +236,8 @@ export interface AppState {
   rightFolds: Record<string, boolean>;
   /** 行囊当前选中物品的 key（inventoryView.key），空则默认第一项 */
   bagSel: string;
+  bagFilter: BagFilter;
+  bagDropConfirm: string;
 
   /** 请求状态 */
   busy: boolean;
@@ -273,12 +279,15 @@ export const state: AppState = {
   mapOpen: false,
   mapTagFilter: 'all',
   mapSelectedLoc: '',
+  mapSearch: '',
+  mapZoom: 1,
   hotkeysOpen: false,
   topMoreOpen: false,
   breakthroughOpen: false,
   btBreakPill: '',
   btProtectPill: '',
   pauseBannerDismissed: false,
+  battleHistoryOpen: false,
 
   logFilter: 'all',
   theme: loadPref<ThemeMode>('xiuxian_theme', ['paper', 'ink'], 'paper'),
@@ -317,6 +326,8 @@ export const state: AppState = {
   leftFateOpen: loadBoolPref('xiuxian_left_fate_fold', false),
   rightFolds: {},
   bagSel: '',
+  bagFilter: 'all',
+  bagDropConfirm: '',
 
   busy: false,
   busyText: '处理中…',

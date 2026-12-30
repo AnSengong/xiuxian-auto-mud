@@ -1,7 +1,7 @@
-import { state, rec, arr, str, num, bool, esc } from '../state.ts';
+import { state, rec, arr, str, num, bool, esc, pct } from '../state.ts';
 import {
   checkAttrLabel, dirLabel, effectLabel, eventTypeLabel, locNameOf,
-  mpLabelOf, pauseReasonLabel, riskLabel, sourceModeLabel, toneLabel
+  mpLabelOf, pauseReasonLabel, riskLabel, sourceModeLabel, strategyLabel, toneLabel
 } from '../i18n.ts';
 
 export function renderDockHtml(): string {
@@ -100,7 +100,7 @@ export function renderDockHtml(): string {
     </div>`);
   }
 
-  // 4) 逐回合战斗（突出展示对手动向、护盾、状态与最近一回合战报）
+  // 4) 逐回合战斗（可视化双栏血条/灵力条、对手动向、全部回合折叠战报与不可用招式原因提示）
   const b = rec(snap.battle);
   if (Object.keys(b).length) {
     const me = rec(b.me);
@@ -112,23 +112,50 @@ export function renderDockHtml(): string {
     const opts = arr(b.options).map(rec);
     const meStatuses = arr(me.statuses).map(x => str(x)).filter(Boolean);
     const foeStatuses = arr(foe.statuses).map(x => str(x)).filter(Boolean);
-    const roundHist = arr(b.roundHistory).map(rec).slice(-1);
+    const allRoundHist = arr(b.roundHistory).map(rec);
+    const lastRound = allRoundHist.length ? allRoundHist[allRoundHist.length - 1] : null;
+    const foeHpPct = Math.max(0, Math.min(100, num(foe.hpPct, 100)));
 
     blockingCards.push(`<div class="dock-card battle-card is-spotlight" role="region" aria-label="交手中 · 第 ${num(b.turn)} 回合">
-      <div class="kv" style="margin-bottom:4px">
+      <div class="kv" style="margin-bottom:5px">
         <h4 style="margin:0">交手中 · 第 ${num(b.turn)} 回合</h4>
         ${intentText ? `<span class="chip bad" title="${esc(intentHint)}">对手动向：${esc(intentText)}</span>` : ''}
       </div>
-      <div class="kv small">
-        <span class="k">我方 气血 <strong>${num(me.hp)}/${num(me.hpMax)}</strong> · ${mpLabel} ${num(me.mp)}/${num(me.mpMax)}${num(me.shield) > 0 ? ` · <strong class="ok">护盾 ${num(me.shield)}</strong>` : ''}${meStatuses.length ? ` · ${esc(meStatuses.join('、'))}` : ''}</span>
-        <span>对手 <strong>${esc(str(foe.name))}</strong>（${esc(str(foe.condition))} · 余血约 ${num(foe.hpPct)}%${num(foe.shield) > 0 ? ` · 护盾 ${num(foe.shield)}` : ''}）</span>
+      <div class="battle-hud">
+        <div class="battle-side battle-me">
+          <div class="kv small"><strong>我方</strong><span>气血 <strong class="v-good">${num(me.hp)}/${num(me.hpMax)}</strong></span></div>
+          <div class="bar hp"><i style="width:${pct(num(me.hp), num(me.hpMax))}%"></i></div>
+          <div class="kv small" style="margin-top:3px"><span class="muted">${mpLabel}</span><span class="v-mp">${num(me.mp)}/${num(me.mpMax)}</span></div>
+          <div class="bar mp"><i style="width:${pct(num(me.mp), num(me.mpMax))}%"></i></div>
+          ${num(me.shield) > 0 || meStatuses.length ? `<div class="chips" style="margin-top:4px">${num(me.shield) > 0 ? `<span class="chip good">护盾 ${num(me.shield)}</span>` : ''}${meStatuses.map(s => `<span class="chip fact">${esc(s)}</span>`).join('')}</div>` : ''}
+        </div>
+        <div class="battle-side battle-foe">
+          <div class="kv small"><strong>${esc(str(foe.name, '对手'))}</strong><span class="warn">${esc(str(foe.condition))} · 余血约 ${foeHpPct}%</span></div>
+          <div class="bar foe-hp"><i style="width:${foeHpPct}%"></i></div>
+          ${str(foe.elementText) || num(foe.shield) > 0 || foeStatuses.length ? `<div class="chips" style="margin-top:4px">${str(foe.elementText) ? `<span class="chip">${esc(str(foe.elementText))}</span>` : ''}${num(foe.shield) > 0 ? `<span class="chip world">护盾 ${num(foe.shield)}</span>` : ''}${foeStatuses.map(s => `<span class="chip bad">${esc(s)}</span>`).join('')}</div>` : ''}
+        </div>
       </div>
-      ${str(foe.elementText) || foeStatuses.length ? `<div class="small muted" style="margin-bottom:4px">${esc(str(foe.elementText))}${foeStatuses.length ? ` · 状态：${esc(foeStatuses.join('、'))}` : ''}</div>` : ''}
-      ${roundHist.length ? `<div class="battle-last-round small muted">第 ${num(roundHist[0]?.turn)} 回合：${arr(roundHist[0]?.lines).map(l => esc(str(rec(l).text))).filter(Boolean).join(' ')}</div>` : ''}
-      <div class="choice-grid">${opts.map((o, idx) => `<button class="choice" data-act="battle-opt" data-name="${esc(str(rec(o.action).name, 'attack'))}" data-id="${esc(str(rec(o.action).id))}" ${o.ok === false || state.busy ? 'disabled' : ''}>
-        <span class="label">${idx < 5 ? `<kbd class="choice-kbd" aria-hidden="true">${idx + 1}</kbd>` : ''}${esc(str(o.name, '出招'))}</span>
-        <span class="hint">${esc(str(o.source))}${o.reason ? ' · ' + esc(str(o.reason)) : ''}${o.hit !== undefined ? ' · 命中 ' + num(o.hit) + '%' : ''}${o.flee !== undefined ? ' · 抽身 ' + num(o.flee) + '%' : ''}</span>
-      </button>`).join('')}</div>
+      ${lastRound ? `<div class="battle-last-round small muted">第 ${num(lastRound.turn)} 回合：${arr(lastRound.lines).map(l => esc(str(rec(l).text))).filter(Boolean).join(' ')}</div>` : ''}
+      ${allRoundHist.length > 1 ? `<details class="fold-block battle-hist-fold" data-fold="battle-hist" ${state.battleHistoryOpen ? 'open' : ''}>
+        <summary>本场全部回合战报（${allRoundHist.length} 回合）</summary>
+        <div class="battle-hist-list small muted">${allRoundHist.map(h =>
+          `<div class="battle-hist-row"><strong>第 ${num(h.turn)} 回合：</strong>${arr(h.lines).map(l => esc(str(rec(l).text))).filter(Boolean).join(' ')}</div>`
+        ).join('')}</div>
+      </details>` : ''}
+      <div class="choice-grid">${opts.map((o, idx) => {
+        const hintText = `${esc(str(o.source))}${o.reason ? ' · ' + esc(str(o.reason)) : ''}${o.hit !== undefined ? ' · 命中 ' + num(o.hit) + '%' : ''}${o.flee !== undefined ? ' · 抽身 ' + num(o.flee) + '%' : ''}`;
+        if (o.ok === false && !state.busy) {
+          const why = str(o.reason) || `当前暂不可施展「${str(o.name, '此招')}」。`;
+          return `<button class="choice is-unavail" data-act="unavail-hint" data-reason="${esc(why)}" aria-disabled="true" title="${esc(why)}">
+            <span class="label">${idx < 5 ? `<kbd class="choice-kbd" aria-hidden="true">${idx + 1}</kbd>` : ''}${esc(str(o.name, '出招'))}</span>
+            <span class="hint">${hintText}</span>
+          </button>`;
+        }
+        return `<button class="choice" data-act="battle-opt" data-name="${esc(str(rec(o.action).name, 'attack'))}" data-id="${esc(str(rec(o.action).id))}" ${state.busy ? 'disabled' : ''}>
+          <span class="label">${idx < 5 ? `<kbd class="choice-kbd" aria-hidden="true">${idx + 1}</kbd>` : ''}${esc(str(o.name, '出招'))}</span>
+          <span class="hint">${hintText}</span>
+        </button>`;
+      }).join('')}</div>
       ${str(b.tip) ? `<div class="muted small" style="margin-top:4px">${esc(str(b.tip))}</div>` : ''}
     </div>`);
   }
@@ -143,7 +170,20 @@ export function renderDockHtml(): string {
     </span>
   </div>` : '';
 
-  // 6) 轻量可关闭的托管暂停条（绝不遮挡底部搭话栏！）
+  // 6) 托管运行实时状态微条 / 轻量可关闭的托管暂停条（绝不遮挡底部搭话栏！）
+  const hostRunning = str(host.status, 'idle') === 'running';
+  const hostCfg = rec(host.config);
+  const hostStrategy = str(hostCfg.strategy, 'travel');
+  const hostRoute = arr(hostCfg.path).map(x => str(x)).filter(Boolean);
+  const hostNextStop = hostRunning && hostStrategy === 'travel' && hostRoute.length
+    ? locNameOf(hostRoute[num(host.routeIndex) % hostRoute.length] ?? '')
+    : '';
+  const hostRunStrip = hostRunning && !blockingCards.length
+    ? `<div class="dock-notice-strip dock-host-strip">
+        <span><i class="run-dot" aria-hidden="true"></i> <strong>托管中</strong> · ${esc(strategyLabel(hostStrategy))}${hostNextStop ? `（下一站：${esc(hostNextStop)}）` : ''}${num(host.ticks) > 0 ? ` · 已推进 ${num(host.ticks)} 步` : ''}${str(host.waitingText) ? ` · ${esc(str(host.waitingText))}` : ''}</span>
+        <button class="btn tiny ghost" data-act="host-pause" ${state.busy ? 'disabled' : ''}>暂停</button>
+      </div>`
+    : '';
   const pauseReason = str(host.pauseReason);
   const pauseStrip = bool(host.paused) && !blockingCards.length && !state.pauseBannerDismissed && pauseReason !== 'manual'
     ? `<div class="dock-notice-strip">
@@ -208,6 +248,7 @@ export function renderDockHtml(): string {
     <div class="dock-inner">
       ${blockingCards.join('')}
       ${journeyStrip}
+      ${hostRunStrip}
       ${pauseStrip}
       ${hasDecisionFocus
         ? `<details class="dock-secondary-fold" data-fold="dock-secondary" ${state.dockSecondaryOpen ? 'open' : ''}>
