@@ -78,6 +78,15 @@
 | **8** | `dynamic_letters` | `dynamic-letters.ts` | **事件驱动动态续信**：不破坏原 `personal-letter.ts` 首信契约，新增基于真实事件的续信通道（单 NPC 每 3 世界日至多 1 封，仍严守每日总信数与未拆信保护）：覆盖「NPC 机缘突破报喜」「NPC 远游告别」「NPC 所在城镇时局危急提醒」「NPC 受伤求助」「恭喜玩家破境」等场景。 |
 | **9** | `entity_sync` | `entity-sync.ts` | **实体账本与交互/商业联动**：玩家赠礼（`giftNpcItem`）时真实写入对方 `notableItems`、提振 `mood`，若对方带伤且赠送疗伤丹药则即时治伤并给额外羁绊留痕；同时默认开启安全兼容版熟客价差（`customer-price.ts`），兼顾老接口无 `quotedPrice` 的向后兼容。 |
 
+### 阶段 C · 二期深度社会与实体经济插件（`domain/living-npc/plugins/` + `game/living-npc/stage2-services.ts`）
+
+| 序号 | 插件 ID | 文件 | 解决的痛点与核心规则 |
+| :---: | :--- | :--- | :--- |
+| **10** | `npc_rivalry` | `npc-rivalry.ts` | **NPC 间恩怨冲突与调停站队**：依据 `npc-ties` 负信任与市集压力，同地清醒 NPC 产生可目击纠纷（全服上限 4 桩、存续 3 世界日）；玩家可经 `POST /api/host/living-npc/mediate` 居中劝和（悟性检定，双增交情与双方 `ties.trust`）或选边站队（偏方大增好感、对立方结怨）。 |
+| **11** | `npc_succession` | `npc-succession.ts` | **寿终衣钵承接与旧物托付**：紧随 `lifecycle_metabolism`（order 55），每当持久 NPC 寿终或远游离境时，按 `npc-ties` 亲疏选出存活继承人，移交标志旧物（`notableItems`）与随身灵石，把逝者遗志写入继承人 `currentGoals` 并广播 `world` 级传承事件。 |
+| **12** | `npc_craft_service` | `npc-craft-service.ts` | **实体缺料悬赏与带料定制**：依 `entity_ledger` 低库存/伤势自动发布缺料收料悬赏（`POST /api/host/living-npc/bounty/fulfill`，原子扣料付酬并回升库存）；支持向药师/铁匠/道士带料定制权威丹药/兵甲/符箓（`POST /api/host/living-npc/craft`，享熟客/心绪工费折扣，每日限 2 次）。 |
+| **13** | `living_npc_voice` | `living-npc-voice.ts` | **AI 叙事润色插件（`WORLD_MOD_LIVING_NPC_VOICE_AI`）**：严格遵守「规则先落库，AI 事后异步润色」，走 `fast` 槽位关思考 + 双防幻觉闸门（风格禁词 + 数字/人名保真），润色动态续信、纠纷争执与调停、寿终衣钵与挚交宿敌台词，超时/关闭/拒收零风险保留规则原文。 |
+
 ---
 
 ## 四、持久化、API 与前端透出

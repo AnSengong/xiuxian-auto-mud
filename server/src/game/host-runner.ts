@@ -19,6 +19,7 @@ import { townGazetteForLocation } from './town-gazette-service.ts';
 import { dynamicSectAtLocation, listDynamicSectsForPlayer, sectAffairForLocation } from './dynamic-sects-service.ts';
 import { hiddenClanProbeHintAt, listVisibleHiddenClansForPlayer, visibleHiddenClanAtLocation } from './hidden-clans-service.ts';
 import { listClanCampaignsForPlayer } from './clan-campaigns-service.ts';
+import { livingNpcWorldViewOf } from './living-npc/index.ts';
 import { autoPolicyOf, saveAutoPolicy } from '../db/repositories/llm-world-state-repo.ts';
 import { evaluateAutoChoice, canAutoClaimReward, normalizeAutoPolicy } from '../domain/host-policy.ts';
 import { isAiEnabled } from './ai-gateway.ts';
@@ -586,6 +587,7 @@ export function hostStatus(playerId: string) {
     localHiddenClan: visibleHiddenClanAtLocation(p.loc, playerId),
     hiddenClanProbe: hiddenClanProbeHintAt(playerId, p.loc),
     hiddenClans: listVisibleHiddenClansForPlayer(playerId),
+    livingNpcWorld: livingNpcWorldViewOf(playerId),
     clanCampaigns: listClanCampaignsForPlayer(playerId),
     statuses: p.flags.statuses ?? [],
     dormant: p.flags.dormant ?? null,

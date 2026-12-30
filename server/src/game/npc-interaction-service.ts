@@ -12,8 +12,13 @@ import { appendEventsWithIds } from '../db/repositories/event-repo.ts';
 import { loadPlayerById, savePlayer } from '../db/repositories/player-repo.ts';
 import { displayNameOf } from '../domain/acquaintance.ts';
 import { npcAgeProfileOf } from '../domain/age-lifespan.ts';
-import { describeLivingNpc } from '../domain/living-npc/index.ts';
-import { runLivingNpcGiftHooks } from './living-npc/index.ts';
+import { describeLivingNpc, type NpcLivingStateSummary } from '../domain/living-npc/index.ts';
+import {
+  npcCraftAndBountyViewFor,
+  runLivingNpcGiftHooks,
+  type LivingNpcBountyView,
+  type LivingNpcCraftRecipeView
+} from './living-npc/index.ts';
 import { saveWorldDelta } from '../db/repositories/world-repo.ts';
 import { checkAttr } from '../domain/check.ts';
 import { partyNpcRoleFor } from '../domain/data/party-npcs.ts';
@@ -81,6 +86,9 @@ export interface NpcInteractionView {
   ageLabel: string;
   lifeStageLabel: string;
   activity: string;
+  livingState?: NpcLivingStateSummary;
+  bounty?: LivingNpcBountyView | null;
+  craft?: { usedToday: number; limitToday: number; recipes: LivingNpcCraftRecipeView[] };
   relation: {
     score: number;
     trust: number;
@@ -227,6 +235,7 @@ export function inspectNpcInteraction(playerId: string, npcId: string):
   }
 
   const frontierQuest = npcFrontierQuestAvailability(w, p, npcId);
+  const craftAndBounty = npcCraftAndBountyViewFor(w, p, npcId);
 
   return {
     ok: true,
@@ -238,6 +247,8 @@ export function inspectNpcInteraction(playerId: string, npcId: string):
       lifeStageLabel: age.lifeStageLabel,
       activity: st.activity ?? '',
       ...(describeLivingNpc(w, npcId, def, p) ? { livingState: describeLivingNpc(w, npcId, def, p)! } : {}),
+      bounty: craftAndBounty.bounty,
+      craft: craftAndBounty.craft,
       relation: {
         score: rel.score,
         trust: rel.trust,

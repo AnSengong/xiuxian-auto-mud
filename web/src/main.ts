@@ -1642,9 +1642,44 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     patchSlot('slot-dock', renderDockHtml());
   },
   'npc-subtab': (el) => {
-    const tab = (el.dataset.tab ?? '') as '' | 'gift' | 'shop';
+    const tab = (el.dataset.tab ?? '') as '' | 'gift' | 'shop' | 'craft';
     state.npcActionSubTab = state.npcActionSubTab === tab ? '' : tab;
     patchSlot('slot-scene', renderSceneCardHtml());
+  },
+  'npc-mediate': (el) => {
+    const conflictId = el.dataset.id ?? '';
+    const stance = (el.dataset.stance ?? 'mediate') as 'mediate' | 'side_a' | 'side_b';
+    if (!conflictId) return;
+    void withBusy(async () => {
+      const r = await api.livingNpcMediate(conflictId, stance);
+      const d = rec(r.data);
+      const msg = str(d.text) || (r.ok && d.ok ? '已介入此桩纠纷' : '调停未成：' + (str(d.error) || r.error || 'unknown'));
+      if (r.ok && d.ok) pushLog({ key: `mediate:${conflictId}:${Date.now()}`, kind: 'fact', tag: '江湖调停', text: msg });
+      showToast(msg, !(r.ok && d.ok));
+    }, '居中周旋中…');
+  },
+  'npc-bounty-fulfill': (el) => {
+    const bountyId = el.dataset.id ?? '';
+    if (!bountyId) return;
+    void withBusy(async () => {
+      const r = await api.livingNpcBountyFulfill(bountyId);
+      const d = rec(r.data);
+      const msg = str(d.text) || (r.ok && d.ok ? '已交付悬赏物资' : '悬赏交付失败：' + (str(d.error) || r.error || 'unknown'));
+      if (r.ok && d.ok) pushLog({ key: `bounty:${bountyId}:${Date.now()}`, kind: 'fact', tag: '解囊交料', text: msg });
+      showToast(msg, !(r.ok && d.ok));
+    }, '清点交料中…');
+  },
+  'npc-craft-order': (el) => {
+    const npcId = el.dataset.id ?? '';
+    const recipeId = el.dataset.recipe ?? '';
+    if (!npcId || !recipeId) return;
+    void withBusy(async () => {
+      const r = await api.livingNpcCraft(npcId, recipeId);
+      const d = rec(r.data);
+      const msg = str(d.text) || (r.ok && d.ok ? '定制已完成' : '定制未成：' + (str(d.error) || r.error || 'unknown'));
+      if (r.ok && d.ok) pushLog({ key: `craft:${npcId}:${recipeId}:${Date.now()}`, kind: 'fact', tag: '带料定制', text: msg });
+      showToast(msg, !(r.ok && d.ok));
+    }, '开炉定制中…');
   },
   'npc-gift-send': (el) => {
     const npcId = el.dataset.id ?? '';

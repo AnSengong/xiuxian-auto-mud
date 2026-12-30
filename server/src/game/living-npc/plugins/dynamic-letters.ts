@@ -21,6 +21,8 @@ import { relationOf } from '../../../domain/relations.ts';
 import { LOCATIONS } from '../../../domain/world-data.ts';
 import { npcRealmName } from '../../../domain/data/npc-realm-baselines.ts';
 import { npcEntityOf } from '../../../domain/living-npc/plugins/entity-ledger.ts';
+import { moodLabelOf } from '../../../domain/living-npc/plugins/mood-and-goals.ts';
+import { schedulePolishDynamicLetter } from './living-npc-voice.ts';
 import type { LivingNpcPlayerPlugin, PlayerActionAfterContext } from '../plugin-host.ts';
 
 export const DYNAMIC_LETTER_COOLDOWN_DAYS = 3;
@@ -119,8 +121,9 @@ export function deliverDynamicFollowupLetter(ctx: PlayerActionAfterContext): boo
       npcId: senderId,
       text: `你收到一封${def.name}寄来的近况书信（${title}）。`
     }]).ids[0]!;
+    const entryId = 'dmail_' + randomUUID();
     rememberEntry(player.id, {
-      id: 'dmail_' + randomUUID(),
+      id: entryId,
       day: world.day,
       tick: world.tick,
       title,
@@ -129,6 +132,16 @@ export function deliverDynamicFollowupLetter(ctx: PlayerActionAfterContext): boo
       factId,
       eventType: reasonKey,
       playerAge: pAge.ageYears
+    });
+    void schedulePolishDynamicLetter({
+      playerId: player.id,
+      entryId,
+      loc: st.loc,
+      npcName: def.name,
+      honorific: honor.npcCallsPlayer,
+      day: world.day,
+      coreLine,
+      moodLabel: moodLabelOf(st.mood)
     });
     return true;
   }

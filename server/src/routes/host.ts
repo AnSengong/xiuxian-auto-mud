@@ -10,6 +10,13 @@ import {
 import { buildReturnSummary, acknowledgeReturnSummary } from '../game/return-summary.ts';
 import { listNpcBonds } from '../game/npc-bonds.ts';
 import {
+  fulfillNpcBounty,
+  livingNpcWorldViewOf,
+  mediateNpcConflict,
+  orderNpcCraft,
+  type ConflictStance
+} from '../game/living-npc/index.ts';
+import {
   dismissAcquiredTrait,
   enrichTraitWithAi,
   ensureInnateTraitSync,
@@ -314,6 +321,44 @@ export function registerHost(app: FastifyInstance): void {
     const npcId = String((req.params as { npcId?: unknown }).npcId ?? '').trim();
     if (!npcId) { reply.code(400); return { ok: false, error: 'bad_npc_id' }; }
     const res = await requestNpcFrontierQuest(p.id, npcId);
+    if (!res.ok) reply.code(400);
+    const fresh = loadPlayerById(p.id);
+    return { ...res, ...(fresh ? { snapshot: buildSnapshot(fresh) } : {}) };
+  });
+
+  /* ===== 活世界 NPC 二期互动（同地恩怨调停/站队 · 实体缺料悬赏交付 · 带料定制） ===== */
+  app.get('/host/living-npc/world', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    return { ok: true, ...livingNpcWorldViewOf(p.id) };
+  });
+  app.post('/host/living-npc/mediate', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const b = bodyObj(req);
+    const conflictId = typeof b.conflictId === 'string' ? b.conflictId.trim() : '';
+    const stanceRaw = typeof b.stance === 'string' ? b.stance.trim() : '';
+    const stance: ConflictStance = stanceRaw === 'side_a' || stanceRaw === 'side_b' ? stanceRaw : 'mediate';
+    if (!conflictId) { reply.code(400); return { ok: false, error: 'bad_conflict_id' }; }
+    const res = mediateNpcConflict(p.id, conflictId, stance);
+    if (!res.ok) reply.code(400);
+    const fresh = loadPlayerById(p.id);
+    return { ...res, ...(fresh ? { snapshot: buildSnapshot(fresh) } : {}) };
+  });
+  app.post('/host/living-npc/bounty/fulfill', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const bountyId = typeof bodyObj(req).bountyId === 'string' ? String(bodyObj(req).bountyId).trim() : '';
+    if (!bountyId) { reply.code(400); return { ok: false, error: 'bad_bounty_id' }; }
+    const res = fulfillNpcBounty(p.id, bountyId);
+    if (!res.ok) reply.code(400);
+    const fresh = loadPlayerById(p.id);
+    return { ...res, ...(fresh ? { snapshot: buildSnapshot(fresh) } : {}) };
+  });
+  app.post('/host/living-npc/craft', async (req, reply) => {
+    const p = requirePlayer(req, reply); if (!p) return { ok: false, error: 'no_session' };
+    const b = bodyObj(req);
+    const npcId = typeof b.npcId === 'string' ? b.npcId.trim() : '';
+    const recipeId = typeof b.recipeId === 'string' ? b.recipeId.trim() : '';
+    if (!npcId || !recipeId) { reply.code(400); return { ok: false, error: 'bad_craft_params' }; }
+    const res = orderNpcCraft(p.id, npcId, recipeId);
     if (!res.ok) reply.code(400);
     const fresh = loadPlayerById(p.id);
     return { ...res, ...(fresh ? { snapshot: buildSnapshot(fresh) } : {}) };

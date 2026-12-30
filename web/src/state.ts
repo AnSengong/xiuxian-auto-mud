@@ -227,7 +227,7 @@ export interface AppState {
   talkTargetId: string;
   talkDraft: string;
   npcActionView: Rec | null;
-  npcActionSubTab: '' | 'gift' | 'shop';
+  npcActionSubTab: '' | 'gift' | 'shop' | 'craft';
   routeDraft: string[];
   routeDirty: boolean;
   leftDetailsOpen: boolean;

@@ -9,6 +9,7 @@ import { registerLivingNpcPlayerPlugin } from './plugin-host.ts';
 import { entitySyncPlugin } from './plugins/entity-sync.ts';
 import { bondProactivePlugin } from './plugins/bond-proactive.ts';
 import { dynamicLettersPlugin } from './plugins/dynamic-letters.ts';
+import { livingNpcVoicePlugin } from './plugins/living-npc-voice.ts';
 
 let installed = false;
 
@@ -18,9 +19,22 @@ export function ensureBuiltinLivingNpcPlayerPlugins(): void {
   registerLivingNpcPlayerPlugin(entitySyncPlugin);
   registerLivingNpcPlayerPlugin(bondProactivePlugin);
   registerLivingNpcPlayerPlugin(dynamicLettersPlugin);
+  registerLivingNpcPlayerPlugin(livingNpcVoicePlugin);
 }
 
 ensureBuiltinLivingNpcPlayerPlugins();
 
 export * from './plugin-host.ts';
 export { deliverDynamicFollowupLetter, DYNAMIC_LETTER_COOLDOWN_DAYS } from './plugins/dynamic-letters.ts';
+export * from './stage2-services.ts';
+export {
+  livingNpcVoicePlugin,
+  polishLivingNpcCopy,
+  schedulePolishChronicleAndEvent,
+  schedulePolishDynamicLetter,
+  schedulePolishLivingWorldEvents,
+  validateLivingNpcVoiceCopy,
+  type LivingNpcVoiceRequest,
+  type LivingNpcVoiceResult,
+  type LivingNpcVoiceScene
+} from './plugins/living-npc-voice.ts';

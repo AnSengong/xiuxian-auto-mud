@@ -13,7 +13,7 @@
 | 服务端 / 前端类型检查 | 主干通过（`npx tsc --noEmit`） |
 | 全量自动验收 | `scripts/verify-all.ts` 126/126 通过（无外部源目录或仅业务断言时以实际报告为准，见 `docs/verify-report.json`） |
 | 世界引擎专项 | `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）52/52 通过 |
-| 专项验收（合计） | `npm run verify:features` 24 套专项全绿通过（新增 `verify:living-eco` 35/35） |
+| 专项验收（合计） | `npm run verify:features` 25 套专项全绿通过（新增 `verify:living-s2` 41/41） |
 | 进行中（未提交） | 无 |
 
 ## 变更记录
@@ -757,6 +757,25 @@
   - `npm run verify`（`verify-all.ts`）：**126/126 全绿通过**（含源目录只读清单与哈希复核）；
   - `npm run verify:world`（52/52）与全部 24 套 `verify:features`（含 `verify:consistency` 35/35）：**100% 全绿通过**。
 - 遗留/备注：无。
+
+### 2026-12-30 · feat: 活世界 NPC 二期插件（恩怨调停/寿终衣钵/缺料定制）与 `living_npc_voice` AI 润色层（本次提交）
+
+- 内容：
+  1. **零侵入接入双层插件总线**：未改动 `world-tick.ts` / `npc-move.ts` / `npc-schedule.ts` / `npc-intent.ts` 一行代码，直接以 3 个独立纯域插件 + 1 个业务层 AI 润色插件注册进活世界插件总线（全局活世界插件数由 9 扩至 **13**，AI 世界模块由 9 扩至 **10**），二期数据共享惰性 KV `world_meta['living_npc_stage2']`（`stage2-store.ts` + `world-repo.ts`，零 DDL 迁移与 parity 零漂移）。
+  2. **二期 3 大纯规则插件落地**：
+     - **`npc_rivalry`（NPC 间恩怨冲突与调停站队）**：`server/src/domain/living-npc/plugins/npc-rivalry.ts` 依据 `npc-ties` 负信任与市集压力在同地演化真实纠纷（全服上限 4 桩、存续 3 日）；业务层 `mediateNpcConflict` 支持同地「居中调停」（`checkAttr` 悟性检定、提升双方 `ties.trust` 与玩家双边交情）或「选边站队」（偏方大增好感、对立方结怨），严禁异地调停与重复结算；
+     - **`npc_succession`（寿终衣钵承接与旧物托付）**：`server/src/domain/living-npc/plugins/npc-succession.ts` 排在 `lifecycle_metabolism` 之后（`order: 55`），每当持久 NPC 寿终或远游离境即按 `npc-ties` 亲疏选定存活继承人，移交标志旧物（`notableItems`）与随身灵石、将逝者遗志写入继承人 `currentGoals` 并发布 `world` 级传承事件（幂等防重）；
+     - **`npc_craft_service`（实体缺料悬赏与带料定制）**：`server/src/domain/living-npc/plugins/npc-craft-service.ts` 依据实体库存/伤势自动发布真实 `ITEMS` 收料悬赏（`fulfillNpcBounty` 原子扣料付酬并回升商铺库存 +25）；并为药师/铁匠/道士提供 9 门带料定制配方（`orderNpcCraft` 校验交情门槛、享熟客与心绪工费折扣、满包转待领收据、每日每匠师上限 2 次）。
+  3. **第 13 插件 `living_npc_voice`（规则为骨、AI 为笔防幻觉润色层）**：`server/src/game/living-npc/plugins/living-npc-voice.ts` 注册为第 10 个世界 AI 模块（独立开关 `WORLD_MOD_LIVING_NPC_VOICE_AI`，预算 `living_npc_voice: 36`，走 `fast` 结构化 JSON `{text}` 槽位，`maxOutputTokens: 200`、`maxRetries: 0`）。所有规则事实与账本在 SQLite 事务提交后再异步润色，经 `explainFlavorTextViolation` + `guardPolishedTextReason` + 主人物名必含校验双闸门放行后静默覆写正文；AI 关闭、超时或跑偏时零阻塞保留规则原文。覆盖动态续信、挚交来访、宿敌使绊、纠纷结案及衣钵/纠纷世界动态。
+  4. **REST 接口与前端场景/交互卡**：`server/src/routes/host.ts` 新增 `GET /host/living-npc/world` 与 `POST /host/living-npc/{mediate,bounty/fulfill,craft}`；`host-runner.ts` 投影 `livingNpcWorld`；`web/src/panels/scene-card.ts` 展示同地江湖纠纷一键调停/站队条，`web/src/panels/npc-actions.ts` 接入缺料悬赏交付按钮与「带料定制」页签，`web/src/i18n.ts` 补齐 `npc_mediate / npc_bounty / npc_craft / npc_legacy` 中文标签。
+- 涉及文件：新增 `server/src/domain/living-npc/stage2-store.ts`、`server/src/domain/living-npc/plugins/npc-rivalry.ts`、`npc-succession.ts`、`npc-craft-service.ts`、`server/src/game/living-npc/stage2-services.ts`、`server/src/game/living-npc/plugins/living-npc-voice.ts`、`scripts/verify-living-npc-stage2.ts`；修改 `.env.example`、`package.json`、`docs/living-npc-modular-plan.md`、`docs/WORLD_MODULAR_GUIDE.md`、`docs/PROGRESS.md`、`scripts/README.md`、`server/src/domain/ai-view.ts`、`server/src/domain/living-npc/contracts.ts`、`index.ts`、`server/src/domain/types.ts`、`persistence-change.ts`、`server/src/db/repositories/world-repo.ts`、`llm-world-state-repo.ts`、`server/src/shared/world-modules.ts`、`server/src/game/ai-budget.ts`、`ai-gateway.ts`、`ai-provider.ts`、`ai-slots.ts`、`runtime.ts`、`server/src/game/living-npc/index.ts`、`plugins/bond-proactive.ts`、`plugins/dynamic-letters.ts`、`server/src/game/npc-interaction-service.ts`、`host-runner.ts`、`server/src/routes/host.ts`、`web/src/state.ts`、`api/client.ts`、`i18n.ts`、`panels/npc-actions.ts`、`panels/scene-card.ts`、`main.ts`、`scripts/verify-living-npc-ecosystem.ts`。
+- 验证：
+  - `npm run check`（`server` + `web` `tsc --noEmit`）与 `npm run build`（Vite 473ms）：全部 0 错误通过；
+  - `npm run verify:living-s2`：**41/41 全绿通过**（含 `living_npc_voice` 防幻觉双闸门、合规润色升级与独立关闸 7 项断言）；
+  - `npm run verify:living-eco`：**35/35 全绿通过**；
+  - `npm run verify:traits`：**21/21 全绿通过**；
+  - `npm run verify:npc-interact`（16/16）、`verify:bonds`（10/10）、`verify:chronicle`（17/17）、`verify:living`（全通过）与 `npm run verify`（`verify-all.ts` 全部 123 项业务与世界引擎断言全绿；末段本机旧源目录 `D:\weixin-mud\.code-graph\*.db-wal` 受本机外部索引进程实时写入影响，不涉及本仓库改动）。
+- 遗留/备注：第一阶段已提交为 `5733289`；二期三插件与 `living_npc_voice` 随本次一并提交。
 
 ## 进行中（未提交，不在主干）
 

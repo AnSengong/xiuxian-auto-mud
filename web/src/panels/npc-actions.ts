@@ -14,6 +14,11 @@ export function renderNpcActionCardHtml(): string {
   const shop = rec(view.shop);
   const party = rec(view.party);
   const frontierQuest = rec(view.frontierQuest);
+  const bounty = view.bounty ? rec(view.bounty) : null;
+  const craft = rec(view.craft);
+  const craftRecipes = arr(craft.recipes).map(rec);
+  const craftUsed = num(craft.usedToday);
+  const craftLimit = num(craft.limitToday, 2);
   const fqCan = bool(frontierQuest.canRequest);
   const fqMode = str(frontierQuest.mode);
   const fqTip = str(frontierQuest.hint) || str(frontierQuest.reason) || '向此人打听边地秘地委托';
@@ -71,6 +76,10 @@ export function renderNpcActionCardHtml(): string {
         ? `<button class="btn tiny" data-act="npc-spar" data-id="${esc(npcId)}" title="每日一次点到为止的切磋，不致死，获修为感悟并增进交情" ${state.busy ? 'disabled' : ''}>切磋过招</button>`
         : `<button class="btn tiny is-unavail" data-act="unavail-hint" data-reason="${esc(sparReason)}" aria-disabled="true" title="${esc(sparReason)}">今日已切磋</button>`}
       ${bool(shop.hasShop) ? `<button class="btn tiny ${subTab === 'shop' ? 'good' : ''}" data-act="npc-subtab" data-tab="shop" aria-expanded="${subTab === 'shop'}" ${state.busy ? 'disabled' : ''}>商铺买卖</button>` : ''}
+      ${craftRecipes.length ? `<button class="btn tiny ${subTab === 'craft' ? 'good' : ''}" data-act="npc-subtab" data-tab="craft" aria-expanded="${subTab === 'craft'}" title="携带原料与少量工费请对方代为炼制/锻造" ${state.busy ? 'disabled' : ''}>带料定制（${craftUsed}/${craftLimit}）</button>` : ''}
+      ${bounty ? (bool(bounty.canFulfill)
+        ? `<button class="btn tiny good" data-act="npc-bounty-fulfill" data-id="${esc(str(bounty.id))}" title="${esc(str(bounty.reason))}" ${state.busy ? 'disabled' : ''}>交悬赏：${esc(str(bounty.itemName))}×${num(bounty.count)}（+${num(bounty.rewardStones)}灵石）</button>`
+        : `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="悬赏急收「${esc(str(bounty.itemName))}」×${num(bounty.count)}（当前持有 ${num(bounty.owned)}，酬劳 ${num(bounty.rewardStones)} 灵石）：${esc(str(bounty.reason))}" aria-disabled="true" title="${esc(str(bounty.reason))}">悬赏：${esc(str(bounty.itemName))} ${num(bounty.owned)}/${num(bounty.count)}</button>`) : ''}
       ${inMyParty
         ? `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="对方已加入你的同行小队。" aria-disabled="true" title="对方已加入你的同行小队">已在队中（${esc(roleLabel)}）</button>`
         : canCreateAndInvite
@@ -118,5 +127,17 @@ export function renderNpcActionCardHtml(): string {
         </div>` : '<div class="small muted">行囊暂无可出售物资。</div>'}
     </div>`;
     })() : ''}
+    ${subTab === 'craft' && craftRecipes.length ? `<div class="npc-subpanel">
+      <div class="small muted" style="margin-bottom:4px">带料定制（今日 ${craftUsed}/${craftLimit}，熟客与好心绪享工费让利）：</div>
+      <div class="bag-acts" style="flex-wrap:wrap;gap:6px">
+        ${craftRecipes.map(r => {
+          const mats = arr(r.materials).map(rec).map(m => `${str(m.item)} ${num(m.owned)}/${num(m.count)}`).join(' + ');
+          const label = `${str(r.title)}（${mats} · 工费 ${num(r.fee)}）`;
+          return bool(r.canCraft)
+            ? `<button class="btn tiny primary" data-act="npc-craft-order" data-id="${esc(npcId)}" data-recipe="${esc(str(r.id))}" title="${esc(str(r.desc))}" ${state.busy ? 'disabled' : ''}>${esc(label)}</button>`
+            : `<button class="btn tiny ghost is-unavail" data-act="unavail-hint" data-reason="${esc(str(r.reason, '暂不可定制'))}：需 ${esc(mats)} 与 ${num(r.fee)} 灵石" aria-disabled="true" title="${esc(str(r.desc))}">${esc(label)}</button>`;
+        }).join('')}
+      </div>
+    </div>` : ''}
   </div>`;
 }

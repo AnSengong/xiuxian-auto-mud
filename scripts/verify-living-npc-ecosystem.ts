@@ -77,7 +77,7 @@ async function main() {
     const w = world();
     console.log('=== 1. 模块注册表、热插拔与单插件隔离 ===');
     const modSnap = worldModulesSnapshot();
-    assert(modSnap.livingNpcPlugins.length === 9, '9 个活世界 NPC 插件全部登记在 worldModulesSnapshot', String(modSnap.livingNpcPlugins.length));
+    assert(modSnap.livingNpcPlugins.length >= 9, '活世界 NPC 核心插件全部登记在 worldModulesSnapshot', String(modSnap.livingNpcPlugins.length));
     assert(modSnap.livingNpcPlugins.every(p => p.enabled), '默认全部活世界 NPC 插件处于开启状态');
 
     let customHookFired = false;

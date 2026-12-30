@@ -24,9 +24,10 @@ import { isAsleep } from '../../../domain/npc-schedule.ts';
 import { isNpcAliveAt } from '../../../domain/personality.ts';
 import { relationOf } from '../../../domain/relations.ts';
 import { draw } from '../../../domain/lod.ts';
-import { shiftNpcMood } from '../../../domain/living-npc/plugins/mood-and-goals.ts';
+import { moodLabelOf, shiftNpcMood } from '../../../domain/living-npc/plugins/mood-and-goals.ts';
 import { markNpcChanged } from '../../../domain/persistence-change.ts';
 import { grantInTransaction } from '../../reward-service.ts';
+import { schedulePolishChronicleAndEvent } from './living-npc-voice.ts';
 import type { LivingNpcPlayerPlugin, PlayerActionAfterContext } from '../plugin-host.ts';
 
 function hasRecentChronicle(playerId: string, eventType: string, minDay: number, subjectId?: string): boolean {
@@ -112,6 +113,18 @@ function tryAllyQuietVisit(ctx: PlayerActionAfterContext): void {
   });
   for (const fn of afterCommit) fn();
   events.push({ t: 'good', text, loc: player.loc, actor: player.id, audience: 'self', npcId: visitorId });
+  if (factId > 0) {
+    void schedulePolishChronicleAndEvent({
+      playerId: player.id,
+      entryId: `ally_visit_${visitorId}_d${world.day}`,
+      factId,
+      scene: 'ally_visit',
+      loc: player.loc,
+      npcName: def.name,
+      moodLabel: moodLabelOf(world.npc[visitorId]?.mood ?? 0),
+      ruleText: text
+    });
+  }
 }
 
 function trySwornAllyEmergencyAid(ctx: PlayerActionAfterContext): void {
@@ -190,6 +203,7 @@ function tryRivalProactiveAct(ctx: PlayerActionAfterContext): void {
   const afterCommit: Array<() => void> = [];
   let text = '';
   let title = '';
+  let rivalFactId = 0;
 
   transaction(() => {
     if (witnesses.length > 0 && !isWildOrRoad) {
@@ -199,6 +213,7 @@ function tryRivalProactiveAct(ctx: PlayerActionAfterContext): void {
       const factId = appendEventsWithIds(world, [{
         t: 'bad', text, loc: player.loc, actor: player.id, audience: 'scene', npcId: rivalId, memo: true
       }]).ids[0]!;
+      rivalFactId = factId;
       rememberEntryOnce(player.id, {
         id: `rival_act_${rivalId}_d${world.day}`,
         tick: world.tick,
@@ -223,6 +238,7 @@ function tryRivalProactiveAct(ctx: PlayerActionAfterContext): void {
       const factId = appendEventsWithIds(world, [{
         t: 'bad', text, loc: player.loc, actor: player.id, audience: 'self', npcId: rivalId, memo: true
       }]).ids[0]!;
+      rivalFactId = factId;
       if (actualLoss > 0) savePlayer(player);
       rememberEntryOnce(player.id, {
         id: `rival_act_${rivalId}_d${world.day}`,
@@ -244,6 +260,18 @@ function tryRivalProactiveAct(ctx: PlayerActionAfterContext): void {
     shiftNpcMood(world, rivalId, -1);
     markNpcChanged(world, rivalId);
     events.push({ t: 'bad', text, loc: player.loc, actor: player.id, audience: 'self', npcId: rivalId });
+    if (rivalFactId > 0) {
+      void schedulePolishChronicleAndEvent({
+        playerId: player.id,
+        entryId: `rival_act_${rivalId}_d${world.day}`,
+        factId: rivalFactId,
+        scene: 'rival_act',
+        loc: player.loc,
+        npcName: def.name,
+        moodLabel: moodLabelOf(world.npc[rivalId]?.mood ?? 0),
+        ruleText: text
+      });
+    }
   }
 }
 

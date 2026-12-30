@@ -120,6 +120,13 @@ export const api = {
     request<Record<string, unknown>>('POST', `/host/npc/${encodeURIComponent(npcId)}/event`, {}, true, 25000),
   npcFrontierQuest: (npcId: string) =>
     request<Record<string, unknown>>('POST', `/host/npc/${encodeURIComponent(npcId)}/frontier-quest`, {}, true, 25000),
+  livingNpcWorld: () => request<Record<string, unknown>>('GET', '/host/living-npc/world'),
+  livingNpcMediate: (conflictId: string, stance: 'mediate' | 'side_a' | 'side_b') =>
+    request<Record<string, unknown>>('POST', '/host/living-npc/mediate', { conflictId, stance }),
+  livingNpcBountyFulfill: (bountyId: string) =>
+    request<Record<string, unknown>>('POST', '/host/living-npc/bounty/fulfill', { bountyId }),
+  livingNpcCraft: (npcId: string, recipeId: string) =>
+    request<Record<string, unknown>>('POST', '/host/living-npc/craft', { npcId, recipeId }),
   dynamicMapGenerateArt: (branchId: string) =>
     request<Record<string, unknown>>('POST', `/dynamic-map/art/${encodeURIComponent(branchId)}/generate`, {}, true, 30000),
   freeDiscard: (event_id?: string) => request<Record<string, unknown>>('POST', '/host/free-encounter/discard', { event_id }),

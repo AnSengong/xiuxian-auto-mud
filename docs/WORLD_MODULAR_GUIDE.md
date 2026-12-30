@@ -47,7 +47,7 @@
 | `host_daily_ai` | 托管日常起心动念与途中手记 | `HOST_DAILY_AI_ENABLED` | `host_daily_intent`<br>`host_travel_note` | `fast` | 退回规则加权随机行动并跳过途中手记 | `game/host-daily-ai.ts` |
 | `free_encounter` | 核心主链：大模型随机奇遇与演绎 | `WORLD_MOD_FREE_ENCOUNTER_AI` | `free_encounter_proposal`<br>`free_encounter_result` | `judge` / `narrative` | 无缝回退 21 条固定奇遇池与已落库规则事实 | `game/free-encounter.ts`<br>`game/world-event-settlement.ts` |
 
-> **运行时查看生效配置**：登录后请求 `GET /api/host/modules`（不泄露任何 API Key），即可获得当前生效题材 ID、已注册题材列表、全部模块开关、可调参数与 9 个活世界 NPC 插件（`livingNpcPlugins`）的实时启停状态。活世界 NPC 插件化架构与 3 步新增插件指南详见 [living-npc-modular-plan.md](living-npc-modular-plan.md)。
+> **运行时查看生效配置**：登录后请求 `GET /api/host/modules`（不泄露任何 API Key），即可获得当前生效题材 ID、已注册题材列表、全部模块开关、可调参数与 13 个活世界 NPC 插件（`livingNpcPlugins`，含 `living_npc_voice` AI 润色插件）的实时启停状态。活世界 NPC 插件化架构与 3 步新增插件指南详见 [living-npc-modular-plan.md](living-npc-modular-plan.md)。
 
 ---
 

@@ -237,6 +237,27 @@ export function renderSceneCardHtml(): string {
       </div>`
     : '';
 
+  const livingWorld = rec(state.status.livingNpcWorld);
+  const localConflicts = arr(livingWorld.localConflicts).map(rec);
+  const localConflictHtml = localConflicts.length
+    ? localConflicts.slice(0, 2).map(c => {
+      const cid = str(c.id);
+      const nameA = str(c.nameA);
+      const nameB = str(c.nameB);
+      return `<div class="scene-life-strip" style="flex-direction:column;align-items:flex-start;gap:4px;margin-top:6px">
+        <div style="display:flex;justify-content:space-between;width:100%;align-items:center;gap:6px;flex-wrap:wrap">
+          <span><span class="chip warn">江湖纠纷</span> <strong>${esc(nameA)} × ${esc(nameB)}</strong></span>
+          <span class="bag-acts">
+            <button class="btn tiny good" data-act="npc-mediate" data-id="${esc(cid)}" data-stance="mediate" ${state.busy ? 'disabled' : ''}>居中调停</button>
+            <button class="btn tiny ghost" data-act="npc-mediate" data-id="${esc(cid)}" data-stance="side_a" ${state.busy ? 'disabled' : ''}>力挺${esc(nameA)}</button>
+            <button class="btn tiny ghost" data-act="npc-mediate" data-id="${esc(cid)}" data-stance="side_b" ${state.busy ? 'disabled' : ''}>力挺${esc(nameB)}</button>
+          </span>
+        </div>
+        <div class="small muted">${esc(str(c.summary))}</div>
+      </div>`;
+    }).join('')
+    : '';
+
   const hasPresence = !!(npcChips || doorChips || peerChips || foeChips || scarceChips);
 
   return `<section class="scene-card ${blockingDecision ? 'is-compact-decision' : ''}">
@@ -255,6 +276,7 @@ export function renderSceneCardHtml(): string {
       ${!blockingDecision ? localSectHtml : ''}
       ${!blockingDecision ? localClanHtml : ''}
       ${!blockingDecision ? dynFeatHtml : ''}
+      ${!blockingDecision ? localConflictHtml : ''}
       ${renderSecretRealmHtml()}
       ${renderActivePartyBattleHtml()}
       ${hasPresence ? `<div class="scene-presence">

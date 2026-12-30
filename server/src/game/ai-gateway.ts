@@ -115,7 +115,9 @@ export const AI_KINDS = [
   'dynamic_sect_forge',
   'hidden_clan_forge',
   /* 独立项目新增：阶段六固定主干外围动态地界锻造（受限 JSON） */
-  'dynamic_place_forge'
+  'dynamic_place_forge',
+  /* 独立项目新增：活世界 NPC 事件文案 AI 润色（动态续信 / 纠纷调停 / 寿终衣钵 / 挚交宿敌台词，受限 JSON） */
+  'living_npc_voice'
 ] as const;
 export type AiKind = (typeof AI_KINDS)[number];
 
@@ -160,7 +162,8 @@ export const AI_KIND_LABELS: Readonly<Record<AiKind, string>> = Object.freeze({
   sect_affair_gen: '核心宗门周期风波（受限 JSON）',
   dynamic_sect_forge: '江湖随机小宗门执笔（受限 JSON）',
   hidden_clan_forge: '隐世家族底蕴执笔（受限 JSON）',
-  dynamic_place_forge: '随机任务动态地界锻造（受限 JSON）'
+  dynamic_place_forge: '随机任务动态地界锻造（受限 JSON）',
+  living_npc_voice: '活世界 NPC 叙事润色（受限 JSON）'
 });
 
 /**
@@ -229,7 +232,9 @@ export const AI_FALLBACKS: Readonly<Record<AiKind, string>> = Object.freeze({
   hidden_clan_forge:
     '保留规则隐世家族：`hidden-clans-service#enrichHiddenClanWithAi` 在关闭/超时/预算耗尽或校验不过时静默保留规则生成的氏族名号、家主长老名、家规秘闻与家传秘术，绝不改动锚点、发现门禁与数值规则。',
   dynamic_place_forge:
-    '保留规则动态地界：`dynamic-map-service#forgeDynamicBranchDraft` 在关闭/超时/预算耗尽或防幻觉/重名校验不过时静默退回确定性规则地名、白描与奇物文案，绝不改动拓扑、门禁与生态规则。'
+    '保留规则动态地界：`dynamic-map-service#forgeDynamicBranchDraft` 在关闭/超时/预算耗尽或防幻觉/重名校验不过时静默退回确定性规则地名、白描与奇物文案，绝不改动拓扑、门禁与生态规则。',
+  living_npc_voice:
+    '保留规则模板文案：`living-npc/plugins/living-npc-voice.ts` 在关闭/超时/预算耗尽或防幻觉校验不过时静默保留已落库的规则书信/纠纷/衣钵/挚交宿敌原文，绝不改动任何数值、物品与关系结算。'
 });
 
 /**

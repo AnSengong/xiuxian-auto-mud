@@ -178,6 +178,11 @@ import {
   parseLivingNpcEntities,
   serializeLivingNpcEntities
 } from '../../domain/living-npc/plugins/entity-ledger.ts';
+import {
+  LIVING_NPC_STAGE2_META_KEY,
+  parseLivingNpcStage2,
+  serializeLivingNpcStage2
+} from '../../domain/living-npc/stage2-store.ts';
 /* ★ PERF-P1：**增量落库**所需的脏集合。它是 domain 层的纯内存账本（WeakMap），
    本文件是它的唯一消费者 —— "写库要写哪些行"由它决定，不再由"全枚举"决定。 */
 import { changeSetOf, clearPersistenceTracking } from '../../domain/persistence-change.ts';
@@ -761,6 +766,7 @@ export function loadWorld(): WorldState | null {
   /* ★ T-191：机缘自述账（惰性 —— 没有就不加这个键） */
   const fortuneTales = parseFortuneTales(meta[FORTUNE_TALES_KEY]);
   const livingNpcEntities = parseLivingNpcEntities(meta[LIVING_NPC_ENTITIES_META_KEY]);
+  const livingNpcStage2 = parseLivingNpcStage2(meta[LIVING_NPC_STAGE2_META_KEY]);
   const sectPeerGrowth = parsePeerGrowth(meta[PEER_GROWTH_META_KEY]);
   const npcRealmBaselines = parseNpcRealmAdoptions(meta[NPC_REALM_BASELINES_KEY]);
 
@@ -823,6 +829,7 @@ export function loadWorld(): WorldState | null {
     ...(npcIntentQuota ? { npcIntentQuota } : {}),
     ...(fortuneTales ? { fortuneTales } : {}),
     ...(livingNpcEntities ? { livingNpcEntities } : {}),
+    ...(livingNpcStage2 ? { livingNpcStage2 } : {}),
     ...(sectPeerGrowth ? { sectPeerGrowth } : {}),
     ...(npcRealmBaselines ? { npcRealmBaselines } : {})
   };
@@ -1038,6 +1045,7 @@ export function saveWorld(w: WorldState): void {
   /* ★ T-191：机缘自述账。全量路径同样无条件对齐到库（没有 ⇒ 写空串） */
   upsertMeta.run(FORTUNE_TALES_KEY, serializeFortuneTales(w.fortuneTales));
   upsertMeta.run(LIVING_NPC_ENTITIES_META_KEY, serializeLivingNpcEntities(w.livingNpcEntities));
+  upsertMeta.run(LIVING_NPC_STAGE2_META_KEY, serializeLivingNpcStage2(w.livingNpcStage2));
   if (w.sectPeerGrowth) { upsertMeta.run(PEER_GROWTH_META_KEY, JSON.stringify(w.sectPeerGrowth)); bump('worldMetaWriteCount'); }
   if (w.npcRealmBaselines) upsertMeta.run(NPC_REALM_BASELINES_KEY, JSON.stringify(w.npcRealmBaselines));
   bump('worldMetaWriteCount');
@@ -1291,6 +1299,10 @@ export function saveWorldDelta(w: WorldState): void {
           break;
         case 'livingNpcEntities':
           upsertMeta.run(LIVING_NPC_ENTITIES_META_KEY, serializeLivingNpcEntities(w.livingNpcEntities));
+          bump('worldMetaWriteCount');
+          break;
+        case 'livingNpcStage2':
+          upsertMeta.run(LIVING_NPC_STAGE2_META_KEY, serializeLivingNpcStage2(w.livingNpcStage2));
           bump('worldMetaWriteCount');
           break;
       }

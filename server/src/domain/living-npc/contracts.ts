@@ -17,7 +17,64 @@ export type LivingNpcPluginId =
   | 'world_migration'
   | 'lifecycle_metabolism'
   | 'entity_ledger'
+  | 'npc_rivalry'
+  | 'npc_succession'
+  | 'npc_craft_service'
   | (string & {});
+
+/** NPC 间恩怨/冲突记录（支持玩家介入调停或站队）。 */
+export interface NpcConflictRecord {
+  readonly id: string;
+  readonly npcA: string;
+  readonly npcB: string;
+  readonly loc: string;
+  readonly kind: 'feud' | 'price_clash' | 'turf_dispute';
+  readonly summary: string;
+  status: 'open' | 'mediated' | 'sided_a' | 'sided_b' | 'expired';
+  readonly createdDay: number;
+  readonly createdTick: number;
+  readonly expiresDay: number;
+  resolvedByPlayerId?: string;
+  resolvedDay?: number;
+}
+
+/** 寿终或远游 NPC 的衣钵/旧物承接记录。 */
+export interface NpcSuccessionRecord {
+  readonly id: string;
+  readonly fromNpcId: string;
+  readonly fromNpcName: string;
+  readonly cause: 'dead' | 'departed';
+  readonly heirNpcId: string;
+  readonly heirNpcName: string;
+  readonly loc: string;
+  readonly heirloomItems: string[];
+  readonly legacyGoal: string;
+  readonly day: number;
+  readonly tick: number;
+}
+
+/** 基于 NPC 实体账本缺料/伤势自然长出的悬赏单。 */
+export interface NpcCraftBounty {
+  readonly id: string;
+  readonly npcId: string;
+  readonly loc: string;
+  readonly itemName: string;
+  readonly count: number;
+  readonly rewardStones: number;
+  readonly reason: string;
+  status: 'open' | 'fulfilled' | 'expired';
+  readonly createdDay: number;
+  readonly expiresDay: number;
+  fulfilledByPlayerId?: string;
+  fulfilledDay?: number;
+}
+
+/** 第二阶段活世界生态状态（惰性存放在 world_meta['living_npc_stage2']，零 DDL 迁移）。 */
+export interface LivingNpcStage2State {
+  conflicts: NpcConflictRecord[];
+  successions: NpcSuccessionRecord[];
+  bounties: NpcCraftBounty[];
+}
 
 /** 轻量 NPC 实体账本单条记录（惰性存放在 world_meta['living_npc_entities']）。 */
 export interface NpcEntityRecord {

@@ -57,7 +57,8 @@ export const STRUCTURED_RESULT_KINDS: ReadonlySet<string> = new Set([
   'sect_affair_gen',
   'dynamic_sect_forge',
   'hidden_clan_forge',
-  'dynamic_place_forge'
+  'dynamic_place_forge',
+  'living_npc_voice'
 ]);
 
 export function isStructuredKind(kind: string): boolean {

@@ -142,7 +142,8 @@ export type WorldMetaPart =
   | 'fortuneTales'
   | 'npcRealmBaselines'
   | 'sectPeerGrowth'
-  | 'livingNpcEntities';
+  | 'livingNpcEntities'
+  | 'livingNpcStage2';
 
 /**
  * **一轮持久化要写哪些东西。**

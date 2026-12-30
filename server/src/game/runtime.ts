@@ -352,7 +352,7 @@ import { createRealmAiRunner, overlayRealmAiText, type RealmAiRunner } from './r
 import { createSummaryRunner, createSessionSummarySink, type SummaryRunner, type SummaryRunnerStatus } from './summary-runner.ts';
 import { deliverLetter, reunionAfterLetter, recordReunion } from './personal-letter.ts';
 import { describeLivingNpc } from '../domain/living-npc/index.ts';
-import { runLivingNpcPlayerActionHooks } from './living-npc/index.ts';
+import { runLivingNpcPlayerActionHooks, schedulePolishLivingWorldEvents } from './living-npc/index.ts';
 import { disabledLivingNpcPluginsFromEnv } from '../shared/world-modules.ts';
 import { tellClue } from './world-inquiry.ts';
 import { LEGACY_STORY_TEXT_ENABLED } from '../shared/config.ts';
@@ -2178,6 +2178,7 @@ function commitWorldEvolution() {
 function finishWorldEvolution(boundary:ReturnType<typeof commitWorldEvolution>):void {
   const {batch,npcBefore,result}=boundary;if(!batch)return;
   polishCommitted(batch);
+  schedulePolishLivingWorldEvents(WORLD, batch.authoritative, batch.ids);
   /*
    * ★ T-062：认知**带外**投递（fire-and-forget）。
    * 位置三条讲究：① **COMMIT 之后**（回滚的批次不派发）；② 不 await、不返回；

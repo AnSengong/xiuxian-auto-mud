@@ -2733,6 +2733,8 @@ export interface WorldState {
   livingNpcDisabledPlugins?: readonly string[];
   /** 轻量 NPC 实体账本（灵石档/伤势/持有物/商铺供货，落盘于 world_meta['living_npc_entities']，惰性写入）。 */
   livingNpcEntities?: Record<string, import('./living-npc/contracts.ts').NpcEntityRecord>;
+  /** 活世界二期生态状态（NPC 间冲突调停 / 寿终衣钵承接 / 缺料悬赏，落盘于 world_meta['living_npc_stage2']，惰性写入）。 */
+  livingNpcStage2?: import('./living-npc/contracts.ts').LivingNpcStage2State;
   /** Runtime assembly enables peer life on every boot; pure unassembled worlds remain inert. Not persisted. */
   sectPeerLife?: boolean;
   /**

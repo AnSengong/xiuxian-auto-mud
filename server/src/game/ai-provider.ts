@@ -195,7 +195,7 @@ function isChatWire(endpoint: string): boolean {
 const STRUCTURED_KINDS: ReadonlySet<string> = new Set([
   'cognition', 'quest_proposal', 'social_scene', 'playtest_agent', 'npc_life_ai_arc',
   'free_encounter_proposal', 'host_daily_intent', 'npc_persona_seed', 'player_trait_forge',
-  'town_gazette', 'sect_affair_gen', 'dynamic_sect_forge', 'hidden_clan_forge', 'dynamic_place_forge'
+  'town_gazette', 'sect_affair_gen', 'dynamic_sect_forge', 'hidden_clan_forge', 'dynamic_place_forge', 'living_npc_voice'
 ]);
 
 /** 独立项目：自由奇遇提案的严格 JSON 契约（Validator 在 game/free-encounter.ts）。 */
@@ -241,6 +241,7 @@ function buildStyledWorldPrompt(
     | 'dynamic_sect_forge'
     | 'hidden_clan_forge'
     | 'dynamic_place_forge'
+    | 'living_npc_voice'
 ): string {
   const v = activeWorldStyle().voice;
   if (kind === 'free_encounter_result') {
@@ -299,6 +300,12 @@ function buildStyledWorldPrompt(
       + `"nodes":[{"name":"2~6字纯中文${v.nameStyle}地名","desc":"28~100字场景白描"}],"feature_name":"2~8字奇物名","feature_desc":"18~70字奇物白描",`
       + '"poem_line":"可选8~18字水墨卷轴古风题跋诗句","palette":"可选：mist_jade|autumn_ink|twilight_indigo|crimson_dusk|moon_silver|amber_earth"}。'
       + `硬约束：nodes 数组长度必须精确等于 node_count；各格地名互不相同且严禁与 existing_names 重名；discovery_receipt 严禁直接出现任何 node.name（必须用 {place} 代替）；禁用「不是……而是……」句式；${v.guardPromptRule}，不得声称已发物品、灵石或必胜。`;
+  }
+  if (kind === 'living_npc_voice') {
+    return `你是${v.genreLabel}的活世界人物润色执笔器。用户提供一段已落库的规则事件事实（scene、npc_name、other_name、loc、mood、honorific、rule_facts）。`
+      + `请在不改变任何事实、不增减任何数字与物品的前提下，将其润色成贴合人物心绪与称呼的克制古风正文（文风：${v.proseTone}）。`
+      + '只输出一个 JSON 对象本身，不得包含解释、Markdown 或代码块标记，严格只有一主键：{"text":"24~140字纯中文正文"}。'
+      + `硬约束：不得新增任何未提及的人物、地名、功法、物品或数字；禁用「不是……而是……」句式；${v.guardPromptRule}；书信类保持简短得体的尺素口吻，其余保持第三人称或自然白描。`;
   }
   if (kind === 'hidden_clan_forge') {
     return `你是${v.genreLabel}的隐世修真世家底蕴执笔器。用户提供一座隐世家族的姓氏（surname）、秘传流派、入世立场、隐匿地貌与关联宗门。`
@@ -590,7 +597,7 @@ function systemFor(kind: string): string {
   if (kind === 'free_encounter_result' || kind === 'host_daily_intent' || kind === 'host_travel_note'
     || kind === 'npc_persona_seed' || kind === 'player_trait_forge' || kind === 'town_gazette'
     || kind === 'sect_affair_gen' || kind === 'dynamic_sect_forge' || kind === 'hidden_clan_forge'
-    || kind === 'dynamic_place_forge') {
+    || kind === 'dynamic_place_forge' || kind === 'living_npc_voice') {
     return buildStyledWorldPrompt(kind);
   }
   return STRUCTURED_KINDS.has(kind) ? SYSTEM_JSON : SYSTEM_TEXT;

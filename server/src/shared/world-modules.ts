@@ -19,6 +19,7 @@ export type WorldModuleId =
   | 'dynamic_sects'
   | 'hidden_clans'
   | 'dynamic_map'
+  | 'living_npc_voice'
   | 'host_daily_ai'
   | 'free_encounter';
 
@@ -95,6 +96,15 @@ export const WORLD_MODULE_REGISTRY: readonly WorldModuleDescriptor[] = Object.fr
     aiKinds: ['dynamic_place_forge'],
     slot: 'fast',
     fallbackDesc: '关闭 AI 时保留规则拓扑、锚点门禁/生态继承、深处奇物与确定性古风地名白描兜底'
+  }),
+  Object.freeze({
+    id: 'living_npc_voice',
+    label: '活世界 NPC 叙事润色（续信/纠纷/衣钵/挚交宿敌）',
+    phase: '活世界扩展',
+    envFlag: 'WORLD_MOD_LIVING_NPC_VOICE_AI',
+    aiKinds: ['living_npc_voice'],
+    slot: 'fast',
+    fallbackDesc: '关闭 AI 或超时/校验拒收时静默保留已落库的规则模板原文，零数值影响'
   }),
   Object.freeze({
     id: 'host_daily_ai',
@@ -252,6 +262,34 @@ export const LIVING_NPC_PLUGIN_REGISTRY: readonly LivingNpcPluginDescriptor[] = 
     label: '实体账本交互联动',
     envFlag: 'LIVING_NPC_MOD_ENTITY_SYNC',
     description: '赠礼入账、疗伤丹治伤加羁绊、竞拍入账与熟客报价联动'
+  }),
+  Object.freeze({
+    id: 'npc_rivalry',
+    layer: 'domain',
+    label: 'NPC 间恩怨冲突与调停站队',
+    envFlag: 'LIVING_NPC_MOD_NPC_RIVALRY',
+    description: 'NPC 间基于信任分歧产生真实纠纷事件，玩家可当场劝和调停或选边站队'
+  }),
+  Object.freeze({
+    id: 'npc_succession',
+    layer: 'domain',
+    label: '寿终衣钵承接与旧物托付',
+    envFlag: 'LIVING_NPC_MOD_NPC_SUCCESSION',
+    description: 'NPC 寿终或远游后将标志旧物与未竟执念托付给亲近继承人并留世间传承'
+  }),
+  Object.freeze({
+    id: 'npc_craft_service',
+    layer: 'domain',
+    label: '实体缺料悬赏与带料定制',
+    envFlag: 'LIVING_NPC_MOD_NPC_CRAFT_SERVICE',
+    description: '依据实体账本缺料/伤势自动发悬赏，并支持向药师/铁匠/道士带料定制丹器符箓'
+  }),
+  Object.freeze({
+    id: 'living_npc_voice',
+    layer: 'game',
+    label: '活世界 NPC 事件 AI 润色层',
+    envFlag: 'WORLD_MOD_LIVING_NPC_VOICE_AI',
+    description: '按需对动态续信、纠纷调停、寿终衣钵与挚交宿敌台词做防幻觉快模型润色（失败回退规则原文）'
   })
 ]);
 

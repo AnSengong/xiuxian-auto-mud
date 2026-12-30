@@ -576,12 +576,19 @@ export interface DynamicPlaceForgeView {
   readonly loc: string;
 }
 
+/** 活世界 NPC 叙事润色（动态续信 / 纠纷调停 / 寿终衣钵 / 挚交宿敌台词）：只给已落库规则事实，不改数值。 */
+export interface LivingNpcVoiceView {
+  readonly kind: 'living_npc_voice';
+  readonly ruleText: string;
+  readonly loc: string;
+}
+
 export type AgentView =
   | LifeAiArcView | MentorGuidanceView | DialogueView | NarrativeView | CognitionView | ReplyView | AmbientChatView | QuestProposalView
   | SocialSceneView | FortuneTaleView | MemorySummaryView | SectFacilityVoiceView | SectDeedRetellVoiceView | SectTaskVoiceView | SectProactiveVoiceView | PlaytestAgentView | SectRumorReasonView | AuctionVoiceView
   | AuctionBidDecisionView | ChatAdjudicationView | FreeEncounterView | FreeEncounterResultView
   | HostDailyIntentView | HostTravelNoteView | NpcPersonaSeedView | PlayerTraitForgeView | TownGazetteView
-  | SectAffairGenView | DynamicSectForgeView | HiddenClanForgeView | DynamicPlaceForgeView;
+  | SectAffairGenView | DynamicSectForgeView | HiddenClanForgeView | DynamicPlaceForgeView | LivingNpcVoiceView;
 
 /**
  * 还没有视图的 kind。它们的请求**造不出上下文**（拿不到符合契约的 view）。

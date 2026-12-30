@@ -12,6 +12,9 @@ import { worldMigrationPlugin } from './plugins/world-migration.ts';
 import { moodAndGoalsPlugin } from './plugins/mood-and-goals.ts';
 import { entityLedgerPlugin } from './plugins/entity-ledger.ts';
 import { lifecycleMetabolismPlugin } from './plugins/lifecycle-metabolism.ts';
+import { npcRivalryPlugin } from './plugins/npc-rivalry.ts';
+import { npcSuccessionPlugin } from './plugins/npc-succession.ts';
+import { npcCraftServicePlugin } from './plugins/npc-craft-service.ts';
 
 let installed = false;
 
@@ -25,6 +28,9 @@ export function ensureBuiltinLivingNpcPlugins(): void {
   registerLivingNpcPlugin(moodAndGoalsPlugin);
   registerLivingNpcPlugin(entityLedgerPlugin);
   registerLivingNpcPlugin(lifecycleMetabolismPlugin);
+  registerLivingNpcPlugin(npcRivalryPlugin);
+  registerLivingNpcPlugin(npcSuccessionPlugin);
+  registerLivingNpcPlugin(npcCraftServicePlugin);
 }
 
 // 模块加载时即自动注册内置插件（零副作用、零 IO、受 world.livingNpcEcosystem 门控）
@@ -61,3 +67,31 @@ export {
   shopStockLabelOf,
   stonesTierLabelOf
 } from './plugins/entity-ledger.ts';
+export {
+  LIVING_NPC_STAGE2_META_KEY,
+  ensureStage2State,
+  parseLivingNpcStage2,
+  serializeLivingNpcStage2,
+  stage2StateOf,
+  touchStage2State
+} from './stage2-store.ts';
+export {
+  CONFLICT_DURATION_DAYS,
+  MAX_OPEN_NPC_CONFLICTS,
+  openConflictsOf,
+  openNpcConflict
+} from './plugins/npc-rivalry.ts';
+export {
+  settleNpcSuccession,
+  successionsOf
+} from './plugins/npc-succession.ts';
+export {
+  BOUNTY_DURATION_DAYS,
+  CRAFT_RECIPES,
+  MAX_OPEN_CRAFT_BOUNTIES,
+  craftRecipesForNpc,
+  craftSpecialtyOf,
+  openBountiesOf,
+  postCraftBountyForNpc,
+  type CraftRecipeSpec
+} from './plugins/npc-craft-service.ts';
