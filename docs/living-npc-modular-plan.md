@@ -95,6 +95,12 @@
 | **15** | `npc_mentorship` | `npc-mentorship.ts` | **名师指点与师徒传承脉络**：识别镇中匠师/前辈与高境持久活人所擅科目（丹道/锻器/符阵/吐纳/剑意）；NPC 间可自发结成有界师徒脉络（全服上限 6 对），并在 `npc_succession` 寿终托付时享有衣钵第一顺位；玩家可经 `POST /api/host/living-npc/guidance` 请益得修为（经 `grantInTransaction` 守界发奖、挚交免礼、每日限 1 次、累计 3 次授「记名受业」）。 |
 | **16** | `npc_rumor_network` | `npc-rumor-network.ts` | **市井风闻与熟人打听网**：自动采撷全服公开活世界事实（聚会/纠纷/悬赏/衣钵/师承/破境）并在同地清醒活人间口耳相传（货郎、王掌柜、茶博士、乞儿传播更快）；玩家可经 `POST /api/host/living-npc/rumor` 向在场活人打听风闻与已相识故人去处（零剧透陌生人与玩家隐私、每 NPC 每日限 2 次）。 |
 
+### 阶段 E · 四期全景闭环与「众生世相」总览（生态脉搏反哺 + 托管感知 + 全服总览弹窗）
+
+- **全局脉搏反哺 6 大核心系统**：`server/src/game/world-pulse.ts` 汇总 `livingHighlights`（严格认人脱敏、零玩家隐私、至多 3 条），统一喂给随机奇遇（`free-encounter.ts`）、周期镇志（`town-gazette-service.ts`）、NPC 自由对话（`dialogue-context.ts`）、久别回归摘要（`return-summary.ts` 的 `kind: 'living'` 播报）与托管日常（`host-daily-ai.ts`）。
+- **托管日常安全感知**：`host-daily-ai.ts` 在 `travel` + `dailyAi` 模式下，优先把相邻地界的公开雅集推荐为安全绕道目标（绝不越权消费资源），在雅集/纠纷现场温和提升搭话权重并把 `living_world_highlights` 写入 `host_daily_intent` 载荷。
+- **「众生世相」全服活世界生态总览弹窗**：扩展 `GET /api/host/living-npc/world` 输出全服 `worldConflicts` / `recentRumors`（均按认人规则脱敏）/ `worldGatherings` / `openBounties` / `recentLineages` / `recentSuccessions` / `pluginSummary`（16 插件实时运行态）；前端新增 `web/src/modals/living-world.ts` 与右栏快捷入口，支持同地一键赴会/调停/交料、异地一键「赶路前往」。
+
 ---
 
 ## 四、持久化、API 与前端透出

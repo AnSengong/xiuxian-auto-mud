@@ -52,6 +52,11 @@ function renderLifeSection(engine: Record<string, unknown>): string {
     <div class="section-title life-head">
       <span class="life-title">修仙纪 · 尺素</span>
       <span class="life-actions">
+        ${(() => {
+          const lw = rec(state.status.livingNpcWorld);
+          const lwCnt = arr(lw.worldGatherings).length + arr(lw.worldConflicts).length + arr(lw.openBounties).length;
+          return `<button class="btn small" data-act="open-living-world" title="查看全服节令雅集、江湖纠纷、急料悬赏、师承衣钵与市井风闻">众生世相${lwCnt > 0 ? `（${lwCnt}）` : ''}</button>`;
+        })()}
         <button class="btn small" data-act="open-bonds">故人与宿敌</button>
         <button class="btn small" data-act="open-bio">翻阅传记</button>
       </span>

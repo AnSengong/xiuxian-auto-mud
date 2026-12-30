@@ -520,7 +520,8 @@ function worldContext(p:Player,source:EventSource,focusNpcId?:string) {
         ...(pulse.activeIncidents.length ? { active_incidents: pulse.activeIncidents.map(i => i.summary) } : {}),
         ...(pulse.majorWorldIncidents.length ? { major_world_incidents: pulse.majorWorldIncidents.map(i => `${i.title}（${i.phase}）`) } : {}),
         ...(pulse.situationHighlights.length ? { situation_highlights: pulse.situationHighlights } : {}),
-        ...(pulse.localScarce.length ? { local_scarce_resources: pulse.localScarce.map(s => s.title) } : {})
+        ...(pulse.localScarce.length ? { local_scarce_resources: pulse.localScarce.map(s => s.title) } : {}),
+        ...(pulse.livingHighlights.length ? { living_world_highlights: pulse.livingHighlights } : {})
       }
     } : {}),
     aspiration_lens:ASPIRATION_LENSES[state.aspiration],

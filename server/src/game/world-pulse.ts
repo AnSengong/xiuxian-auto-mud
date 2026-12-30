@@ -12,8 +12,16 @@
 import { activeIncident } from '../domain/incident.ts';
 import { INCIDENTS } from '../domain/data/incidents.ts';
 import { factionOf } from '../domain/data/factions.ts';
+import { displayNameOf } from '../domain/acquaintance.ts';
+import { npcDefOf } from '../domain/npc-registry.ts';
 import { LOCATIONS } from '../domain/world-data.ts';
 import { INCIDENT_KINDS, type Player, type WorldState } from '../domain/types.ts';
+import {
+  activeLineagesOf,
+  openConflictsOf,
+  openGatheringsOf,
+  successionsOf
+} from '../domain/living-npc/index.ts';
 import { worldIncidentEnabled, worldIncidentView } from './world-incident-runtime.ts';
 import { listOpenScarceAtLocation } from './scarce-resources.ts';
 import { activeClanCampaignSummaries } from './clan-campaigns-service.ts';
@@ -42,6 +50,7 @@ export interface GlobalWorldPulse {
   majorWorldIncidents: MajorWorldIncidentPulse[];
   situationHighlights: string[];
   localScarce: LocalScarcePulse[];
+  livingHighlights: string[];
 }
 
 const BAND_LABEL: Readonly<Record<string, string>> = {
@@ -81,6 +90,45 @@ function situationHighlightsOf(w: WorldState): string[] {
     if (line) out.push(`郡府告示：${line.slice(0, 36)}`);
   }
   return out.slice(0, 3);
+}
+
+function livingNameFor(w: WorldState, player: Player | undefined, npcId: string, fallback: string): string {
+  if (player) return displayNameOf(w, player, npcId);
+  return npcDefOf(w, npcId)?.name ?? fallback;
+}
+
+/** 汇总活世界 NPC 公开动态摘要（最多 3 条，严禁混入玩家隐私；对未相识人物按认人规则脱敏）。 */
+function livingHighlightsOf(w: WorldState, player?: Player): string[] {
+  if (w.livingNpcEcosystem !== true) return [];
+  const out: string[] = [];
+
+  for (const g of openGatheringsOf(w)) {
+    const locName = LOCATIONS[g.loc]?.name ?? g.loc;
+    out.push(`${locName}正举行「${g.title}」`);
+    if (out.length >= 3) return out;
+  }
+  for (const c of openConflictsOf(w)) {
+    const locName = LOCATIONS[c.loc]?.name ?? c.loc;
+    const nameA = livingNameFor(w, player, c.npcA, c.npcA);
+    const nameB = livingNameFor(w, player, c.npcB, c.npcB);
+    out.push(`${locName}有${nameA}与${nameB}相争未罢`);
+    if (out.length >= 3) return out;
+  }
+  for (const l of activeLineagesOf(w).slice().reverse()) {
+    if (w.day - l.day > 2) continue;
+    const locName = LOCATIONS[l.loc]?.name ?? l.loc;
+    const mName = livingNameFor(w, player, l.masterNpcId, l.masterName);
+    const aName = livingNameFor(w, player, l.apprenticeNpcId, l.apprenticeName);
+    out.push(`${locName}的${mName}收了${aName}为记名弟子`);
+    if (out.length >= 3) return out;
+  }
+  for (const s of successionsOf(w).slice().reverse()) {
+    if (w.day - s.day > 2) continue;
+    const heirName = livingNameFor(w, player, s.heirNpcId, s.heirNpcName);
+    out.push(`${s.fromNpcName}离去前将旧物托付给了${heirName}`);
+    if (out.length >= 3) return out;
+  }
+  return out;
 }
 
 /** 汇总当前公开全局大事件与世局脉搏（严格裁剪，不泄露任何他人私密数据）。 */
@@ -126,15 +174,17 @@ export function activeGlobalPulseOf(
 
   const situationHighlights = situationHighlightsOf(w);
   const localScarce = opts.loc ? listOpenScarceAtLocation(opts.loc) : [];
+  const livingHighlights = livingHighlightsOf(w, opts.player);
 
-  return { activeIncidents, majorWorldIncidents, situationHighlights, localScarce };
+  return { activeIncidents, majorWorldIncidents, situationHighlights, localScarce, livingHighlights };
 }
 
 export function hasGlobalPulse(p: GlobalWorldPulse): boolean {
   return p.activeIncidents.length > 0
     || p.majorWorldIncidents.length > 0
     || p.situationHighlights.length > 0
-    || p.localScarce.length > 0;
+    || p.localScarce.length > 0
+    || p.livingHighlights.length > 0;
 }
 
 /** 生成至多一句简短（≤44字）的公开大事件提示，供 NPC 自由对话在预算内引用。 */
@@ -148,6 +198,9 @@ export function publicGlobalCueLine(w: WorldState, loc: string, player?: Player)
   }
   if (pulse.situationHighlights.length > 0) {
     return pulse.situationHighlights[0]!.slice(0, 44);
+  }
+  if (pulse.livingHighlights.length > 0) {
+    return pulse.livingHighlights[0]!.slice(0, 44);
   }
   return null;
 }

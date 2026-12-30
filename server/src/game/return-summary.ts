@@ -52,7 +52,7 @@ export interface ReturnSummary {
     nearLimit: boolean;
     worldYearsElapsed: number;
   };
-  globalAlerts: Array<{ kind: 'incident' | 'world_incident' | 'situation'; title: string; summary: string }>;
+  globalAlerts: Array<{ kind: 'incident' | 'world_incident' | 'situation' | 'living'; title: string; summary: string }>;
   hasUpdates: boolean;
   badgeCount: number;
 }
@@ -153,8 +153,9 @@ export function buildReturnSummary(playerId: string): ReturnSummary | null {
   const globalAlerts: ReturnSummary['globalAlerts'] = [
     ...pulse.activeIncidents.map(i => ({ kind: 'incident' as const, title: `${i.locName}异变`, summary: i.summary })),
     ...pulse.majorWorldIncidents.map(i => ({ kind: 'world_incident' as const, title: i.title, summary: `当前阶段：${i.phase}` })),
-    ...pulse.situationHighlights.map(line => ({ kind: 'situation' as const, title: '世局动向', summary: line }))
-  ].slice(0, 5);
+    ...pulse.situationHighlights.map(line => ({ kind: 'situation' as const, title: '世局动向', summary: line })),
+    ...pulse.livingHighlights.slice(0, 2).map(line => ({ kind: 'living' as const, title: '众生世相', summary: line }))
+  ].slice(0, 6);
   return {
     worldTick: w.tick,
     worldDay: w.day,

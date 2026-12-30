@@ -37,13 +37,14 @@
     "verify:living-eco": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-living-npc-ecosystem.ts",
     "verify:living-s2": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-living-npc-stage2.ts",
     "verify:living-s3": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-living-npc-stage3.ts",
+    "verify:living-s4": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/verify-living-npc-stage4.ts",
     "demo:world": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/demo-random-world.ts",
     "demo:world:live": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/demo-random-world.ts --live",
     "soak:hm": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/soak-hallucination-memory.ts",
     "soak:12h": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/soak-all-12h.ts",
     "sim:living-1h": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/sim-living-world-1h.ts --duration-min 60",
     "sim:journey-2h": "node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/sim-full-journey-2h.ts --duration-min 120",
-    "verify:features": "npm run verify:scarce && npm run verify:chronicle && npm run verify:summary && npm run verify:aspiration && npm run verify:policy && npm run verify:bonds && npm run verify:age && npm run verify:daily && npm run verify:living && npm run verify:npc && npm run verify:traits && npm run verify:town && npm run verify:sects && npm run verify:world-shift && npm run verify:consistency && npm run verify:multiplayer && npm run verify:incidents && npm run verify:clans && npm run verify:campaigns && npm run verify:party && npm run verify:npc-interact && npm run verify:map && npm run verify:map-p2 && npm run verify:living-eco && npm run verify:living-s2 && npm run verify:living-s3",
+    "verify:features": "npm run verify:scarce && npm run verify:chronicle && npm run verify:summary && npm run verify:aspiration && npm run verify:policy && npm run verify:bonds && npm run verify:age && npm run verify:daily && npm run verify:living && npm run verify:npc && npm run verify:traits && npm run verify:town && npm run verify:sects && npm run verify:world-shift && npm run verify:consistency && npm run verify:multiplayer && npm run verify:incidents && npm run verify:clans && npm run verify:campaigns && npm run verify:party && npm run verify:npc-interact && npm run verify:map && npm run verify:map-p2 && npm run verify:living-eco && npm run verify:living-s2 && npm run verify:living-s3 && npm run verify:living-s4",
     "smoke": "node --experimental-strip-types --experimental-sqlite --disable-warning=ExperimentalWarning scripts/live-smoke.ts"
   },
   "engines": {

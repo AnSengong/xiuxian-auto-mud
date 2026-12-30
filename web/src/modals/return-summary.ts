@@ -40,7 +40,12 @@ export function renderSummaryModalHtml(): string {
         ${num(pending.openScarceBidCount) > 0 ? `<div>已报名待裁定争锋：${num(pending.openScarceBidCount)} 处</div>` : ''}
         ${!sealed.length && !str(pending.freeEncounterTitle) && !str(pending.activeChainTitle) && !num(pending.pendingRewardCount) && !num(pending.openScarceBidCount) ? '<span class="muted">暂无待处理事项。</span>' : ''}
       </div>
-      ${alerts.length ? `<div class="section-title">天下大势与异动播报</div>${alerts.map(a => `<div class="item-row"><span><strong>${esc(str(a.title))}</strong>${str(a.summary) ? ` · ${esc(localizeIncidentText(str(a.summary)))}` : ''}</span></div>`).join('')}` : ''}
+      ${alerts.length ? `<div class="section-title">天下大势与众生世相播报</div>${alerts.map(a => {
+        const k = str(a.kind);
+        const cls = k === 'living' ? 'good' : k === 'incident' ? 'warn' : 'world';
+        const tag = k === 'living' ? '世相' : k === 'incident' ? '异变' : k === 'world_incident' ? '大势' : '世局';
+        return `<div class="item-row"><span><span class="chip ${cls}">${tag}</span> <strong>${esc(str(a.title))}</strong>${str(a.summary) ? ` · ${esc(localizeIncidentText(str(a.summary)))}` : ''}</span></div>`;
+      }).join('')}` : ''}
       ${changes.length ? `<div class="section-title">期间世事（仅本人亲历与公开）</div>${changes.map(c => `<div class="item-row"><span>${str(c.locName) ? `【${esc(str(c.locName))}】` : ''}${esc(humanizeIsoTimestamps(str(c.text)))}</span><span class="muted small">刻 ${num(c.tick)}</span></div>`).join('')}` : ''}
       ${scarce.length ? `<div class="section-title">期间稀缺争锋结果</div>${scarce.map(s => `<div class="item-row"><span>${esc(str(s.title))}（${s.claimStatus === 'won' ? '已夺得' : '已错过'}）· ${esc(str(s.reason))}${s.claimStatus !== 'won' ? `；可往${esc(str(s.fallbackLocName))}` : ''}</span></div>`).join('')}` : ''}
       ${chron.length ? `<div class="section-title">期间新记修仙纪</div>${chron.map(c => `<div class="item-row"><span>${esc(str(c.title))}</span><span class="muted small">第 ${num(c.day)} 日</span></div>`).join('')}` : ''}

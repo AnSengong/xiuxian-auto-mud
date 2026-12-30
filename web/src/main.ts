@@ -21,6 +21,7 @@ import { renderSettingsModalHtml } from './modals/settings.ts';
 import { renderBioModalHtml } from './modals/biography.ts';
 import { renderSummaryModalHtml } from './modals/return-summary.ts';
 import { renderBondsModalHtml } from './modals/bonds.ts';
+import { renderLivingWorldModalHtml } from './modals/living-world.ts';
 import { renderAccountModalHtml } from './modals/account.ts';
 import { renderMapModalHtml } from './modals/map.ts';
 import { renderHotkeysModalHtml } from './modals/hotkeys.ts';
@@ -246,6 +247,7 @@ function renderModals(): void {
     + renderBioModalHtml()
     + renderSummaryModalHtml()
     + renderBondsModalHtml()
+    + renderLivingWorldModalHtml()
     + renderMapModalHtml()
     + renderHotkeysModalHtml()
     + renderBreakthroughModalHtml();
@@ -857,6 +859,7 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     state.mapOpen = false;
     state.mapSelectedLoc = '';
     state.bondsOpen = false;
+    state.livingWorldOpen = false;
     state.talkTargetId = '';
     state.npcActionView = null;
     state.npcActionSubTab = '';
@@ -1499,6 +1502,22 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
     renderModals();
     void api.bonds().then(r => { if (r.ok && r.data) state.bondsData = arr(r.data.bonds).map(rec); renderModals(); });
   },
+  'open-living-world': () => {
+    state.livingWorldOpen = true;
+    renderModals();
+    void api.livingNpcWorld().then(r => { if (r.ok && r.data) state.livingWorldData = rec(r.data); renderModals(); });
+  },
+  'refresh-living-world': () => {
+    void api.livingNpcWorld().then(r => { if (r.ok && r.data) state.livingWorldData = rec(r.data); renderModals(); });
+  },
+  'living-world-tab': (el) => {
+    const t = el.dataset.tab ?? 'all';
+    if (t === 'all' || t === 'gatherings' || t === 'conflicts' || t === 'bounties' || t === 'legacy' || t === 'rumors') {
+      state.livingWorldTab = t;
+      renderModals();
+    }
+  },
+  'close-living-world': () => { state.livingWorldOpen = false; renderModals(); },
   'trait-forge': (el) => {
     const id = el.dataset.id ?? '';
     void withBusy(async () => {
@@ -1655,6 +1674,11 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
       const d = rec(r.data);
       const msg = str(d.text) || (r.ok && d.ok ? '已介入此桩纠纷' : '调停未成：' + (str(d.error) || r.error || 'unknown'));
       if (r.ok && d.ok) pushLog({ key: `mediate:${conflictId}:${Date.now()}`, kind: 'fact', tag: '江湖调停', text: msg });
+      if (state.livingWorldOpen) {
+        const lw = await api.livingNpcWorld();
+        if (lw.ok && lw.data) state.livingWorldData = rec(lw.data);
+        renderModals();
+      }
       showToast(msg, !(r.ok && d.ok));
     }, '居中周旋中…');
   },
@@ -1666,6 +1690,11 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
       const d = rec(r.data);
       const msg = str(d.text) || (r.ok && d.ok ? '已交付悬赏物资' : '悬赏交付失败：' + (str(d.error) || r.error || 'unknown'));
       if (r.ok && d.ok) pushLog({ key: `bounty:${bountyId}:${Date.now()}`, kind: 'fact', tag: '解囊交料', text: msg });
+      if (state.livingWorldOpen) {
+        const lw = await api.livingNpcWorld();
+        if (lw.ok && lw.data) state.livingWorldData = rec(lw.data);
+        renderModals();
+      }
       showToast(msg, !(r.ok && d.ok));
     }, '清点交料中…');
   },
@@ -1689,6 +1718,11 @@ const handlers: Record<string, (el: HTMLElement) => void> = {
       const d = rec(r.data);
       const msg = str(d.text) || (r.ok && d.ok ? '已赴雅集盛会' : '赴会未成：' + (str(d.error) || r.error || 'unknown'));
       if (r.ok && d.ok) pushLog({ key: `gath:${gatheringId}:${Date.now()}`, kind: 'fact', tag: '节令雅集', text: msg });
+      if (state.livingWorldOpen) {
+        const lw = await api.livingNpcWorld();
+        if (lw.ok && lw.data) state.livingWorldData = rec(lw.data);
+        renderModals();
+      }
       showToast(msg, !(r.ok && d.ok));
     }, '步入会场中…');
   },
@@ -2091,6 +2125,7 @@ document.addEventListener('click', (ev) => {
   if (target.dataset.mask === 'bio') { state.bioOpen = false; renderModals(); return; }
   if (target.dataset.mask === 'summary') { state.summaryOpen = false; renderModals(); return; }
   if (target.dataset.mask === 'bonds') { state.bondsOpen = false; renderModals(); return; }
+  if (target.dataset.mask === 'living-world') { state.livingWorldOpen = false; renderModals(); return; }
   if (target.dataset.mask === 'map') { state.mapOpen = false; state.mapSelectedLoc = ''; renderModals(); return; }
   if (target.dataset.mask === 'hotkeys') { state.hotkeysOpen = false; renderModals(); return; }
   if (target.dataset.mask === 'breakthrough') { state.breakthroughOpen = false; renderModals(); return; }
@@ -2412,6 +2447,7 @@ document.addEventListener('keydown', (ev) => {
     state.bioOpen = false;
     state.summaryOpen = false;
     state.bondsOpen = false;
+    state.livingWorldOpen = false;
     state.mapOpen = false;
     state.mapSelectedLoc = '';
     state.hotkeysOpen = false;

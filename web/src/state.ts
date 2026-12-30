@@ -38,6 +38,7 @@ export type LogFilter = 'all' | 'encounter' | 'dialogue' | 'combat';
 export type ThemeMode = 'paper' | 'ink';
 export type FontScale = 'sm' | 'md' | 'lg';
 export type BondsFilter = 'all' | 'ally' | 'rival' | 'here';
+export type LivingWorldTab = 'all' | 'gatherings' | 'conflicts' | 'bounties' | 'legacy' | 'rumors';
 export type BagFilter = 'all' | 'use' | 'equip' | 'other';
 
 export interface StatSnapshot {
@@ -178,6 +179,9 @@ export interface AppState {
   bondsOpen: boolean;
   bondsData: Rec[];
   bondsFilter: BondsFilter;
+  livingWorldOpen: boolean;
+  livingWorldTab: LivingWorldTab;
+  livingWorldData: Rec;
   mapOpen: boolean;
   mapTagFilter: string;
   mapSelectedLoc: string;
@@ -276,6 +280,9 @@ export const state: AppState = {
   bondsOpen: false,
   bondsData: [],
   bondsFilter: 'all',
+  livingWorldOpen: false,
+  livingWorldTab: 'all',
+  livingWorldData: {},
   mapOpen: false,
   mapTagFilter: 'all',
   mapSelectedLoc: '',

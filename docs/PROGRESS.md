@@ -13,7 +13,7 @@
 | 服务端 / 前端类型检查 | 主干通过（`npx tsc --noEmit`） |
 | 全量自动验收 | `scripts/verify-all.ts` 126/126 通过（无外部源目录或仅业务断言时以实际报告为准，见 `docs/verify-report.json`） |
 | 世界引擎专项 | `scripts/verify-world-engine.ts`（含 `verify-world-stories.ts`）52/52 通过 |
-| 专项验收（合计） | `npm run verify:features` 26 套专项全绿通过（新增 `verify:living-s3` 37/37） |
+| 专项验收（合计） | `npm run verify:features` 27 套专项全绿通过（新增 `verify:living-s4` 21/21） |
 | 进行中（未提交） | 无 |
 
 ## 变更记录
@@ -791,7 +791,20 @@
   - `npm run check`（`server` + `web` `tsc --noEmit`）与 `npm run build`（Vite 457ms）：全部 0 错误通过；
   - `npm run verify:living-s3`：**37/37 全绿通过**；
   - `npm run verify:living-s2`（41/41）、`verify:living-eco`（35/35）、`verify:npc-interact`（17/17）、`verify:bonds`（10/10）、`verify:chronicle`（17/17）、`verify:living`（18/18）、`verify:traits`（21/21）、`verify:consistency`（35/35）：**全部 100% 全绿通过**。
-- 遗留/备注：一/二/三期活世界插件生态（16 大插件）均已提交本地 `master`，未推送远端。
+- 遗留/备注：一/二/三期活世界插件生态（16 大插件）均已提交本地 `master`（`09c5260`）。
+
+### 2026-12-30 · feat: 活世界 NPC 四期全景闭环（全局脉搏反哺 + 托管日常感知 + 众生世相全服总览弹窗）（本次提交）
+
+- 内容：
+  1. **活世界脉搏统一反哺 6 大核心系统**：`server/src/game/world-pulse.ts` 新增 `livingHighlights`（严格按 `displayNameOf` 对未相识人物脱敏、上限 3 条、受 `world.livingNpcEcosystem` 门控），并升级 `publicGlobalCueLine` 回落支持；同步接入 `free-encounter.ts`（V2 奇遇提案 `global_pulse.living_world_highlights`）、`town-gazette-service.ts`（周期镇志采风）、`dialogue-context.ts`（自由对话预算内提示）、`return-summary.ts`（久别归来摘要新增 `kind: 'living'` 众生世相播报，停走时严守 `worldPaused=true` 不补造年月）与 `host-daily-ai.ts`。
+  2. **托管日常安全感知活世界**：`server/src/game/host-daily-ai.ts` 在 `travel` + `dailyAi` 模式下，当相邻地界正开公开节令雅集时优先将其推荐为安全 `detour` 绕道去处（绝不越权花灵石/接单），身处雅集或纠纷现场时温和提升 `talk` 权重并把 `living_world_highlights` 注入 `host_daily_intent` 载荷。
+  3. **全服视图扩展与「众生世相」总览弹窗**：`server/src/game/living-npc/stage2-services.ts` 扩展 `GET /api/host/living-npc/world` 返回全服 `worldConflicts` / `recentRumors`（全量经 `maskNarration` 对未相识人物脱敏）与实时 `pluginSummary`（16 插件启停明细）；前端新增 `web/src/modals/living-world.ts` 弹窗并在右栏 `web/src/panels/right.ts` 增设「众生世相」入口（含实时计数角标），支持 6 分页筛选、同地一键赴会/调停/交料、异地一键「赶路前往」及 16 插件状态一览；`web/src/modals/return-summary.ts` 同步补齐「世相 / 异变 / 大势 / 世局」分类徽章。
+- 涉及文件：新增 `web/src/modals/living-world.ts`、`scripts/verify-living-npc-stage4.ts`；修改 `package.json`、`docs/living-npc-modular-plan.md`、`docs/WORLD_MODULAR_GUIDE.md`、`docs/PROGRESS.md`、`scripts/README.md`、`server/src/game/world-pulse.ts`、`free-encounter.ts`、`town-gazette-service.ts`、`return-summary.ts`、`host-daily-ai.ts`、`server/src/game/living-npc/stage2-services.ts`、`web/src/state.ts`、`web/src/panels/right.ts`、`web/src/modals/return-summary.ts`、`web/src/main.ts`。
+- 验证：
+  - `npm run check`（`server` + `web` `tsc --noEmit`）与 `npm run build`（Vite 431ms）：全部 0 错误通过；
+  - `npm run verify:living-s4`：**21/21 全绿通过**；
+  - `npm run verify:living-s3`（37/37）、`verify:living-s2`（41/41）、`verify:living-eco`（35/35）、`verify:summary`（10/10）、`verify:daily`（33/33）、`verify:consistency`（35/35）、`verify:town`（12/12）：**全部 100% 全绿通过**。
+- 遗留/备注：四期改动均保留在本地 `master`，未推送远端。
 
 ## 进行中（未提交，不在主干）
 

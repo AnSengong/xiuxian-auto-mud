@@ -26,6 +26,7 @@ import { ASPIRATIONS, progressOf } from '../db/repositories/llm-world-state-repo
 import { listActiveTraits, traitHostBiasOf } from './player-traits-service.ts';
 import { townGazetteForLocation } from './town-gazette-service.ts';
 import { activeGlobalPulseOf, hasGlobalPulse } from './world-pulse.ts';
+import { openConflictsOf, openGatheringsOf } from '../domain/living-npc/index.ts';
 import { aiBudget, isAiEnabled, requestAi, takeStructured } from './ai-gateway.ts';
 import { chineseNumbersIn, guardPolishedTextReason } from './presenter.ts';
 import { domainLog } from './domain-log.ts';
@@ -230,21 +231,28 @@ export function buildDailyCandidates(
     }
   }
 
-  // 3) 随性绕道（挑一个相邻、未刚离开、与主路线不同的合法出口）
+  // 3) 随性绕道（若相邻出口正好有公开节令雅集，优先推荐顺道去凑热闹；否则挑一个未刚离开的合法出口）
   if (locDef) {
     const altExits = (Object.entries(locDef.exits) as Array<[ExitDir, string | undefined]>)
       .filter(([dir, dest]) => !!dest && !!LOCATIONS[dest] && dir !== primaryDir && dest !== mem.prevLoc);
     if (altExits.length > 0) {
-      // 确定性挑偏序外加少量步数轮转，避免总是只看第一个出口
-      const [detourDir, detourDest] = altExits[stepNo % altExits.length]!;
+      const openGaths = w.livingNpcEcosystem === true ? openGatheringsOf(w) : [];
+      const gathMatch = openGaths.length
+        ? altExits.find(([, dest]) => openGaths.some(g => g.loc === dest))
+        : undefined;
+      const [detourDir, detourDest] = gathMatch ?? altExits[stepNo % altExits.length]!;
+      const gathAtDest = gathMatch ? openGaths.find(g => g.loc === detourDest) : undefined;
       const act: Action = { type: 'move' as ActionType, dir: detourDir };
       if (canAffordStamina(p, act, now)) {
         const wDetour = 14
           + Math.round((50 - weights.orderliness) * 0.3)
-          + (asp === 'wander' || asp === 'outlaw' ? 10 : 0);
+          + (asp === 'wander' || asp === 'outlaw' ? 10 : 0)
+          + (gathAtDest ? 10 : 0);
         rawList.push({
           tag: 'detour',
-          label: `临时起意往${DIR_CN[detourDir]}绕去${LOCATIONS[detourDest!]!.name}`,
+          label: gathAtDest
+            ? `顺道往${DIR_CN[detourDir]}去${LOCATIONS[detourDest!]!.name}看看「${gathAtDest.title}」`
+            : `临时起意往${DIR_CN[detourDir]}绕去${LOCATIONS[detourDest!]!.name}`,
           action: act,
           weight: Math.max(6, wDetour)
         });
@@ -259,13 +267,20 @@ export function buildDailyCandidates(
       const targetNpc = npcs[0]!;
       const act: Action = { type: 'talk' as ActionType, id: targetNpc.id };
       if (canAffordStamina(p, act, now)) {
+        const localGath = w.livingNpcEcosystem === true ? openGatheringsOf(w, p.loc)[0] : undefined;
+        const hasLocalConflict = w.livingNpcEcosystem === true && openConflictsOf(w, p.loc).length > 0;
         const wTalk = 12
           + Math.round((weights.loyalty - 50) * 0.25)
           + (targetNpc.known ? 8 : 0)
-          + (asp === 'sect' || asp === 'trade' || asp === 'alchemy' ? 8 : 0);
+          + (asp === 'sect' || asp === 'trade' || asp === 'alchemy' ? 8 : 0)
+          + (localGath || hasLocalConflict ? 8 : 0);
         rawList.push({
           tag: 'talk',
-          label: `上前与${targetNpc.name}寒暄几句`,
+          label: localGath
+            ? `趁「${localGath.title}」与${targetNpc.name}寒暄几句`
+            : hasLocalConflict
+              ? `上前向${targetNpc.name}问起此地风声`
+              : `上前与${targetNpc.name}寒暄几句`,
           action: act,
           weight: Math.max(6, wTalk),
           detail: `${targetNpc.name}（${targetNpc.band}）`
@@ -400,7 +415,8 @@ function buildIntentPayload(
         ...(pulseObj.activeIncidents.length ? { active_incidents: pulseObj.activeIncidents.map(i => i.summary) } : {}),
         ...(pulseObj.majorWorldIncidents.length ? { major_world_incidents: pulseObj.majorWorldIncidents.map(i => `${i.title}（${i.phase}）`) } : {}),
         ...(pulseObj.situationHighlights.length ? { situation_highlights: pulseObj.situationHighlights } : {}),
-        ...(pulseObj.localScarce.length ? { local_scarce_resources: pulseObj.localScarce.map(s => s.title) } : {})
+        ...(pulseObj.localScarce.length ? { local_scarce_resources: pulseObj.localScarce.map(s => s.title) } : {}),
+        ...(pulseObj.livingHighlights.length ? { living_world_highlights: pulseObj.livingHighlights } : {})
       }
     } : {}),
     player: {

@@ -19,7 +19,8 @@ import { appendEventsWithIds } from '../../db/repositories/event-repo.ts';
 import { rememberEntryOnce } from '../../db/repositories/llm-world-state-repo.ts';
 import { loadPlayerById, savePlayer } from '../../db/repositories/player-repo.ts';
 import { saveWorldDelta } from '../../db/repositories/world-repo.ts';
-import { displayNameOf } from '../../domain/acquaintance.ts';
+import { displayNameOf, maskNarration, unknownNamePairs } from '../../domain/acquaintance.ts';
+import { worldModulesSnapshot } from '../../shared/world-modules.ts';
 import { playerAgeViewOf } from '../../domain/age-lifespan.ts';
 import { checkAttr } from '../../domain/check.ts';
 import { itemCount, removeItem } from '../../domain/store.ts';
@@ -30,6 +31,7 @@ import { hiddenAsleep } from '../../domain/npc-schedule.ts';
 import { normalizeRelationVec, relationOf, serializeRelation } from '../../domain/relations.ts';
 import { recordTie } from '../../domain/npc-ties.ts';
 import {
+  activeRumorsOf,
   craftRecipesForNpc,
   isLivingNpcPluginEnabled,
   moodPriceOffsetPercent,
@@ -512,14 +514,23 @@ export function npcCraftAndBountyViewFor(w: WorldState, p: Player, npcId: string
 
 export function livingNpcWorldViewOf(playerId: string) {
   const p = loadPlayerById(playerId);
+  const plugins = worldModulesSnapshot().livingNpcPlugins;
+  const pluginSummary = {
+    total: plugins.length,
+    enabled: plugins.filter(x => x.enabled).length,
+    disabledIds: plugins.filter(x => !x.enabled).map(x => x.id),
+    items: plugins.map(x => ({ id: x.id, layer: x.layer, label: x.label, enabled: x.enabled }))
+  };
   if (!p) {
     return {
-      localConflicts: [], openBounties: [], recentSuccessions: [],
-      localGatherings: [], worldGatherings: [], recentLineages: [], activeRumorCount: 0
+      localConflicts: [], worldConflicts: [], openBounties: [], recentSuccessions: [],
+      localGatherings: [], worldGatherings: [], recentLineages: [], activeRumorCount: 0, recentRumors: [],
+      pluginSummary
     };
   }
   const w = world();
-  const localConflicts: LivingNpcConflictView[] = openConflictsOf(w, p.loc).map(c => ({
+  const strangerPairs = unknownNamePairs(w, p);
+  const mapConflict = (c: NpcConflictRecord): LivingNpcConflictView => ({
     id: c.id,
     npcA: c.npcA,
     npcB: c.npcB,
@@ -528,10 +539,12 @@ export function livingNpcWorldViewOf(playerId: string) {
     loc: c.loc,
     locName: LOCATIONS[c.loc]?.name ?? c.loc,
     kind: c.kind,
-    summary: c.summary,
+    summary: maskNarration(c.summary, strangerPairs),
     expiresDay: c.expiresDay,
     isHere: c.loc === p.loc
-  }));
+  });
+  const worldConflicts: LivingNpcConflictView[] = openConflictsOf(w).map(mapConflict);
+  const localConflicts: LivingNpcConflictView[] = worldConflicts.filter(c => c.isHere);
   const openBounties: LivingNpcBountyView[] = openBountiesOf(w).map(b => {
     const owned = itemCount(p, b.itemName);
     const isHere = b.loc === p.loc && isNpcAliveAt(w, b.npcId, p.loc) && !hiddenAsleep(w, p, b.npcId);
@@ -551,7 +564,24 @@ export function livingNpcWorldViewOf(playerId: string) {
       isHere
     };
   });
-  const recentSuccessions = successionsOf(w).slice(-5).reverse();
+  const recentSuccessions = successionsOf(w).slice(-6).reverse();
+  const recentRumors = activeRumorsOf(w).slice(-8).reverse().map(r => ({
+    id: r.id,
+    kind: r.kind,
+    loc: r.loc,
+    locName: LOCATIONS[r.loc]?.name ?? r.loc,
+    text: maskNarration(r.text, strangerPairs),
+    day: r.day,
+    knownCount: r.knownByNpcIds.length
+  }));
   const s3 = livingNpcStage3WorldViewOf(w, p);
-  return { localConflicts, openBounties, recentSuccessions, ...s3 };
+  return {
+    localConflicts,
+    worldConflicts,
+    openBounties,
+    recentSuccessions,
+    ...s3,
+    recentRumors,
+    pluginSummary
+  };
 }

@@ -152,6 +152,7 @@ export async function enrichTownGazetteWithAi(locOrTownId: string): Promise<Enri
     ...(pulse.activeIncidents.length ? { active_incidents: pulse.activeIncidents.map(i => i.summary) } : {}),
     ...(pulse.majorWorldIncidents.length ? { major_world_incidents: pulse.majorWorldIncidents.map(i => `${i.title}（${i.phase}）`) } : {}),
     ...(pulse.situationHighlights.length ? { situation_highlights: pulse.situationHighlights } : {}),
+    ...(pulse.livingHighlights.length ? { living_world_highlights: pulse.livingHighlights } : {}),
     fallback_reference: {
       title: current.title,
       sketch: current.sketch,
